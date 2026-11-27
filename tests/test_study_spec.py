@@ -178,6 +178,74 @@ def test_committed_schema_is_up_to_date():
     assert json.loads(committed.read_text()) == StudySpec.model_json_schema()
 
 
+# --- which temperature the analyses read (ADR-0022) ---------------------------------------------------------------
+
+DECLARED = "  environment_id: medsea-temperature\n  missing_months: daily_sst_monthly_mean\n"
+
+
+def _with_covariate(tmp_path, block: str):
+    text = EXAMPLE.read_text().replace("data_dir: ../../data", f"data_dir: {EXAMPLE.parent.parent.parent / 'data'}")
+    assert text.count("temperature_covariate:\n" + DECLARED) == 1
+    p = tmp_path / "study.yaml"
+    p.write_text(text.replace("temperature_covariate:\n" + DECLARED, block))
+    return p
+
+
+def test_livorno_declares_the_monthly_0_10_m_temperature_as_the_covariate():
+    spec = load_study(EXAMPLE)
+    chosen = spec.temperature_covariate
+    assert (chosen.environment_id, chosen.missing_months) == ("medsea-temperature", "daily_sst_monthly_mean")
+    entry = next(e for e in spec.environment if e.id == chosen.environment_id)
+    from climate_change_on_sea_urchins import catalog
+    monthly = catalog.get("temperature_monthly")
+    assert (entry.dataset, entry.variable) == (monthly.dataset_multiyear, monthly.variable)      # the 0-10 m product, not the daily SST
+    assert entry.dataset != catalog.get("sst_daily").dataset_multiyear
+
+
+@pytest.mark.parametrize("block,message", [
+    ("temperature_covariate:\n  environment_id: nope\n  missing_months: daily_sst_monthly_mean\n", "environment does not list"),
+    ("temperature_covariate:\n  environment_id: medsea-salinity\n  missing_months: daily_sst_monthly_mean\n", "monthly sea-water temperature"),
+    ("temperature_covariate:\n  environment_id: medsea-temperature\n  missing_months: zero\n", "missing_months"),
+    ("temperature_covariate:\n  environment_id: medsea-temperature\n", "missing_months"),
+    (f"temperature_covariate:\n{DECLARED}  depth: 5\n", "depth"),
+])
+def test_a_covariate_the_code_does_not_implement_is_refused(tmp_path, block, message):
+    with pytest.raises(StudySpecError, match=message):
+        load_study(_with_covariate(tmp_path, block))
+
+
+def test_a_daily_product_cannot_be_declared_as_the_monthly_covariate(tmp_path):
+    p = _with_covariate(tmp_path, "temperature_covariate:\n" + DECLARED)
+    p.write_text(p.read_text().replace("cmems_mod_med_phy-temp_my_4.2km_P1M-m", "cmems_mod_med_phy-temp_my_4.2km_P1D-m"))
+    with pytest.raises(StudySpecError, match="monthly sea-water temperature"):
+        load_study(p)
+
+
+def test_a_format_1_study_that_does_not_declare_it_still_loads(tmp_path):
+    assert load_study(_with_covariate(tmp_path, "")).temperature_covariate is None
+
+
+@pytest.mark.parametrize("blanked", [False, True])
+def test_the_declaration_says_what_load_data_does(tmp_path, monkeypatch, blanked):
+    import shutil
+    import pandas as pd
+    from climate_change_on_sea_urchins import common
+    data = tmp_path / "data"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "paper_mpb_2026" / "data", data)
+    monthly = pd.read_csv(data / "data_extended.csv")
+    month = monthly["Datetime"].iloc[100]
+    sst = pd.read_csv(data / "sst_daily.csv", parse_dates=["Datetime"])
+    sst_mean = sst[sst["Datetime"].dt.strftime("%Y-%m") == month[:7]]["Temperature"].mean()
+    from_file = monthly["Temperature"].iloc[100]
+    assert abs(sst_mean - from_file) > 1e-3                      # otherwise this test could not tell the two apart
+    if blanked:
+        monthly.loc[100, "Temperature"] = float("nan")
+        monthly.to_csv(data / "data_extended.csv", index=False)
+    monkeypatch.setattr(common, "DATA", data)
+    df = common.load_data()[0].set_index("Datetime")
+    assert df.loc[pd.Timestamp(month), "Temperature"] == pytest.approx(sst_mean if blanked else from_file, abs=1e-9)
+
+
 # --- windows (V2.2 5b-1): the id becomes a directory name under
 # results/<study_id>/, so it is validated as a slug; dates are real dates. ---
 

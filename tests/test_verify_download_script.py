@@ -84,9 +84,11 @@ def test_the_comparison_can_name_the_column_and_counts_the_months_that_differ(tm
 
 
 def test_the_cases_are_the_catalogue_variables_at_livorno_from_the_start_of_the_series():
-    assert list(CASES) == ["ph", "salinity", "o2", "co2"]
+    assert list(CASES) == ["temperature", "ph", "salinity", "o2", "co2"]
     for key, case in CASES.items():
         assert (case["lat"], case["lon"]) == (43.4278, 10.3956) and case["start"] == "2003-01-01" and case["name"] == f"{key}_livorno"
+    assert (CASES["temperature"]["variable"], CASES["temperature"]["column"], CASES["temperature"]["reference_column"]) == ("temperature_monthly", "Temperature_0_10m", "Temperature")
+    assert not any("reference_column" in c for k, c in CASES.items() if k != "temperature")       # the others have the file's own name
     assert (CASES["ph"]["variable"], CASES["ph"]["column"]) == ("ph_monthly", "pH")
     assert (CASES["salinity"]["variable"], CASES["salinity"]["column"]) == ("salinity_monthly", "Salinity")
     assert (CASES["o2"]["variable"], CASES["o2"]["column"]) == ("o2_monthly", "O2")
@@ -95,9 +97,9 @@ def test_the_cases_are_the_catalogue_variables_at_livorno_from_the_start_of_the_
 
 def test_the_limits_are_one_strict_until_2023_05_and_one_wide_per_variable_from_2023_06():
     # the wide limits are the largest |month-to-month change| of data/env_copernicus.csv, measured 2026-11-28
-    # (pH 0.0751, salinity 0.7401, oxygen 22.99, CO2 99.58)
+    # (temperature 5.58, pH 0.0751, salinity 0.7401, oxygen 22.99, CO2 99.58)
     assert vd.MAX_DIFF_UNTIL_SPLIT == 1e-3 and vd.SPLIT_MONTH == "2023-06-01" and vd.MIN_COMMON_MONTHS == 12
-    assert {k: c["max_diff_after"] for k, c in CASES.items()} == {"ph": 0.075, "salinity": 0.74, "o2": 23.0, "co2": 100.0}
+    assert {k: c["max_diff_after"] for k, c in CASES.items()} == {"temperature": 5.6, "ph": 0.075, "salinity": 0.74, "o2": 23.0, "co2": 100.0}
 
 
 def test_the_comparison_is_split_with_may_2023_in_the_first_interval_and_june_2023_in_the_second(tmp_path):
@@ -117,7 +119,7 @@ def _interval(n=40, diff=0.0, over=0):
             "downloaded_days": 285, "reference_days": 285, "downloaded_end": "2026-09-01"}
 
 
-@pytest.mark.parametrize("key", ["ph", "salinity", "o2", "co2"])
+@pytest.mark.parametrize("key", ["temperature", "ph", "salinity", "o2", "co2"])
 def test_each_interval_has_its_own_limit_and_its_own_failure(key):
     case, ok = CASES[key], {"returncode": 0, "stderr": ""}
     wide = case["max_diff_after"]
@@ -148,7 +150,8 @@ def test_a_monthly_download_that_failed_or_gave_no_series_is_a_failure():
 
 
 MONTHS = pd.date_range("2021-06-01", periods=48, freq="MS")     # 24 months up to 2023-05 and 24 from 2023-06
-REFERENCE = {"pH": 8.10, "Salinity": 38.0, "O2": 240.0, "CO2": 400.0}
+REFERENCE = {"Temperature": 18.0, "pH": 8.10, "Salinity": 38.0, "O2": 240.0, "CO2": 400.0}
+DOWNLOADED = {"Temperature": "Temperature_0_10m"}      # the name in the downloaded file, when it is not the reference's
 
 
 def _values(**changes):
@@ -168,8 +171,9 @@ def _fake_run_case(values):
             return ok
         for c in CASES.values():
             if case["name"] == c["name"]:
-                _monthly(folder / f"{c['variable']}.csv", MONTHS, values[c["column"]], column=c["column"])
-                return {**ok, "seconds": {"pH": 2.0, "Salinity": 3.0, "O2": 4.0, "CO2": 5.0}[c["column"]]}
+                name = c.get("reference_column", c["column"])
+                _monthly(folder / f"{c['variable']}.csv", MONTHS, values[name], column=DOWNLOADED.get(name, name))
+                return {**ok, "seconds": {"Temperature": 6.0, "pH": 2.0, "Salinity": 3.0, "O2": 4.0, "CO2": 5.0}[name]}
         return {"returncode": 1, "stderr": PISA if case["name"] == "pisa" else SEA, "stdout": "", "seconds": 1.0}
     return run_case
 
@@ -194,16 +198,16 @@ def test_main_downloads_every_monthly_variable_and_reports_each_interval(tmp_pat
     assert code == 0
     text = (out / "summary.md").read_text()
     assert "- every case as expected" in text      # seven cases, not the three of M1.2
-    for column, seconds in (("pH", 2.0), ("Salinity", 3.0), ("O2", 4.0), ("CO2", 5.0)):
+    for column, seconds in (("Temperature_0_10m", 6.0), ("pH", 2.0), ("Salinity", 3.0), ("O2", 4.0), ("CO2", 5.0)):
         assert f"### Monthly {column} of Livorno against `data/env_copernicus.csv` (M1.8)" in text
         assert f"- download time: **{seconds} s**" in text
-    for wide in ("0.075", "0.74", "23.0", "100.0"):
+    for wide in ("5.6", "0.075", "0.74", "23.0", "100.0"):
         assert f"| {wide} |" in text
     section = text[text.index("### Monthly O2"):text.index("### Monthly CO2")]
     assert "| until 2023-05 | 24 | 0.0 | 0.001 | 0 |" in section
     assert "| from 2023-06 | 24 | " in section and " | 23.0 | 1 |" in section
     monthly = json.loads((out / "summary.json").read_text())["monthly"]
-    assert list(monthly) == ["ph", "salinity", "o2", "co2"]
+    assert list(monthly) == ["temperature", "ph", "salinity", "o2", "co2"]
     for key in monthly:
         assert [monthly[key][i]["common_days"] for i in ("until_2023_05", "from_2023_06")] == [24, 24]
     assert monthly["o2"]["from_2023_06"]["max_abs_diff"] == pytest.approx(4.6)
@@ -237,3 +241,11 @@ def test_a_monthly_download_that_failed_is_said_in_the_summary_and_fails_the_che
     text = (tmp_path / "out" / "summary.md").read_text()
     assert code == 1 and "Monthly Salinity of Livorno (M1.8)" in text and "no comparison (download failed)" in text
     assert any("Salinity: download failed" in f for f in json.loads((tmp_path / "out" / "summary.json").read_text())["failures"])
+
+
+def test_the_downloaded_temperature_is_compared_with_the_temperature_column_of_the_file_not_with_a_column_of_its_own_name(tmp_path, monkeypatch):
+    import json
+    code, out = _main(tmp_path, monkeypatch, _values(Temperature=(0, 2e-3)))
+    failures = json.loads((out / "summary.json").read_text())["failures"]
+    assert code == 1 and len(failures) == 1 and failures[0].startswith("Temperature_0_10m, until 2023-05:"), failures
+    assert "### Monthly Temperature_0_10m of Livorno against `data/env_copernicus.csv` (M1.8)" in (out / "summary.md").read_text()

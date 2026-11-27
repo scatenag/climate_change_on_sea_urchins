@@ -294,6 +294,16 @@ class EnvironmentRef(BaseModel):
     catalog_id: str
 
 
+class TemperatureCovariateSpec(BaseModel):
+    """Which temperature the analyses of a format 1 study read (ADR-0022): the monthly series of one `environment` entry,
+    and what a month that series lacks takes. It declares what common.load_data does; nothing else is implemented, so no
+    other choice is accepted."""
+    model_config = ConfigDict(extra="forbid")
+    environment_id: str = Field(..., description="The id of the monthly sea-water temperature among `environment`.")
+    missing_months: Literal["daily_sst_monthly_mean"] = Field(
+        ..., description="What a month without a value in that series takes: the monthly mean of the daily SST.")
+
+
 class WindowSpec(BaseModel):
     """A named temporal window of the study: one pipeline run computes each
     declared window's statistics into results/<study_id>/<window_id>/.
@@ -350,6 +360,8 @@ class StudySpec(BaseModel):
     sites: list[SiteSpec]
     responses: list[ResponseSpec]
     environment: list[VariableSpec | EnvironmentRef] = Field(default_factory=list)
+    temperature_covariate: TemperatureCovariateSpec | None = Field(
+        default=None, description="Format 1 only: which temperature the analyses read.")
     windows: list[WindowSpec] = Field(default_factory=list)
     analysis: AnalysisSpec = Field(default_factory=AnalysisSpec)
 
@@ -376,8 +388,18 @@ class StudySpec(BaseModel):
                     raise ValueError(f"response {r.id!r}: split_date is required in format 1")
                 if isinstance(r.source, ResponseCsvSourceSpec):
                     raise ValueError(f"response {r.id!r}: a csv source needs format_version 2")
+            if (chosen := self.temperature_covariate) is not None:
+                entry = next((e for e in self.environment if e.id == chosen.environment_id), None)
+                if entry is None:
+                    raise ValueError(f"temperature_covariate names {chosen.environment_id!r}, which environment does not list")
+                if entry.variable != "thetao" or not entry.dataset.endswith("_P1M-m"):
+                    raise ValueError(f"temperature_covariate: only a monthly sea-water temperature (thetao) is implemented, "
+                                     f"{entry.id!r} is {entry.variable!r} of {entry.dataset!r}")
             return self
         # format 2
+        if self.temperature_covariate is not None:
+            raise ValueError("temperature_covariate is not read in format 2: the temperature of the dataset is the "
+                             "monthly mean of the daily SST")
         for ref in self.environment:
             if not isinstance(ref, EnvironmentRef):
                 raise ValueError(

@@ -343,3 +343,16 @@ def test_the_coverage_counts_the_months_of_the_study_and_says_how_many_of_the_fi
     cov = ds.coverage["variables"]["ph_monthly"]
     assert cov["months_with_value"] == int(ds.monthly["pH"].notna().sum()) and cov["months_without_value"] == 0
     assert cov["months_outside_the_study"] == 372 - cov["months_with_value"] and (cov["first"], cov["last"]) == ("2000-01", "2030-12")
+
+
+def test_the_temperature_of_0_10_m_is_a_second_column_and_the_sea_surface_temperature_does_not_change():
+    months = pd.date_range("2004-01-01", "2004-12-01", freq="MS")
+    resp = _response(["2004-03-01"], [10.0])
+    without = build_dataset(sst=_long_sst(), response=resp, imputation=IMP, baseline=BASELINE)
+    ds = build_dataset(sst=_long_sst(), response=resp, imputation=IMP, baseline=BASELINE,
+                       variables={"temperature_monthly": _ph(months, np.full(12, -5.0), column="Temperature_0_10m")})
+    assert list(ds.monthly.columns)[:3] == ["Datetime", "Temperature", "Temperature_0_10m"]
+    pd.testing.assert_series_equal(ds.monthly["Temperature"], without.monthly["Temperature"])
+    pd.testing.assert_frame_equal(ds.mhw_monthly, without.mhw_monthly)
+    got = ds.monthly.set_index("Datetime")["Temperature_0_10m"]
+    assert got[pd.Timestamp("2004-06-01")] == -5.0 and np.isnan(got[pd.Timestamp("2005-06-01")])

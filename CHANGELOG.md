@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The temperature of 0-10 m as a catalogue variable of its own, and Livorno's temperature covariate declared** (milestone M1.8,
+  ADR-0022). `temperature_monthly` is what `scripts/fetch_copernicus.py` downloads for Livorno, in its own column
+  (`Temperature_0_10m`) next to the daily SST, which stays as it is for the heatwaves; it can be downloaded from step 1 and is kept in
+  the dataset, no analysis of the generic engine reads it yet and the app says so. `examples/livorno_paracentrotus/study.yaml` declares
+  `temperature_covariate` (the monthly 0-10 m series, a missing month taking the daily SST's monthly mean): a declaration of what the
+  code already does, accepted only with that choice. No number changes. `scripts/verify_download.py` has a case for it.
 - **The CO2 partial pressure, the last monthly variable of Livorno's environment** (milestone M1.8, ADR-0021). `co2_monthly` carries the named
   conversion from pascal to µatm (the same constant as `config.CO2_PA_TO_UATM`, checked by a test), applied once and recorded in the
   manifest; step 1 offers it and `scripts/verify_download.py` has a case for it. The product has no depth coordinate.

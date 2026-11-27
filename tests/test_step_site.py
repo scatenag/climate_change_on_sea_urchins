@@ -482,6 +482,7 @@ def two_kinds(fixture_client, monkeypatch):
 
 
 PH_LABEL = "pH (total scale), monthly"
+T_LABEL = "Sea water temperature 0-10 m, monthly"
 SAL_LABEL = "Salinity, monthly"
 O2_LABEL = "Dissolved oxygen, monthly"
 CO2_LABEL = "Surface CO2 partial pressure, monthly"
@@ -495,7 +496,7 @@ def _choose_variables(at, *labels):
 def test_the_form_offers_the_monthly_variables_of_the_catalogue_and_none_is_chosen_for_the_user(two_kinds):
     at = _open()
     box = next(m for m in at.multiselect if m.label == step_site.VARIABLES_LABEL)
-    assert list(box.options) == [PH_LABEL, SAL_LABEL, O2_LABEL, CO2_LABEL] and box.value == []
+    assert list(box.options) == [T_LABEL, PH_LABEL, SAL_LABEL, O2_LABEL, CO2_LABEL] and box.value == []
 
 
 def test_a_chosen_variable_is_downloaded_with_the_temperature_in_the_same_submit_and_shown(two_kinds):
@@ -630,3 +631,13 @@ def test_the_co2_is_downloaded_converted_and_the_file_carries_the_converted_valu
     assert list(co2.columns) == ["Datetime", "CO2"] and co2["CO2"].iloc[0] == pytest.approx((8.0 + 0.001) * 1e6 / 101325, rel=1e-3)
     manifest = json.loads((_ctx(at).workdir / "inputs" / "co2_monthly.manifest.json").read_text())
     assert manifest["conversion"]["factor"] == pytest.approx(1e6 / 101325)
+
+
+def test_choosing_the_0_10_m_temperature_says_that_no_analysis_reads_it(two_kinds):
+    note = "no analysis reads it"
+    at = _open()
+    assert not any(note in c.value for c in at.caption)
+    _choose_variables(at, PH_LABEL).run()
+    assert not any(note in c.value for c in at.caption)
+    _choose_variables(at, T_LABEL, PH_LABEL).run()
+    assert any(note in c.value and T_LABEL in c.value for c in at.caption), [c.value for c in at.caption]

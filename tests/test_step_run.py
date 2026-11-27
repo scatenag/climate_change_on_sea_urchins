@@ -516,6 +516,14 @@ def test_the_variables_of_the_dataset_are_said_from_the_values():
     text = step_run.describe_variables(run)
     assert "pH (total scale), monthly" in text and "270 months with a value" in text and "2003-01 to 2026-06" in text and "4 without" in text
     assert step_run.describe_variables({"coverage": {}}) is None
+    assert "no analysis reads it" not in text
+
+
+def test_the_result_says_that_no_analysis_reads_the_0_10_m_temperature():
+    entry = {"column": "Temperature_0_10m", "first": "2003-01", "last": "2026-06", "months_with_value": 270, "months_without_value": 0}
+    text = step_run.describe_variables({"coverage": {"variables": {"temperature_monthly": entry}}})
+    assert "Sea water temperature 0-10 m, monthly: 270 months with a value" in text
+    assert "no analysis reads it" in text and "sea-surface temperature" in text
 
 
 def test_a_study_with_a_chosen_variable_runs_and_the_result_says_it_is_in_the_dataset(two_kinds):

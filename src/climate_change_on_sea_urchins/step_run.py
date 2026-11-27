@@ -31,7 +31,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from . import catalog, known_truth
+from . import analyses, catalog, known_truth
 
 MAX_CONCURRENT = 2
 MAX_SECONDS = 600                     # an analysis that takes longer is stopped (the real ones take seconds)
@@ -187,7 +187,8 @@ def describe_variables(run: dict) -> str | None:
         return None
     parts = [f"{catalog.get(i).label}: {v['months_with_value']} months with a value ({v['months_without_value']} without), "
              f"{v['first']} to {v['last']}" for i, v in variables.items()]
-    return "Monthly variables in the dataset: " + "; ".join(parts) + "."
+    unread = "".join(f" {catalog.get(i).label}: {analyses.IN_DATASET_ONLY_NOTE}." for i in variables if i in analyses.IN_DATASET_ONLY)
+    return "Monthly variables in the dataset: " + "; ".join(parts) + "." + unread
 
 
 STATE_WORDS = {"runs": "ran", "pending": "possible, not run", "not_applicable": "off"}

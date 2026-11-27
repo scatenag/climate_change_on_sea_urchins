@@ -42,7 +42,8 @@ def _script():
 
 
 # catalogue id -> (the script's name for it, its variable, the column, the unit in the product, the unit of the analysis)
-ENTRIES = {"ph_monthly": ("carbonate", "ph", "pH", "1", "1"), "salinity_monthly": ("salinity", "so", "Salinity", "0.001", "0.001"),
+ENTRIES = {"temperature_monthly": ("temperature", "thetao", "Temperature_0_10m", "degC", "degC"),
+           "ph_monthly": ("carbonate", "ph", "pH", "1", "1"), "salinity_monthly": ("salinity", "so", "Salinity", "0.001", "0.001"),
            "o2_monthly": ("oxygen", "o2", "O2", "mmol m-3", "mmol m-3"), "co2_monthly": ("co2", "spco2", "CO2", "Pa", "µatm")}
 
 
@@ -70,7 +71,7 @@ def test_the_domain_of_the_biogeochemical_product_is_its_own_not_the_physics_one
 def test_every_entry_names_its_column_and_the_columns_do_not_collide():
     columns = [v.column for v in catalog.CATALOG.values()]
     assert catalog.get("sst_daily").column == "Temperature" and len(columns) == len(set(columns))
-    assert catalog.monthly_ids() == ["ph_monthly", "salinity_monthly", "o2_monthly", "co2_monthly"]
+    assert catalog.monthly_ids() == ["temperature_monthly", "ph_monthly", "salinity_monthly", "o2_monthly", "co2_monthly"]
 
 
 # --- the coverage of a monthly product -------------------------------------------------------------------------
@@ -302,3 +303,24 @@ def test_the_co2_series_is_converted_once_and_the_manifest_says_how():
     assert list(r.series.columns) == ["Datetime", "CO2"] and r.series["CO2"].iloc[0] == pytest.approx((8.0 + 0.001) * factor)
     assert r.manifest["conversion"]["factor"] == pytest.approx(factor) and r.manifest["dataset"]["variable"] == "spco2"
     assert _fetch(catalog_id="ph_monthly").manifest["conversion"] is None
+
+
+# --- the temperature of 0-10 m, next to the daily SST (ADR-0022) -------------------------------------------------
+
+def test_the_monthly_temperature_is_its_own_variable_next_to_the_daily_sst():
+    monthly, sst = catalog.get("temperature_monthly"), catalog.get("sst_daily")
+    assert monthly.domain == sst.domain and (monthly.cadence, sst.cadence) == ("P1M", "P1D")
+    assert (sst.column, sst.depth_max_m, sst.dataset_multiyear) == ("Temperature", 5.0, "cmems_mod_med_phy-temp_my_4.2km_P1D-m")   # unchanged
+    assert monthly.column != sst.column and monthly.dataset_multiyear != sst.dataset_multiyear
+
+
+def test_the_monthly_temperature_is_downloaded_under_its_own_column_and_file_names(tmp_path):
+    client = FakeMonthlyClient(coverage=Coverage(start=dt.date(1987, 1, 1), end=dt.date(2026, 10, 1), version="202511"))
+    result = download.fetch_monthly(LIVORNO, catalog_id="temperature_monthly", start=dt.date(2003, 1, 1), end=dt.date(2003, 3, 1),
+                                    credentials=CREDS, client=client, now=CLOCK)
+    assert list(result.series.columns) == ["Datetime", "Temperature_0_10m"]
+    # the fake cube: 8.0 + 0.01 * month + 0.001 * depth level, three levels, so the mean over depth adds 0.001; no conversion
+    np.testing.assert_allclose(result.series["Temperature_0_10m"], [8.001, 8.011, 8.021])
+    assert result.manifest["conversion"] is None and result.manifest["dataset"]["depth_m"] == [0.0, 10.0]
+    paths = write_result(result, tmp_path)
+    assert paths["csv"].name == "temperature_monthly.csv" and paths["manifest"].name == "temperature_monthly.manifest.json"

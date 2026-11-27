@@ -314,7 +314,19 @@ def test_the_r_script_is_declared_as_it_reads_the_heatwaves_and_nothing_else():
 
 
 def test_every_variable_the_catalogue_has_is_named_in_the_registry():
-    assert set(catalog.CATALOG) <= {i for ids in analyses.VARIABLE_SOURCES.values() for i in ids}, "a catalogue entry the registry does not know"
+    sources = {i for ids in analyses.VARIABLE_SOURCES.values() for i in ids}
+    assert set(catalog.CATALOG) <= sources | analyses.IN_DATASET_ONLY, "a catalogue entry the registry does not know"
+    assert analyses.IN_DATASET_ONLY <= set(catalog.CATALOG)
+    assert analyses.IN_DATASET_ONLY == {"temperature_monthly"} and not sources & analyses.IN_DATASET_ONLY
+
+
+def test_the_temperature_of_0_10_m_does_not_stand_in_for_the_sea_surface_temperature():
+    # no analysis reads it yet: a study that lists it and not the daily SST has no temperature
+    states = evaluate(**{**EVERYTHING, "listed": {"temperature_monthly"}})
+    why = _state(states, "correlations")["reasons"]
+    assert any("temperature" in r and "does not list" in r for r in why), why
+    both = evaluate(**EVERYTHING)
+    assert both == evaluate(**{**EVERYTHING, "listed": EVERYTHING["listed"] | {"temperature_monthly"}})
 
 
 def test_the_notes_say_the_fixed_choices_the_review_found():

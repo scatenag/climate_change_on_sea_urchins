@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import pandas as pd
 import streamlit as st
 
-from . import RERUN_LOCK, baseline, catalog, dataset_builder, download, step_run
+from . import RERUN_LOCK, analyses, baseline, catalog, dataset_builder, download, step_run
 from .study_spec import AnalysisSpec, SiteSpec
 
 CATALOG_ID = "sst_daily"
@@ -357,6 +357,9 @@ def render(ctx) -> None:
     chosen = st.multiselect(VARIABLES_LABEL, list(labels), key=VARIABLES_KEY,
                             help="Each one is the mean over the sea cells within the same box and over depth 0 to 10 m, one value per "
                                  "month. It is downloaded with the temperature, in the same step, with the same credentials.")
+    for catalog_id in chosen_variables(chosen):
+        if catalog_id in analyses.IN_DATASET_ONLY:
+            st.caption(f"{catalog.get(catalog_id).label}: {analyses.IN_DATASET_ONLY_NOTE}.")
     inputs, errors, warnings = parse_inputs(lat, lon, name, base_start, base_end, first_year, coverage)
     if inputs is not None:
         inputs = dataclasses.replace(inputs, variables=chosen_variables(chosen))
