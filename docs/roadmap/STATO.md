@@ -7,6 +7,15 @@
 
 **Ultimo aggiornamento:** 28 novembre 2026
 
+**28/11, sera.** Corretto il workflow di verifica prima del lancio (pubblica i file solo dopo il controllo sulle credenziali) e
+aggiunto al suo rapporto ciò che manca alle due issue sui dati: [#84](https://github.com/scatenag/climate_change_on_sea_urchins/issues/84)
+(due medie diverse da 2026-02) e [#85](https://github.com/scatenag/climate_change_on_sea_urchins/issues/85) (valori diversi dal
+prodotto di oggi da 2023-06). Dopo l'esecuzione del proprietario le issue si completano con quei numeri, e con la nota che 2026-09 di
+O₂, pH e CO₂ viene dal prodotto analysis-forecast. Il dataset analysis-forecast `202511` usato come ripiego dal job risulta, nei log
+del 5/11, in ritiro il 12/1/2027. **Risposte del proprietario del 28/11** (1a, 2a, 3b, 4a, 5a), da registrare nella prossima PR: la
+speciazione del rame entra per chi dichiara il rame (condizioni tecniche da decidere), «app di Livorno» è l'app del lavoro, prima di
+M1.9 si prepara il confronto baseline fissa/mobile; i due difetti sui dati si correggono in M1.9.
+
 ## Dove siamo
 
 **V2 · Il caso diventa configurazione**, con la **milestone M1 · Lo strumento generico da capo a
@@ -81,12 +90,11 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 
 ## In attesa del proprietario
 
-- Lancio della verifica sul servizio vero (`verify_download.yml`), con le variabili mensili in due intervalli.
-- Decisione del 27/11 (ADR-0023): confermare la classificazione delle analisi (fuori e dentro il motore, DLNM compreso), i
-  conflitti con D7 e M1.15 e che cosa sia «l'app di Livorno».
-- Prima di M1.9: ADR-0000 voce 21 (baseline fissa o mobile per le metriche delle ondate).
-- Esito dell'indagine sulla differenza fra `env_copernicus.csv` e il prodotto di oggi (riferito il 28/11): decisioni su dati e
-  soglie.
+- Lancio della verifica sul servizio vero (`verify_download.yml`, da `main`, dopo la fusione della correzione del 28/11); poi
+  completamento delle issue #84 e #85.
+- Condizioni per la speciazione del rame in uno studio utente (non bastano il rame dichiarato: il codice non legge natura, unità e
+  direzione della risposta); domande sui controlli negativi di M1.15; dove si produce il DLNM (ADR-0023).
+- Prima di M1.9: ADR-0000 voce 21 (baseline fissa o mobile per le metriche delle ondate), sul confronto in preparazione.
 - MA.5, prova a mano sull'app di sviluppo.
 - Parte sulla seconda scheda del foglio in `note-dati-sorgente.md`: fuori finché non è chiarito
   se si può descrivere.
@@ -94,7 +102,8 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 ## Issue aperte
 
 #9 prewhitening (V3.1) · #38 riempimento a 0 nel DLNM · #39 copia del forecast nel dashboard · #40
-unità del CO₂ in `fetch_copernicus.py` · #41 interpolazione dei buchi della SST · #42 rimandi a
+unità del CO₂ in `fetch_copernicus.py` · #84 media dello script di aggiornamento · #85 valori da 2023-06 diversi dal
+prodotto di oggi (entrambe da correggere o decidere in M1.9) · #41 interpolazione dei buchi della SST · #42 rimandi a
 documenti non versionati · #43 percorsi risolti all'import negli script · #74 `update_ec50.yml` su `ubuntu-latest` (tutte, tranne la #9, difetti
 noti che non bloccano M1). Chiuse l'8/10: #23 (esercitazione) e #45 (data di fine della SST, corretta
 su `main` con la #44 e sul branch del lavoro). Difetto noto non ancora in una issue (aggiunto il 16/10): `ccsu-dashboard` (`_launch_dashboard.py`) lancia `dashboard.py` come script e fallisce con un import relativo, già prima di MA.1; funziona solo `streamlit run app.py`. Difetto noto non ancora in una issue: l'id del dataset
