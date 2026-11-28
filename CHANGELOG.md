@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Decided
+
+- 28/11, project owner (ADR-0023): `thermal_legacy`, `negative_control` and `forecast` stay out of the generic engine; the other
+  twelve analyses enter it, copper speciation for the studies that declare copper (further conditions still to be decided); "the
+  Livorno app" is the paper's (`paper/mpb-2026`). The two data defects (#84, #85) are corrected in M1.9 within the single
+  golden-master update (ADR-0019). Documents only: no code and no number changes.
+
 ### Fixed
 
 - **The verification workflow publishes nothing it has not checked.** `verify_download.yml` uploaded its artifact also when
