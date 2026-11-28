@@ -15,6 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The other two workflows that publish artifacts after using the Copernicus secrets publish nothing they have not checked.** `verify_slice.yml` uploaded its
+  artifact also when the credential check failed (and looked only at some file types), `download_sst_product.yml` uploaded without a
+  check. One check, `scripts/publish_check.py` (every file's name and content, the credentials as they are and in their quoted and
+  URL-encoded forms; both credentials needed; links refused), now serves the three workflows; each folder is uploaded only when the step that wrote it passed it
+  (`publish=true`). The slice workflow publishes two artifacts, `home-check` and `slice-check`.
 - **The verification workflow publishes nothing it has not checked.** `verify_download.yml` uploaded its artifact also when
   `scripts/verify_download.py` found the Copernicus credentials in an output. It now uploads only when the script says (`publish=true`)
   that it checked every output, as bytes and in the quoted and URL-encoded forms, and found none; a script that stops before the check

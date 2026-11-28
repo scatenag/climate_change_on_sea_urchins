@@ -12,7 +12,10 @@ aggiunto al suo rapporto ciò che manca alle due issue sui dati: [#84](https://g
 (due medie diverse da 2026-02) e [#85](https://github.com/scatenag/climate_change_on_sea_urchins/issues/85) (valori diversi dal
 prodotto di oggi da 2023-06). Dopo l'esecuzione del proprietario le issue si completano con quei numeri, e con la nota che 2026-09 di
 O₂, pH e CO₂ viene dal prodotto analysis-forecast. Il dataset analysis-forecast `202511` usato come ripiego dal job risulta, nei log
-del 5/11, in ritiro il 12/1/2027. La correzione è in `main` (#86): il proprietario può lanciare la verifica.
+del 5/11, in ritiro il 12/1/2027. La correzione è in `main` (#86): il proprietario può lanciare la verifica. Anche `verify_slice.yml` e `download_sst_product.yml`
+pubblicano ora solo dopo lo stesso controllo (`scripts/publish_check.py`). `download_sst_product.yml` parte solo a mano (nessuno
+schedule; una esecuzione, 23/10, artefatto scaduto). Nelle sei esecuzioni passate dei due script di verifica il controllo di allora
+(credenziali così come sono; quello della fetta solo sui file .txt, .md, .json, .yaml, .csv) risulta superato; i loro artefatti sono ancora scaricabili fino a gennaio 2027.
 **Decisioni del proprietario del 28/11, registrate:** fuori dal motore generico restano dose termica, controllo negativo e
 forecast; entrano le altre dodici, con la speciazione del rame per chi dichiara il rame (condizioni da decidere); «app di Livorno» è
 l'app del lavoro (ADR-0023); i due difetti sui dati (#84, #85) si correggono in M1.9, nell'aggiornamento unico del golden master
@@ -112,7 +115,7 @@ unità del CO₂ in `fetch_copernicus.py` · #84 media dello script di aggiornam
 prodotto di oggi (entrambe da correggere in M1.9) · #41 interpolazione dei buchi della SST · #42 rimandi a
 documenti non versionati · #43 percorsi risolti all'import negli script · #74 `update_ec50.yml` su `ubuntu-latest` (tutte, tranne la #9, difetti
 noti che non bloccano M1). Chiuse l'8/10: #23 (esercitazione) e #45 (data di fine della SST, corretta
-su `main` con la #44 e sul branch del lavoro). Difetto noto non ancora in una issue (aggiunto il 16/10): `ccsu-dashboard` (`_launch_dashboard.py`) lancia `dashboard.py` come script e fallisce con un import relativo, già prima di MA.1; funziona solo `streamlit run app.py`. Difetti noti non ancora in una issue (28/11): `verify_slice.yml` carica l'artefatto anche se il controllo sulle credenziali fallisce e `download_sst_product.yml` lo carica senza controllo; i riquadri «Environment shifts» e «Years between breaks» della dashboard mostrano anno e distanza anche quando il verdetto li dice non significativi. Difetto noto non ancora in una issue: l'id del dataset
+su `main` con la #44 e sul branch del lavoro). Difetto noto non ancora in una issue (aggiunto il 16/10): `ccsu-dashboard` (`_launch_dashboard.py`) lancia `dashboard.py` come script e fallisce con un import relativo, già prima di MA.1; funziona solo `streamlit run app.py`. Difetti noti non ancora in una issue (28/11): i riquadri «Environment shifts» e «Years between breaks» della dashboard mostrano anno e distanza anche quando il verdetto li dice non significativi. Difetto noto non ancora in una issue: l'id del dataset
 di ripiego in `fetch_copernicus_daily.py` (`…phy-temp_anfc…`) non esiste nel catalogo (quello giusto è
 `…phy-tem_anfc_4.2km_P1D-m`); il ripiego non è mai stato usato.
 

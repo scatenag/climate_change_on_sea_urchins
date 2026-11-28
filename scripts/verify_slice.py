@@ -3,7 +3,8 @@ the real SST, generate a response of known lag from it, run ccsu-run-study, and 
 
 Run by .github/workflows/verify_slice.yml with the repository's Copernicus secrets in the environment of this
 process; the credentials are given only to the download (as ccsu-download-sst reads them) and the outputs are
-checked not to contain them. Writes nothing in the repository: everything goes under the output directory.
+checked not to contain them (publish_check): only then the workflow publishes them. Writes nothing in the repository:
+everything goes under the output directory.
 Per point: download from 2003-01-01 -> known_truth make (lag 3, 50% of the variance, baseline 2003-2012) for each
 seed -> ccsu-run-study -> known_truth verify. The verdict is the one of known_truth.verify.
 usage: verify_slice.py <output dir> [seeds, default 1 2 3]
@@ -15,6 +16,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import publish_check  # noqa: E402  (a script next to this one)
 
 POINTS = [  # open sea, inside the Mediterranean product, never used by the project (Livorno, Pisa, Black Sea are)
     dict(name="adriatico", label="Central Adriatic", lat=42.5, lon=15.0),
@@ -91,11 +95,9 @@ def main(argv=None) -> int:
     text, failures = summary(results)
     (out / "summary.md").write_text(text)
     (out / "summary.json").write_text(json.dumps({"results": results, "failures": failures}, indent=2))
-    secrets = [v for v in (os.environ.get("COPERNICUSMARINE_SERVICE_USERNAME"), os.environ.get("COPERNICUSMARINE_SERVICE_PASSWORD")) if v]
-    for f in out.rglob("*"):
-        if f.is_file() and f.suffix in (".txt", ".md", ".json", ".yaml", ".csv") and any(s in f.read_text(errors="ignore") for s in secrets):
-            print(f"FAIL: credentials found in {f.name}", file=sys.stderr)
-            return 2
+    # The credentials must not be anywhere in the outputs: nothing leaves the runner before this check.
+    if not publish_check.allow_publication([out], [os.environ.get(name) for name in publish_check.VARIABLES]):
+        return 2
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(text)
     print(text)

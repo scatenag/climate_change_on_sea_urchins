@@ -140,3 +140,46 @@ def test_a_report_that_would_contain_the_credentials_is_not_written(tmp_path, mo
     monkeypatch.chdir(tmp_path)
     assert vh.main([str(tmp_path / "out")]) == 2
     assert not (tmp_path / "out" / "home-check.md").exists() and not (tmp_path / "out" / "home-check.json").exists()
+
+
+def _main(tmp_path, monkeypatch, client, user=USER, password=PASSWORD):
+    from climate_change_on_sea_urchins import download
+    monkeypatch.setattr(download, "CopernicusClient", client)
+    monkeypatch.setenv("COPERNICUSMARINE_SERVICE_USERNAME", user)
+    monkeypatch.setenv("COPERNICUSMARINE_SERVICE_PASSWORD", password)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "gh_output"))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "gh_summary"))
+    real_home = tmp_path / "real_home"; real_home.mkdir()
+    monkeypatch.setenv("HOME", str(real_home))
+    monkeypatch.chdir(tmp_path)
+    code = vh.main([str(tmp_path / "out")])
+    out = tmp_path / "gh_output"
+    return code, out.read_text() if out.exists() else ""
+
+
+@pytest.mark.parametrize("writes", [False, True])
+def test_a_checked_report_is_published_whether_the_home_is_clean_or_not(tmp_path, monkeypatch, writes):
+    class Client(FakeClient):
+        def coverage_of(self, variable):
+            if writes:
+                (Path(os.environ["HOME"]) / "cache.json").write_text("x")
+            return super().coverage_of(variable)
+    assert _main(tmp_path, monkeypatch, Client) == (int(writes), "publish=true\n")
+
+
+def test_an_encoded_credential_in_the_report_is_refused_too(tmp_path, monkeypatch):
+    from urllib.parse import quote
+    user = "someone@example.org"                          # its URL-encoded form differs from it
+    class Client(FakeClient):
+        def coverage_of(self, variable):
+            (Path(os.environ["HOME"]) / f"{quote(user, safe='')}.json").write_text("x")
+            return super().coverage_of(variable)
+    assert _main(tmp_path, monkeypatch, Client, user=user) == (2, "")
+    assert not (tmp_path / "out" / "home-check.md").exists() and not (tmp_path / "gh_summary").exists()
+
+
+def test_a_credential_in_another_file_of_the_folder_keeps_it_unpublished(tmp_path, monkeypatch):
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "left-over.log").write_text(f"x {PASSWORD} y")
+    assert _main(tmp_path, monkeypatch, FakeClient) == (2, "")
+    assert not (tmp_path / "gh_summary").exists()

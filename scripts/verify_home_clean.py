@@ -10,6 +10,7 @@ Run by .github/workflows/verify_slice.yml with the repository's Copernicus secre
      ~/motuclient, ~/.local, and the top-level names) before and after;
   4. calls `CopernicusClient.coverage_of` (describe) and `download.fetch_daily_sst` for ten days at one point (subset);
   5. lists every file created or changed: if any, it says what and where, and the exit code is 1.
+The workflow publishes the report only after it was checked not to contain the credentials (publish_check).
 Nothing here is written in the repository. usage: verify_home_clean.py <output dir>"""
 from __future__ import annotations
 
@@ -18,6 +19,9 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import publish_check  # noqa: E402  (a script next to this one)
 
 WATCHED = [".copernicusmarine", ".cache", ".config", ".netrc", "motuclient", ".local"]
 
@@ -109,11 +113,13 @@ def main(argv=None) -> int:
 
     report = run_check((user, password), factory, fresh_home=fresh_home, fresh_cwd=fresh_cwd, real_home=real_home)
     text = summary(report)
-    if any(secret in text or secret in json.dumps(report) for secret in (user, password)):
+    if publish_check.holds_credential((text + json.dumps(report)).encode(errors="surrogateescape"), (user, password)):
         print("FAIL: credentials found in the report: nothing is written", file=sys.stderr)    # before any file or summary
         return 2
     (out / "home-check.json").write_text(json.dumps(report, indent=2))
     (out / "home-check.md").write_text(text)
+    if not publish_check.allow_publication([out], (user, password)):      # only then the workflow publishes the folder
+        return 2
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
             f.write(text)
