@@ -1,7 +1,8 @@
 # 0023 — Nel motore generico solo le analisi che non dipendono da Livorno
 
-**Decisione del proprietario (27/11).** La classificazione delle analisi (quali restano fuori e quali entrano), il significato di
-«app di Livorno» e le conseguenze dedotte sono **da confermare**. Rivede ADR-0020 per ciò che M1.9 farà passare a `runs`.
+**Decisione del proprietario (27/11), completata il 28/11** (classificazione e significato di «app di Livorno»). Restano da
+decidere le condizioni della speciazione del rame, la domanda sui controlli negativi (M1.15) e dove si produce il DLNM. Rivede
+ADR-0020 per ciò che M1.9 farà passare a `runs`.
 
 ## Contesto
 
@@ -20,8 +21,14 @@ rimandata a dopo MA.5.
 Nel motore generico entrano solo le analisi che non dipendono da Livorno; le altre restano nell'app di Livorno. Il passaggio di
 Livorno al metodo di Hobday, con l'aggiornamento del golden master, resta in M1.9 (ADR-0019).
 
+## Completata il 28/11
+
+- Restano fuori tre analisi: dose termica, controllo negativo, forecast. Entrano le altre dodici, compresa la speciazione del rame per
+  gli studi che dichiarano il rame come contaminante, come in D7 (approvata il 2/10). La proposta di lasciarla fuori è scartata.
+- «App di Livorno» è l'app del lavoro (`paper/mpb-2026`).
+- Condizioni della speciazione oltre al rame dichiarato: proposte in `roadmap/MILESTONE-M1.md` §6, **non decise**.
+
 ## Conseguenze
 
-Criterio 1 e riga M1.9 riscritti; classificazione, effetti e punti da confermare in `roadmap/MILESTONE-M1.md` §6, compresi i
-conflitti con D7 (speciazione del rame) e con M1.15 (domande sui controlli negativi). Prima di M1.9 resta aperta la voce 21 di
-ADR-0000 (baseline fissa o mobile). Nessun codice cambia con questa decisione.
+Criterio 1 e riga M1.9 riscritti; classificazione, effetti e punti aperti in `roadmap/MILESTONE-M1.md` §6. Prima di M1.9 resta
+aperta la voce 21 di ADR-0000 (baseline fissa o mobile). Nessun codice cambia con questa decisione.

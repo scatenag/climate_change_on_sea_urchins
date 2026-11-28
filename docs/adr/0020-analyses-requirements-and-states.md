@@ -2,7 +2,7 @@
 
 **PROVVISORIA** nei contenuti del registro (i requisiti sono quelli delle implementazioni di oggi; M1.9 li rivede analisi per analisi
 quando la sposta nel comando) e rivista dalla decisione del 27/11 su quali analisi entrano nel motore generico (ADR-0023,
-classificazione da confermare). Reversibile, nessun effetto su Livorno.
+classificazione decisa il 28/11, salvo il DLNM, non ancora deciso). Reversibile, nessun effetto su Livorno.
 
 ## Contesto
 

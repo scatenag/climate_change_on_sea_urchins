@@ -59,6 +59,10 @@ non è un confronto a parità di metodo.
    del lavoro si toccano prima di M1.9 senza una richiesta esplicita.
 2. **Nessun avviso a runtime per il residuo stagionale**: resta il limite scritto qui sotto.
 
+**Aggiunta del 28/11 (decisione del proprietario).** Nello stesso aggiornamento unico del golden master si correggono anche i due
+difetti sui dati ambientali: la media dello script di aggiornamento mensile (issue #84) e i valori da giugno 2023 diversi dal prodotto
+di oggi (issue #85). Fino ad allora i dati non si toccano, e ogni mese nuovo è calcolato come oggi.
+
 ## Limiti noti
 
 - **Residuo stagionale.** La media a 31 giorni appiattisce i massimi e i minimi del ciclo stagionale: l'anomalia mensile conserva
