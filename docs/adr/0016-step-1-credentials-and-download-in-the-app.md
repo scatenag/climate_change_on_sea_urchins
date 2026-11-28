@@ -60,7 +60,7 @@ l'ADR-0019**; resta com'è nella pipeline di Livorno.
   cartella `inputs`; un download fallito non lascia la serie precedente; il file sparito (cartella ripulita) è detto, non è un errore.
 - Sono mostrate le scelte fisse: la scatola di 0.1 gradi attorno al sito, la profondità del catalogo, i ritardi fino a cui il
   download parte per tempo (il valore predefinito della specifica). Il conteggio delle ondate è diviso fra anni della baseline e
-  anni dopo, con la nota sul trend (ADR-0014; ADR-0000, voce 21), ed è calcolato una volta per download.
+  anni dopo, con la nota sul trend (ADR-0014; ADR-0024), ed è calcolato una volta per download.
 - La vista usa `dataset_builder.environment_dataset`, che marca la risposta segnaposto come mancante e non reale.
 - `pyproject.toml`: l'extra `acquisition` è fissato a intervalli (copernicusmarine 2.3, xarray, h5netcdf, h5py); il passo di
   verifica col toolbox vero gira ora con Python 3.12 e `requirements.txt`, la configurazione di produzione. Rischio noto: le

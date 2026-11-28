@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Decided
 
+- 29/11, project owner: copper speciation runs only for a response whose lower values are worse, in a concentration unit, with the tests
+  declared as made in natural water of the site (Livorno's declaration waits for the co-authors' answer), and reports no share without
+  a decline; the DLNM stays in Livorno's pipeline; the negative-control question leaves the app's plan (ADR-0023). The heatwave baseline
+  is fixed; the owner decides Livorno's reference years in M1.9 with a criterion set before looking at the results, never picking the
+  configuration with more significant tests, and both baselines are always reported (ADR-0024). Documents only: no code and no number changes.
 - 28/11, project owner (ADR-0023): `thermal_legacy`, `negative_control` and `forecast` stay out of the generic engine; the other
   twelve analyses enter it, copper speciation for the studies that declare copper (further conditions still to be decided); "the
   Livorno app" is the paper's (`paper/mpb-2026`). The two data defects (#84, #85) are corrected in M1.9 within the single
