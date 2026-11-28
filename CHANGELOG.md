@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Which analyses enter the generic engine** (milestone M1, ADR-0023, decision of the project owner): only those that do not depend on
+  the Livorno case; acceptance criterion 1 and the row of M1.9 are rewritten. Documents only: no code and no number changes.
 - **The verification of the monthly variables reads in two intervals** (milestone M1.8, ADR-0021). `scripts/verify_download.py` compares
   each monthly variable of Livorno with `data/env_copernicus.csv` up to 2023-05 with a limit of 1e-3 and from 2023-06 with a wide,
   provisional limit per variable (the largest month-to-month change of the file), each with its own minimum of 12 common months and its
