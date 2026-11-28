@@ -4,8 +4,9 @@ name: Download the SST of the case study from the first day of the product
 # Copernicus multiyear product covers, read from the catalogue at every run, up to its last day, with the
 # repository's Copernicus secrets, and publishes the series and its manifest as an artifact. It commits and
 # pushes nothing: the series does not enter the repository. The secrets are given only to the step that
-# downloads, which passes them to the toolbox as arguments (ccsu-download-sst); the read-only token and the
-# absence of stored credentials mean nothing else in the job can write to the repository.
+# downloads, which passes them to the toolbox as arguments (ccsu-download-sst) and then checks that no file
+# holds them (publish_check.py): only then the artifact is published. The read-only token and the absence of
+# stored credentials mean nothing else in the job can write to the repository.
 on:
   workflow_dispatch:
 
@@ -30,22 +31,27 @@ jobs:
         run: pip install -e ".[acquisition]"
 
       - name: Download the series
+        id: download
         env:
           COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
           COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
         run: |
           START=$(python -c "from climate_change_on_sea_urchins import catalog; from climate_change_on_sea_urchins.download import CopernicusClient; print(CopernicusClient().coverage_of(catalog.get('sst_daily')).start.isoformat())")
           echo "First day of the product: $START"
-          python - "$START" <<'PY'
+          STATUS=0
+          python - "$START" <<'PY' || STATUS=$?
           import subprocess, sys
           import config
           subprocess.run(["ccsu-download-sst", "--lat", str(config.SITE_LAT), "--lon", str(config.SITE_LON),
                           "--bbox-delta", str(config.BBOX_DELTA), "--name", config.SITE_NAME,
                           "--start", sys.argv[1], "--out", "sst-full-product"], check=True)
           PY
+          # also after a download that failed halfway: what is there is published only if this check passes
+          python scripts/publish_check.py sst-full-product
+          exit $STATUS
 
       - name: Publish the series and its manifest
-        if: always()
+        if: always() && steps.download.outputs.publish == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: sst-full-product

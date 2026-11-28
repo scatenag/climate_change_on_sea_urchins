@@ -37,12 +37,14 @@ import sys
 import time
 import warnings
 from pathlib import Path
-from urllib.parse import quote, quote_plus
 
 import numpy as np
 import pandas as pd
 
 from climate_change_on_sea_urchins import catalog, download
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import publish_check  # noqa: E402  (a script next to this one)
 
 CASES = [
     dict(name="livorno", label="Livorno", lat=43.4278, lon=10.3956, start="2003-01-01"),
@@ -220,19 +222,6 @@ def two_means_summary(report: dict, about: dict) -> list[str]:
     return lines
 
 
-def credential_file(out: Path, secrets: list[str]) -> str | None:
-    """The name of the first file under `out` that contains a credential, as it is or in its quoted or URL-encoded forms."""
-    forms = set()
-    for s in secrets:
-        forms.update({s, repr(s)[1:-1], json.dumps(s)[1:-1], quote(s, safe=""), quote_plus(s)})
-    for f in sorted(out.rglob("*")):
-        if f.is_file():
-            content = f.read_bytes()
-            if any(form.encode() in content for form in forms if form):
-                return f.name
-    return None
-
-
 def nearest_sea_km(message: str):
     m = re.search(r"about (\d+) km away", message)
     return int(m.group(1)) if m else None
@@ -398,13 +387,8 @@ def main(argv=None, client=None) -> int:
          "pisa_message": results["pisa"]["stderr"].strip(), "mar_nero_message": results["mar_nero"]["stderr"].strip(),
          "failures": failures}, indent=2))
     # The credentials must not be anywhere in the outputs: nothing leaves the runner before this check.
-    found = credential_file(out, [v for v in (credentials.username, credentials.password) if v])
-    if found:
-        print(f"FAIL: credentials found in {found}", file=sys.stderr)
+    if not publish_check.allow_publication([out], [credentials.username, credentials.password]):
         return 2
-    if os.environ.get("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-            f.write("publish=true\n")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(text)
     print(text)

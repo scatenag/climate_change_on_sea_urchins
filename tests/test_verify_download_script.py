@@ -18,6 +18,13 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "verify_download.p
 spec = importlib.util.spec_from_file_location("verify_download", SCRIPT)
 vd = importlib.util.module_from_spec(spec); spec.loader.exec_module(vd)
 
+
+@pytest.fixture(autouse=True)
+def _credentials_to_look_for(monkeypatch):
+    """The script allows publication only with both credentials to look for, as in the workflow; the tests that need others set them."""
+    monkeypatch.setenv("COPERNICUSMARINE_SERVICE_USERNAME", "fixture-user-name")
+    monkeypatch.setenv("COPERNICUSMARINE_SERVICE_PASSWORD", "fixture-pass-word")
+
 PISA = ("error: site 'Pisa' (lat 43.72, lon 10.45): the grid cells around it are land in the product (sst_daily); "
         "the nearest sea cell is at lat 43.7, lon 10.3, about 11 km away. Move the site to the sea, or to that cell.")
 SEA = ("error: site 'Mar Nero' (lat 43.0, lon 31.0): no sea cell of the product (sst_daily) within about 111 km. The point is "
@@ -544,3 +551,15 @@ def test_a_credential_that_is_only_in_the_report_keeps_everything_unpublished(tm
         return {**r, "stderr": r["stderr"] + " " + PASSWORD} if case["name"] == "pisa" else r
     code, output, summary = _published(tmp_path, monkeypatch, run_case)
     assert code == 2 and "publish" not in output and not summary
+
+
+@pytest.mark.parametrize("missing", ["COPERNICUSMARINE_SERVICE_USERNAME", "COPERNICUSMARINE_SERVICE_PASSWORD"])
+@pytest.mark.parametrize("empty", [True, False], ids=["empty", "absent"])
+def test_without_both_credentials_nothing_is_published(tmp_path, monkeypatch, missing, empty):
+    monkeypatch.setenv(missing, "") if empty else monkeypatch.delenv(missing)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "gh_output"))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "gh_summary"))
+    _inputs(tmp_path)
+    monkeypatch.setattr(vd, "run_case", _fake_run_case(_values()))
+    assert vd.main([str(tmp_path / "out"), str(tmp_path / "sst.csv")], client=_FakeClient(_values())) == 2
+    assert not (tmp_path / "gh_output").exists() and not (tmp_path / "gh_summary").exists()
