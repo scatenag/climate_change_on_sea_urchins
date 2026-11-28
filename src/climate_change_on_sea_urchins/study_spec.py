@@ -389,12 +389,18 @@ class StudySpec(BaseModel):
                 if isinstance(r.source, ResponseCsvSourceSpec):
                     raise ValueError(f"response {r.id!r}: a csv source needs format_version 2")
             if (chosen := self.temperature_covariate) is not None:
-                entry = next((e for e in self.environment if e.id == chosen.environment_id), None)
-                if entry is None:
+                entries = [e for e in self.environment if e.id == chosen.environment_id]
+                if not entries:
                     raise ValueError(f"temperature_covariate names {chosen.environment_id!r}, which environment does not list")
-                if entry.variable != "thetao" or not entry.dataset.endswith("_P1M-m"):
-                    raise ValueError(f"temperature_covariate: only a monthly sea-water temperature (thetao) is implemented, "
-                                     f"{entry.id!r} is {entry.variable!r} of {entry.dataset!r}")
+                if len(entries) > 1:
+                    raise ValueError(f"temperature_covariate names {chosen.environment_id!r}, which environment lists more than once")
+                monthly = catalog.get("temperature_monthly")        # what the code reads: the product the catalogue entry names
+                implemented = (monthly.provider, monthly.dataset_multiyear, monthly.variable, monthly.unit_analysis)
+                declared = (entries[0].provider, entries[0].dataset, entries[0].variable, entries[0].unit)
+                if declared != implemented:
+                    raise ValueError(f"temperature_covariate: only the monthly sea-water temperature of the catalogue entry "
+                                     f"{monthly.id!r} is implemented (provider, dataset, variable, unit {implemented}); "
+                                     f"{chosen.environment_id!r} declares {declared}")
             return self
         # format 2
         if self.temperature_covariate is not None:

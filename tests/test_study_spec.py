@@ -8,6 +8,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+import yaml
 
 from climate_change_on_sea_urchins.study_spec import (
     StudySpec, StudySpecError, export_schema, load_study,
@@ -218,6 +219,33 @@ def test_a_daily_product_cannot_be_declared_as_the_monthly_covariate(tmp_path):
     p = _with_covariate(tmp_path, "temperature_covariate:\n" + DECLARED)
     p.write_text(p.read_text().replace("cmems_mod_med_phy-temp_my_4.2km_P1M-m", "cmems_mod_med_phy-temp_my_4.2km_P1D-m"))
     with pytest.raises(StudySpecError, match="monthly sea-water temperature"):
+        load_study(p)
+
+
+@pytest.mark.parametrize("change", [
+    {"dataset": "cmems_mod_glo_phy-thetao_anfc_0.083deg_P1M-m"},        # monthly thetao of another product
+    {"dataset": "anything_P1M-m"},
+    {"dataset": "cmems_mod_med_phy-sal_my_4.2km_P1M-m"},
+    {"dataset": "cmems_mod_med_phy-tem_anfc_4.2km_P1M-m"},              # the product that follows, not the series' backbone
+    {"provider": "somebody_else"},
+    {"unit": "K"},
+    {"variable": "bottomT"},                                            # another variable of the same product
+])
+def test_an_entry_that_differs_from_what_the_code_reads_is_refused(tmp_path, change):
+    p = _with_covariate(tmp_path, "temperature_covariate:\n" + DECLARED)
+    d = yaml.safe_load(p.read_text())
+    next(e for e in d["environment"] if e["id"] == "medsea-temperature").update(change)
+    p.write_text(yaml.safe_dump(d, sort_keys=False))
+    with pytest.raises(StudySpecError, match="monthly sea-water temperature"):
+        load_study(p)
+
+
+def test_a_covariate_that_names_two_entries_is_refused(tmp_path):
+    p = _with_covariate(tmp_path, "temperature_covariate:\n" + DECLARED)
+    d = yaml.safe_load(p.read_text())
+    d["environment"].append(dict(d["environment"][0]))
+    p.write_text(yaml.safe_dump(d, sort_keys=False))
+    with pytest.raises(StudySpecError, match="lists more than once"):
         load_study(p)
 
 

@@ -30,9 +30,9 @@ CLOCK = lambda: dt.datetime(2026, 11, 20, 12, 0, tzinfo=dt.timezone.utc)
 
 # --- the catalogue entry is what Livorno's script downloads ---------------------------------------------------------
 
-def _script():
+def _script(path=SCRIPT):
     consts, datasets = {}, None
-    for node in ast.parse(SCRIPT.read_text()).body:
+    for node in ast.parse(path.read_text()).body:
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
             if isinstance(node.value, ast.Constant):
                 consts[node.targets[0].id] = node.value.value
@@ -57,6 +57,19 @@ def test_the_entry_is_what_the_livorno_script_downloads(catalog_id):
     assert (entry.depth_min_m, entry.depth_max_m) == (consts["DEPTH_MIN"], consts["DEPTH_MAX"]) == (0.0, 10.0)
     assert entry.cadence == "P1M" and entry.provider == "copernicus_marine" and (entry.conversion is not None) == (unit != unit_analysis)
     assert entry.column == column and (entry.unit_native, entry.unit_analysis) == (unit, unit_analysis)
+
+
+@pytest.mark.parametrize("catalog_id", list(ENTRIES))
+def test_the_entry_is_also_what_the_monthly_update_of_the_job_asks_for(catalog_id):
+    # the job that adds the new months to data/env_copernicus.csv runs this other script, with its own list; what it asks for is
+    # compared here (how it reduces the cube to one value is not)
+    consts, datasets = _script(ROOT / "scripts" / "fetch_copernicus_update.py")
+    variable = ENTRIES[catalog_id][1]
+    [d] = [d for d in datasets.values() if d["variable"] == variable]           # the two scripts name the pH differently
+    entry = catalog.get(catalog_id)
+    assert (d["my_id"], d["anfc_id"]) == (entry.dataset_multiyear, entry.dataset_analysis_forecast)
+    assert (consts["DEPTH_MIN"], consts["DEPTH_MAX"]) == (entry.depth_min_m, entry.depth_max_m)
+    assert d["column"] == ("Temperature" if catalog_id == "temperature_monthly" else entry.column)      # the file's column
 
 
 def test_the_domain_of_the_biogeochemical_product_is_its_own_not_the_physics_one():

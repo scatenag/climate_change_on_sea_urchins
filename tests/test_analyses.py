@@ -324,7 +324,7 @@ def test_the_temperature_of_0_10_m_does_not_stand_in_for_the_sea_surface_tempera
     # no analysis reads it yet: a study that lists it and not the daily SST has no temperature
     states = evaluate(**{**EVERYTHING, "listed": {"temperature_monthly"}})
     why = _state(states, "correlations")["reasons"]
-    assert any("temperature" in r and "does not list" in r for r in why), why
+    assert "it needs temperature, and the study does not list it" in why, why            # not the reason of the daily SST
     both = evaluate(**EVERYTHING)
     assert both == evaluate(**{**EVERYTHING, "listed": EVERYTHING["listed"] | {"temperature_monthly"}})
 
