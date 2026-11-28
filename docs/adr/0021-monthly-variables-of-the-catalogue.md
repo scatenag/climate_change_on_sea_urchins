@@ -105,10 +105,9 @@ intervallo, che passa per lo stesso codice. Un errore che riguardasse soltanto i
 passa. Sostituiscono i limiti del 20/11 sull'intera serie (pH 0.02, salinità 0.04, O₂ 4.0, CO₂ 22.0), che avrebbero fatto fallire
 l'O₂ per la differenza che il proprietario ha misurato.
 
-## Cosa non è in questa PR
+## La temperatura 0–10 m
 
-La temperatura 0–10 m come voce a sé (oggi la fornisce la SST: la
-scelta di quale temperatura entra nelle analisi è del proprietario, e `analyses.VARIABLE_SOURCES` si aggiorna se cambia).
+Voce `temperature_monthly`, aggiunta il 28/11 accanto alla SST: ADR-0022.
 
 ## Alternative
 

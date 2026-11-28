@@ -88,6 +88,25 @@ CATALOG: dict[str, CatalogVariable] = {
         ),
         # The monthly variables are the ones scripts/fetch_copernicus.py downloads for Livorno: the mean over the sea cells
         # of the box and over depth 0-10 m of the multiyear product (tests/test_monthly_variable.py keeps them equal).
+        # The temperature of 0-10 m is a variable of its own, next to the daily SST (0-5 m) the heatwaves are computed
+        # from (ADR-0022): another column, never a stand-in for it.
+        CatalogVariable(
+            id="temperature_monthly",
+            label="Sea water temperature 0-10 m, monthly",
+            column="Temperature_0_10m",
+            provider="copernicus_marine",
+            variable="thetao",
+            cadence="P1M",
+            unit_native="degC",
+            unit_analysis="degC",
+            depth_min_m=0.0,
+            depth_max_m=10.0,
+            dataset_multiyear="cmems_mod_med_phy-temp_my_4.2km_P1M-m",
+            dataset_analysis_forecast="cmems_mod_med_phy-tem_anfc_4.2km_P1M-m",
+            # The physics product's domain, read from the Copernicus catalogue for this dataset, 2026-11-28.
+            domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
+                          lon_min=-6.0, lon_max=36.29166793823242),
+        ),
         CatalogVariable(
             id="ph_monthly",
             label="pH (total scale), monthly",

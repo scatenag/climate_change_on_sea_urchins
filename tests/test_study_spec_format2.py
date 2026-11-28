@@ -326,3 +326,9 @@ def test_the_pipeline_refuses_a_format_2_study_explicitly(tmp_path):
                          capture_output=True, text=True, env=env)
     assert out.returncode != 0
     assert "format_version 2" in out.stderr and "not run" in out.stderr
+
+
+def test_format_2_refuses_the_covariate_declaration_it_would_not_read(tmp_path):
+    text = _modified(lambda d: d.update(temperature_covariate={"environment_id": "sst_daily", "missing_months": "daily_sst_monthly_mean"}))
+    with pytest.raises(StudySpecError, match="not read in format 2"):
+        load_study(_write(tmp_path, text))

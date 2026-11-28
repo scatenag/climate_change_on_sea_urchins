@@ -501,6 +501,29 @@
       "title": "SiteSpec",
       "type": "object"
     },
+    "TemperatureCovariateSpec": {
+      "additionalProperties": false,
+      "description": "Which temperature the analyses of a format 1 study read (ADR-0022): the monthly series of one `environment` entry,\nand what a month that series lacks takes. It declares what common.load_data does; nothing else is implemented, so no\nother choice is accepted.",
+      "properties": {
+        "environment_id": {
+          "description": "The id of the monthly sea-water temperature among `environment`.",
+          "title": "Environment Id",
+          "type": "string"
+        },
+        "missing_months": {
+          "const": "daily_sst_monthly_mean",
+          "description": "What a month without a value in that series takes: the monthly mean of the daily SST.",
+          "title": "Missing Months",
+          "type": "string"
+        }
+      },
+      "required": [
+        "environment_id",
+        "missing_months"
+      ],
+      "title": "TemperatureCovariateSpec",
+      "type": "object"
+    },
     "VariableSpec": {
       "additionalProperties": false,
       "description": "An environmental variable fetched from a provider. Declared for this\nstep's completeness; not yet consumed by any fetch script -- see module\ndocstring.",
@@ -626,6 +649,18 @@
       },
       "title": "Environment",
       "type": "array"
+    },
+    "temperature_covariate": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TemperatureCovariateSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Format 1 only: which temperature the analyses read."
     },
     "windows": {
       "items": {

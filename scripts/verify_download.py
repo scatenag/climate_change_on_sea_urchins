@@ -9,7 +9,8 @@ Three cases, with the outcomes the milestone expects:
   - Pisa, a land cell near the coast: refused as a land cell, the nearest sea cell about ten km away;
   - the Black Sea, inside the domain's bounding box: refused with the message that does not choose between
     an inland point and a sea the product does not cover; if it returns data, that is a failure to report.
-More cases when a third argument is given (milestone M1.8): each monthly variable of the catalogue (pH, salinity, oxygen, CO2),
+More cases when a third argument is given (milestone M1.8): each monthly variable of the catalogue (temperature 0-10 m, pH,
+salinity, oxygen, CO2),
 downloaded for Livorno with `--variable`, against its column of data/env_copernicus.csv on the months both have, in two intervals
 that pass or fail on their own: up to 2023-05 the values must be the file's (max |diff| below 1e-3), from 2023-06 only a gross
 difference fails (a wide limit per variable: the file and today's product are known to differ there). In either interval fewer
@@ -40,9 +41,12 @@ PISA_KM = (5, 25)
 SPLIT_MONTH = "2023-06-01"
 MAX_DIFF_UNTIL_SPLIT = 1e-3
 INTERVALS = (("until_2023_05", "until 2023-05"), ("from_2023_06", "from 2023-06"))
-# The wide limit is the largest |month-to-month change| of the file (pH 0.0751, salinity 0.7401, oxygen 22.99, CO2 99.58, measured
+# The wide limit is the largest |month-to-month change| of the file (temperature 5.58, pH 0.0751, salinity 0.7401, oxygen 22.99, CO2 99.58, measured
 # 2026-11-28): it only stops a gross error (a unit, another variable). PROVISIONAL (ADR-0021).
 MONTHLY_CASES = {
+    # the catalogue names the 0-10 m temperature apart from the daily SST; the file calls it Temperature
+    "temperature": dict(name="temperature_livorno", label="Livorno", lat=43.4278, lon=10.3956, start="2003-01-01",
+                        variable="temperature_monthly", column="Temperature_0_10m", reference_column="Temperature", max_diff_after=5.6),
     "ph": dict(name="ph_livorno", label="Livorno", lat=43.4278, lon=10.3956, start="2003-01-01", variable="ph_monthly", column="pH",
                max_diff_after=0.075),
     "salinity": dict(name="salinity_livorno", label="Livorno", lat=43.4278, lon=10.3956, start="2003-01-01", variable="salinity_monthly",
@@ -59,11 +63,12 @@ def interval_limit(case: dict, interval: str) -> float:
 
 
 def compare_series(downloaded: Path, reference: Path, column: str = "Temperature", since: str | None = None,
-                   before: str | None = None) -> dict:
+                   before: str | None = None, reference_column: str | None = None) -> dict:
     """Days (or months) with a value in both series, and the largest absolute difference on them; `since` (included) and
-    `before` (excluded) keep only that part of the common dates."""
+    `before` (excluded) keep only that part of the common dates; `reference_column` when the reference names the value
+    differently."""
     a = pd.read_csv(downloaded, parse_dates=["Datetime"]).set_index("Datetime")[column]
-    b = pd.read_csv(reference, parse_dates=["Datetime"]).set_index("Datetime")[column]
+    b = pd.read_csv(reference, parse_dates=["Datetime"]).set_index("Datetime")[reference_column or column]
     both = a.dropna().index.intersection(b.dropna().index)
     if since:
         both = both[both >= pd.Timestamp(since)]
@@ -75,10 +80,10 @@ def compare_series(downloaded: Path, reference: Path, column: str = "Temperature
             "downloaded_end": a.dropna().index.max().date().isoformat()}
 
 
-def compare_intervals(downloaded: Path, reference: Path, column: str) -> dict:
+def compare_intervals(downloaded: Path, reference: Path, column: str, reference_column: str | None = None) -> dict:
     """The comparison of a monthly variable, one for each interval of INTERVALS."""
-    return {"until_2023_05": compare_series(downloaded, reference, column, before=SPLIT_MONTH),
-            "from_2023_06": compare_series(downloaded, reference, column, since=SPLIT_MONTH)}
+    return {"until_2023_05": compare_series(downloaded, reference, column, before=SPLIT_MONTH, reference_column=reference_column),
+            "from_2023_06": compare_series(downloaded, reference, column, since=SPLIT_MONTH, reference_column=reference_column)}
 
 
 def nearest_sea_km(message: str):
@@ -195,7 +200,7 @@ def main(argv=None) -> int:
         for key, case in MONTHLY_CASES.items():
             results[key] = run_case(case, out)
             csv = out / case["name"] / f"{case['variable']}.csv"
-            monthly[key] = (compare_intervals(csv, monthly_reference, case["column"])
+            monthly[key] = (compare_intervals(csv, monthly_reference, case["column"], case.get("reference_column"))
                             if results[key]["returncode"] == 0 and csv.exists() else None)
     livorno_cmp = None
     csv = out / "livorno" / "sst_daily.csv"

@@ -32,6 +32,10 @@ LABELS = {"temperature": "temperature", "salinity": "salinity", "o2": "dissolved
 VARIABLE_SOURCES = {"temperature": ("sst_daily",), "salinity": ("salinity_monthly",), "o2": ("o2_monthly",),
                     "ph": ("ph_monthly",), "co2": ("co2_monthly",)}
 PLANNED_CATALOG_IDS = frozenset({"salinity_monthly", "o2_monthly", "ph_monthly", "co2_monthly"})     # M1.8 added them one at a time (all four are in the catalogue; the set is what the tests check the sources against)
+# Catalogue variables a study can download and keep in the dataset that no analysis reads yet (ADR-0022), and the words
+# the app says it with. The temperature of the analyses is the monthly mean of the daily SST.
+IN_DATASET_ONLY = frozenset({"temperature_monthly"})
+IN_DATASET_ONLY_NOTE = "no analysis reads it yet: the temperature of the analyses is the monthly mean of the sea-surface temperature"
 PENDING_REASON = "this version of the tool does not run it yet"
 SST_REASON_DAILY = "it needs the daily sea-surface temperature (sst_daily), and the study does not list it"
 SST_REASON_HEAT = ("it needs the heatwave catalogue, which is built from the daily sea-surface temperature (sst_daily), "

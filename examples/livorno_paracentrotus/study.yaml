@@ -105,6 +105,15 @@ environment:
     # the value as already being in uatm, not an error on Copernicus's side.
     unit: uatm
 
+# Which temperature the analyses read (ADR-0022): the monthly series of this environment entry -- depth 0-10 m, mean over
+# the sea cells of the site's box, as scripts/fetch_copernicus.py downloads it ("Temperature" in data/). A month it lacks
+# takes the monthly mean of the daily SST (common.load_data). The heatwave catalogue and the thermal dose are computed
+# from the daily SST (0-5 m, scripts/fetch_copernicus_daily.py) whatever is declared here. The code does not read this
+# block yet: it declares what the code does, tests keep the two equal, and no other choice is accepted.
+temperature_covariate:
+  environment_id: medsea-temperature
+  missing_months: daily_sst_monthly_mean
+
 windows: []
 
 # Lags 0..12 months are tested (common.TAU_MAX); a test keeps the two equal.
