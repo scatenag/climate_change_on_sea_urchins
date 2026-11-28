@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The verification workflow publishes nothing it has not checked.** `verify_download.yml` uploaded its artifact also when
+  `scripts/verify_download.py` found the Copernicus credentials in an output. It now uploads only when the script says (`publish=true`)
+  that it checked every output, as bytes and in the quoted and URL-encoded forms, and found none; a script that stops before the check
+  publishes nothing.
+
 ### Changed
 
 - **Which analyses enter the generic engine** (milestone M1, ADR-0023, decision of the project owner): only those that do not depend on
@@ -13,7 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The verification of the monthly variables reads in two intervals** (milestone M1.8, ADR-0021). `scripts/verify_download.py` compares
   each monthly variable of Livorno with `data/env_copernicus.csv` up to 2023-05 with a limit of 1e-3 and from 2023-06 with a wide,
   provisional limit per variable (the largest month-to-month change of the file), each with its own minimum of 12 common months and its
-  own failure; this replaces the single limit per variable over the whole series. Not yet run on the real service.
+  own failure; this replaces the single limit per variable over the whole series. Not yet run on the real service. The report also gives,
+  per variable and without limits, the file against today's product from 2023-06 to 2026-01 and, from 2026-02 (the months written by
+  `scripts/fetch_copernicus_update.py`), that script's mean against the package's on the same grid, which is downloaded for those months.
+  Today's product is the multiyear one, named with its version and last month; the file's months that the update job took from the
+  analysis-forecast product (2026-09 of oxygen, pH and CO2, from its logs) are on a row of their own, the file's months today's product
+  does not have are listed, and a grid lacking months fails. What the in-process download prints or logs is discarded.
 
 ### Added
 

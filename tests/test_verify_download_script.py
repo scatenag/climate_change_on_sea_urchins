@@ -1,10 +1,18 @@
 """The comparison and the expectations of scripts/verify_download.py (the manual check of M1.2 against the
 real service), tested on synthetic outputs: the check must flag what the milestone says it must flag."""
+import datetime as dt
 import importlib.util
+import json
+import logging
+import sys
 from pathlib import Path
+from urllib.parse import quote, quote_plus
 
+import numpy as np
 import pandas as pd
 import pytest
+
+from climate_change_on_sea_urchins import catalog, download
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "verify_download.py"
 spec = importlib.util.spec_from_file_location("verify_download", SCRIPT)
@@ -184,11 +192,47 @@ def _inputs(tmp_path):
     pd.DataFrame({"Datetime": MONTHS, **REFERENCE}).to_csv(tmp_path / "env.csv", index=False)
 
 
-def _main(tmp_path, monkeypatch, values, third=True):
+# the grid: 2 depths, 2 latitudes, 2 longitudes with land; the mean at once is 4.25, the update script's (depth, latitude, longitude) 4.625
+GRID = np.array([[[1.0, np.nan], [3.0, 5.0]], [[2.0, np.nan], [np.nan, 9.0]]])
+AT_ONCE, ONE_DIM = 4.25, 4.625
+VARIABLE_COLUMN = {c["variable"]: c.get("reference_column", c["column"]) for c in CASES.values()}
+
+
+class _FakeClient:
+    """Gives, for each month asked, GRID shifted so that its mean at once is the downloaded value of that month (values[column]),
+    divided by the catalogue's conversion factor, as the product delivers it."""
+    def __init__(self, values, error=None, offset=0.0, keep=None, noise=None, only_error=None):
+        self.values, self.error, self.offset, self.calls = values, error, offset, []
+        self.keep, self.noise, self.only_error = keep, noise, only_error
+
+    def versions(self):
+        return {"copernicusmarine": "9.9-test"}
+
+    def coverage_of(self, variable):
+        return download.Coverage(start=dt.date(1987, 1, 1), end=dt.date(2025, 5, 1), version="v-test")
+
+    def subset(self, variable, **kw):
+        self.calls.append((variable.id, kw))
+        if self.noise:            # what a toolbox could write while downloading
+            print(self.noise)
+            print(self.noise, file=sys.stderr)
+            logging.getLogger("copernicusmarine").error(self.noise)
+        if self.error and self.only_error in (None, variable.id):
+            raise RuntimeError(self.error)
+        months = pd.date_range(kw["start"], kw["end"], freq="MS")
+        factor = variable.conversion.factor if variable.conversion else 1.0
+        today = pd.Series(self.values[VARIABLE_COLUMN[variable.id]], index=MONTHS)[months]
+        blocks = np.stack([GRID - AT_ONCE + (v + self.offset) / factor for v in today])
+        return download.Cube(times=months.to_numpy().astype("datetime64[D]"), depths=np.array([1.0, 5.0]),
+                             lats=np.array([43.4, 43.5]), lons=np.array([10.3, 10.4]),
+                             values=np.where(np.arange(len(months))[:, None, None, None] < (len(months) if self.keep is None else self.keep), blocks, np.nan))
+
+
+def _main(tmp_path, monkeypatch, values, third=True, client=None):
     _inputs(tmp_path)
     monkeypatch.setattr(vd, "run_case", _fake_run_case(values))
     args = [str(tmp_path / "out"), str(tmp_path / "sst.csv")] + ([str(tmp_path / "env.csv")] if third else [])
-    return vd.main(args), tmp_path / "out"
+    return vd.main(args, client=client or _FakeClient(values)), tmp_path / "out"
 
 
 def test_main_downloads_every_monthly_variable_and_reports_each_interval(tmp_path, monkeypatch):
@@ -237,7 +281,7 @@ def test_a_monthly_download_that_failed_is_said_in_the_summary_and_fails_the_che
     _inputs(tmp_path)
     good = _fake_run_case(_values())
     monkeypatch.setattr(vd, "run_case", lambda case, out: {"returncode": 1, "stderr": "boom", "stdout": "", "seconds": 2.0} if case["name"] == "salinity_livorno" else good(case, out))
-    code = vd.main([str(tmp_path / "out"), str(tmp_path / "sst.csv"), str(tmp_path / "env.csv")])
+    code = vd.main([str(tmp_path / "out"), str(tmp_path / "sst.csv"), str(tmp_path / "env.csv")], client=_FakeClient(_values()))
     text = (tmp_path / "out" / "summary.md").read_text()
     assert code == 1 and "Monthly Salinity of Livorno (M1.8)" in text and "no comparison (download failed)" in text
     assert any("Salinity: download failed" in f for f in json.loads((tmp_path / "out" / "summary.json").read_text())["failures"])
@@ -249,3 +293,254 @@ def test_the_downloaded_temperature_is_compared_with_the_temperature_column_of_t
     failures = json.loads((out / "summary.json").read_text())["failures"]
     assert code == 1 and len(failures) == 1 and failures[0].startswith("Temperature_0_10m, until 2023-05:"), failures
     assert "### Monthly Temperature_0_10m of Livorno against `data/env_copernicus.csv` (M1.8)" in (out / "summary.md").read_text()
+
+
+# --- the two means and the file against today's product (data issues, 28/11) --------------------------------------------
+
+def test_the_two_means_of_a_grid_are_the_packages_and_the_update_scripts():
+    cube = download.Cube(times=np.array(["2026-02-01"], dtype="datetime64[D]"), depths=np.array([1.0, 5.0]),
+                         lats=np.array([43.4, 43.5]), lons=np.array([10.3, 10.4]), values=GRID[None])
+    both = vd.reduce_both(cube, 2.0)
+    assert list(both.columns) == ["grid_at_once", "grid_one_dim"] and list(both.index) == [pd.Timestamp("2026-02-01")]
+    assert both["grid_at_once"].iloc[0] == pytest.approx(2 * AT_ONCE)       # depth by depth over the sea cells, then the depths
+    assert both["grid_one_dim"].iloc[0] == pytest.approx(2 * ONE_DIM)       # depth, then latitude, then longitude (3.25 the other way)
+
+
+def test_the_update_script_still_averages_one_dimension_at_a_time():
+    # reduce_both repeats it: if the script changes, the comparison has to be looked at again
+    text = (SCRIPT.parent / "fetch_copernicus_update.py").read_text()
+    assert ('for dim in [d for d in da.dims if d in ("latitude","longitude","lat","lon","depth","elevation")]:\n'
+            '                    da = da.mean(dim=dim)') in text
+    assert vd.UPDATE_FROM == "2026-02-01"
+
+
+def _row(rows, period, what):
+    found = [r for r in rows if r["period"] == period and r["what"] == what]
+    assert len(found) == 1, rows
+    return found[0]
+
+
+def test_main_reports_for_each_variable_the_two_means_and_the_file_against_today(tmp_path, monkeypatch):
+    # today = the reference, except: the file is 0.5 above it on one month before February 2026 and 0.25 above on one month after
+    months = pd.date_range("2023-04-01", "2026-05-01", freq="MS")
+    monkeypatch.setattr(__import__(__name__), "MONTHS", months)
+    values = {c: [v] * len(months) for c, v in REFERENCE.items()}
+    env_values = {c: list(v) for c, v in values.items()}
+    env_values["O2"][months.get_loc("2023-05-01")] += 100.0      # before June 2023: not in these tables
+    env_values["O2"][months.get_loc("2023-06-01")] += 0.5
+    env_values["O2"][months.get_loc("2026-02-01")] += 0.25
+    _inputs(tmp_path)
+    pd.DataFrame({"Datetime": months, **env_values}).to_csv(tmp_path / "env.csv", index=False)
+    monkeypatch.setattr(vd, "run_case", _fake_run_case(values))
+    client = _FakeClient(values)
+    vd.main([str(tmp_path / "out"), str(tmp_path / "sst.csv"), str(tmp_path / "env.csv")], client=client)
+
+    assert [c[0] for c in client.calls] == [c["variable"] for c in CASES.values()]
+    kw = client.calls[0][1]
+    assert (kw["start"], kw["end"], kw["dataset_version"]) == (dt.date(2026, 2, 1), dt.date(2026, 5, 1), "v-test")
+    assert (kw["lat_min"], kw["lat_max"], kw["lon_min"], kw["lon_max"]) == pytest.approx((43.3278, 43.5278, 10.2956, 10.4956))
+
+    report = json.loads((tmp_path / "out" / "summary.json").read_text())["two_means"]
+    assert list(report) == ["temperature", "ph", "salinity", "o2", "co2"]
+    o2 = report["o2"]
+    old = _row(o2, "2023-06 to 2026-01", "file - today, mean at once")
+    assert (old["n"], old["max_abs"]) == (32, pytest.approx(0.5)) and old["mean"] == pytest.approx(0.5 / 32)
+    d = ONE_DIM - AT_ONCE
+    methods = _row(o2, "from 2026-02", "today: update-script mean - mean at once")
+    assert (methods["n"], methods["max_abs"], methods["mean"], methods["mean_abs"]) == (4, pytest.approx(d), pytest.approx(d), pytest.approx(d))
+    update = _row(o2, "from 2026-02", "file - today, update-script mean")
+    assert update["max_abs"] == pytest.approx(d) and update["mean"] == pytest.approx(0.25 / 4 - d)
+    assert _row(o2, "from 2026-02", "file - today, mean at once")["max_abs"] == pytest.approx(0.25)
+    assert _row(o2, "from 2026-02", "check: grid mean at once - downloaded series")["max_abs"] == pytest.approx(0.0, abs=1e-9)
+    # CO2: the grid is in Pa, the conversion of the catalogue is applied to it
+    assert _row(report["co2"], "from 2026-02", "check: grid mean at once - downloaded series")["max_abs"] == pytest.approx(0.0, abs=1e-6)
+
+    table = pd.read_csv(tmp_path / "out" / "o2_livorno" / "months.csv", parse_dates=["Datetime"])
+    assert list(table.columns) == ["Datetime", "file", "today_at_once", "grid_at_once", "grid_one_dim"]
+    assert table["Datetime"].iloc[0] == pd.Timestamp("2023-06-01") and table["Datetime"].iloc[-1] == pd.Timestamp("2026-05-01")
+    assert table["grid_one_dim"].isna().sum() == 32
+    text = (tmp_path / "out" / "summary.md").read_text()
+    assert "### O2: file, today's product and the two means" in text
+    assert "| from 2026-02 | today: update-script mean - mean at once | 4 | 0.375 | 0.375 | 0.375 |" in text
+
+
+def test_a_grid_that_does_not_give_the_downloaded_series_is_a_failure(tmp_path, monkeypatch):
+    months = pd.date_range("2025-01-01", periods=18, freq="MS")
+    monkeypatch.setattr(__import__(__name__), "MONTHS", months)
+    values = {c: [v] * 18 for c, v in REFERENCE.items()}
+    code, out = _main(tmp_path, monkeypatch, values, client=_FakeClient(values, offset=2e-3))
+    failures = json.loads((out / "summary.json").read_text())["failures"]
+    assert code == 1 and any(f.startswith("pH: the grid does not give the downloaded series") for f in failures), failures
+
+
+def test_a_grid_that_cannot_be_downloaded_is_a_failure_without_the_credentials(tmp_path, monkeypatch):
+    months = pd.date_range("2025-01-01", periods=18, freq="MS")
+    monkeypatch.setattr(__import__(__name__), "MONTHS", months)
+    values = {c: [v] * 18 for c, v in REFERENCE.items()}
+    monkeypatch.setenv("COPERNICUSMARINE_SERVICE_USERNAME", "someone-secret")
+    monkeypatch.setenv("COPERNICUSMARINE_SERVICE_PASSWORD", "pass-word-secret")
+    code, out = _main(tmp_path, monkeypatch, values, client=_FakeClient(values, error="denied someone-secret pass-word-secret"))
+    failures = json.loads((out / "summary.json").read_text())["failures"]
+    mine = [f for f in failures if "two means" in f]
+    assert code == 1 and len(mine) == 5 and all("***" in f and "secret" not in f for f in mine), failures
+
+
+# --- nothing is published unless the outputs were checked ---------------------------------------------------------------
+
+USER, PASSWORD = "someone@example.org", 'p"ss w&rd\\x'
+
+
+def _leaking_run_case(content):
+    def run_case(case, out):
+        folder = out / case["name"]; folder.mkdir(parents=True, exist_ok=True)
+        if case["name"] == "pisa":
+            (folder / "toolbox.bin").write_bytes(content)
+        return _fake_run_case(_values())(case, out)
+    return run_case
+
+
+def _published(tmp_path, monkeypatch, run_case):
+    _inputs(tmp_path)
+    monkeypatch.setattr(vd, "run_case", run_case)
+    monkeypatch.setenv("COPERNICUSMARINE_SERVICE_USERNAME", USER)
+    monkeypatch.setenv("COPERNICUSMARINE_SERVICE_PASSWORD", PASSWORD)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "gh_output"))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "gh_summary"))
+    code = vd.main([str(tmp_path / "out"), str(tmp_path / "sst.csv")], client=_FakeClient(_values()))
+    out = tmp_path / "gh_output"
+    return code, out.read_text() if out.exists() else "", (tmp_path / "gh_summary").exists()
+
+
+@pytest.mark.parametrize("content", [
+    PASSWORD.encode(), USER.encode(), b"\x00\xff" + PASSWORD.encode() + b"\xfe",
+    json.dumps(PASSWORD).encode(), repr(PASSWORD).encode(), quote(PASSWORD, safe="").encode(), quote_plus(PASSWORD).encode(),
+    quote(USER, safe="").encode(),
+], ids=["password", "username", "binary", "json", "repr", "url", "url-plus", "url-username"])
+def test_a_credential_in_any_output_keeps_everything_unpublished(tmp_path, monkeypatch, content):
+    code, output, summary = _published(tmp_path, monkeypatch, _leaking_run_case(b"before " + content + b" after"))
+    assert code == 2 and "publish" not in output and not summary
+
+
+@pytest.mark.parametrize("expected", [0, 1])
+def test_checked_outputs_are_published_whether_the_expectations_are_met_or_not(tmp_path, monkeypatch, expected):
+    good = _leaking_run_case(b"nothing here")
+    def run_case(case, out):
+        r = good(case, out)
+        return {**r, "returncode": 0, "stderr": ""} if expected and case["name"] == "mar_nero" else r
+    code, output, summary = _published(tmp_path, monkeypatch, run_case)
+    assert code == expected and output == "publish=true\n" and summary
+
+
+def test_a_script_that_stops_before_the_check_publishes_nothing(tmp_path, monkeypatch):
+    def run_case(case, out):
+        raise RuntimeError("stopped")
+    with pytest.raises(RuntimeError):
+        _published(tmp_path, monkeypatch, run_case)
+    assert not (tmp_path / "gh_output").exists()
+
+
+# --- after the independent review (28/11) ------------------------------------------------------------------------------
+
+def _long(monkeypatch, start, periods):
+    months = pd.date_range(start, periods=periods, freq="MS")
+    monkeypatch.setattr(__import__(__name__), "MONTHS", months)
+    return months, {c: [v] * periods for c, v in REFERENCE.items()}
+
+
+def _report(out):
+    return json.loads((out / "summary.json").read_text())
+
+
+def test_the_analysis_forecast_months_of_the_file_are_on_a_row_of_their_own(tmp_path, monkeypatch):
+    assert vd.ANFC_MONTHS == {"o2": ("2026-09-01",), "ph": ("2026-09-01",), "co2": ("2026-09-01",)}
+    months, values = _long(monkeypatch, "2025-01-01", 22)                          # to 2026-10: 9 months from 2026-02
+    env = {c: list(v) for c, v in values.items()}
+    env["O2"][months.get_loc("2026-09-01")] += 3.0
+    _inputs(tmp_path)
+    pd.DataFrame({"Datetime": months, **env}).to_csv(tmp_path / "env.csv", index=False)
+    monkeypatch.setattr(vd, "run_case", _fake_run_case(values))
+    vd.main([str(tmp_path / "out"), str(tmp_path / "sst.csv"), str(tmp_path / "env.csv")], client=_FakeClient(values))
+    o2 = _report(tmp_path / "out")["two_means"]["o2"]
+    d = ONE_DIM - AT_ONCE
+    for what in ("file - today, update-script mean", "file - today, mean at once"):
+        r = _row(o2, "from 2026-02", what)
+        assert r["n"] == 8 and r["max_abs"] <= d + 1e-9, r                           # September is not in it
+    own = _row(o2, "from 2026-02", "file (analysis-forecast months) - today, update-script mean")
+    assert own["n"] == 1 and own["max_abs"] == pytest.approx(3.0 - d)
+    assert _row(o2, "from 2026-02", "today: update-script mean - mean at once")["n"] == 9      # computed on today's grid: all months
+    temperature = _report(tmp_path / "out")["two_means"]["temperature"]
+    assert not [r for r in temperature if "analysis-forecast" in r["what"]]
+    assert _row(temperature, "from 2026-02", "file - today, mean at once")["n"] == 9
+    text = (tmp_path / "out" / "summary.md").read_text()
+    section = text[text.index("### O2: "):text.index("### CO2: ")]
+    assert "- months the update job took from the analysis-forecast product (its logs): 2026-09" in section
+
+
+def test_the_report_says_which_product_today_is_and_which_months_of_the_file_it_cannot_compare(tmp_path, monkeypatch):
+    months, values = _long(monkeypatch, "2022-01-01", 56)                          # today ends in 2026-08
+    _inputs(tmp_path)
+    longer = pd.date_range("2022-01-01", periods=57, freq="MS")                     # the file goes to 2026-09
+    pd.DataFrame({"Datetime": longer, **REFERENCE}).to_csv(tmp_path / "env.csv", index=False)
+    monkeypatch.setattr(vd, "run_case", _fake_run_case(values))
+    code = vd.main([str(tmp_path / "out"), str(tmp_path / "sst.csv"), str(tmp_path / "env.csv")], client=_FakeClient(values))
+    assert code == 0
+    about = _report(tmp_path / "out")["two_means_about"]
+    assert about["co2"] == {"dataset": "cmems_mod_med_bgc-co2_my_4.2km_P1M-m", "version": "v-test", "last_month": "2026-08",
+                            "unit": catalog.get("co2_monthly").unit_analysis, "toolbox": "9.9-test", "not_compared": ["2026-09"]}
+    assert about["temperature"]["dataset"] == "cmems_mod_med_phy-temp_my_4.2km_P1M-m"
+    text = (tmp_path / "out" / "summary.md").read_text()
+    section = text[text.index("### CO2: "):]
+    assert ("- today: `cmems_mod_med_bgc-co2_my_4.2km_P1M-m` version `v-test` (multiyear only), last month 2026-08; "
+            f"unit {catalog.get('co2_monthly').unit_analysis}; copernicusmarine 9.9-test") in section
+    assert "- months of the file from 2026-02 not compared (no value today): 2026-09" in section
+    assert "**mean at once**: the sea cells of the box at each depth, then the depths" in text
+    assert "**update-script mean**: depth, then latitude, then longitude" in text
+    assert "The `from 2023-06` row of the tables above also covers the months written by the update script" in text
+
+
+@pytest.mark.parametrize("keep", [0, 3])
+def test_a_grid_that_lacks_months_is_a_failure(tmp_path, monkeypatch, keep):
+    _, values = _long(monkeypatch, "2022-01-01", 54)                               # to 2026-06: 5 months from 2026-02
+    code, out = _main(tmp_path, monkeypatch, values, client=_FakeClient(values, keep=keep))
+    failures = _report(out)["failures"]
+    assert code == 1 and f"pH: the grid gives {keep} of the 5 months from 2026-02" in failures, failures
+    assert len(failures) == 5
+
+
+def test_a_grid_that_fails_keeps_what_does_not_need_it(tmp_path, monkeypatch):
+    _, values = _long(monkeypatch, "2022-01-01", 54)
+    client = _FakeClient(values, error="boom", only_error="co2_monthly")
+    code, out = _main(tmp_path, monkeypatch, values, client=client)
+    report = _report(out)
+    assert code == 1 and len(report["failures"]) == 1 and report["failures"][0].startswith("CO2: the two means from 2026-02")
+    co2 = report["two_means"]["co2"]
+    assert _row(co2, "2023-06 to 2026-01", "file - today, mean at once")["n"] == 32
+    assert _row(co2, "from 2026-02", "today: update-script mean - mean at once")["n"] == 0
+    assert report["two_means_about"]["co2"]["version"] is None
+    table = pd.read_csv(out / "co2_livorno" / "months.csv")
+    assert len(table) == 37 and table["grid_at_once"].isna().all() and table["file"].notna().all()
+
+
+def test_what_the_download_writes_while_it_runs_in_this_process_is_discarded(tmp_path, monkeypatch, capsys):
+    import io
+    _, values = _long(monkeypatch, "2022-01-01", 54)
+    buffer = io.StringIO()
+    handler = logging.StreamHandler(buffer)
+    logging.getLogger("copernicusmarine").addHandler(handler)
+    try:
+        code, _ = _main(tmp_path, monkeypatch, values, client=_FakeClient(values, noise="TOOLBOX-NOISE"))
+    finally:
+        logging.getLogger("copernicusmarine").removeHandler(handler)
+    seen = capsys.readouterr()
+    assert code == 0 and "TOOLBOX-NOISE" not in seen.out + seen.err + buffer.getvalue()
+    assert "## Download check" in seen.out                       # the report itself is still printed
+    assert logging.root.manager.disable == logging.NOTSET        # and logging is back as it was
+
+
+def test_a_credential_that_is_only_in_the_report_keeps_everything_unpublished(tmp_path, monkeypatch):
+    good = _fake_run_case(_values())
+    def run_case(case, out):
+        r = good(case, out)
+        return {**r, "stderr": r["stderr"] + " " + PASSWORD} if case["name"] == "pisa" else r
+    code, output, summary = _published(tmp_path, monkeypatch, run_case)
+    assert code == 2 and "publish" not in output and not summary

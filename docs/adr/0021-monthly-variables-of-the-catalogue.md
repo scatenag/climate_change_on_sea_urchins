@@ -105,6 +105,24 @@ intervallo, che passa per lo stesso codice. Un errore che riguardasse soltanto i
 passa. Sostituiscono i limiti del 20/11 sull'intera serie (pH 0.02, salinità 0.04, O₂ 4.0, CO₂ 22.0), che avrebbero fatto fallire
 l'O₂ per la differenza che il proprietario ha misurato.
 
+**Aggiunte del 28/11 (richieste del proprietario).**
+
+- Il workflow pubblica l'artefatto soltanto se lo script dichiara (`publish=true` negli output del passo) di avere controllato ogni file,
+  come byte e anche nelle forme citate e codificate per URL, senza trovare le credenziali. Prima caricava i file anche quando il
+  controllo falliva. Se lo script si ferma prima del controllo non si pubblica nulla, neppure i messaggi: restano i log.
+- Il rapporto aggiunge, senza soglie, ciò che serve alle issue sui dati: per ogni variabile, il file contro il prodotto di oggi da
+  2023-06 a 2026-01 e, da 2026-02 (i mesi scritti da `scripts/fetch_copernicus_update.py`), la media di quello script contro quella del
+  pacchetto sulla **stessa griglia**, e il file contro ciascuna. La griglia di quei mesi è scaricata una seconda volta; se la sua media
+  in un colpo solo non ridà la serie scaricata, o se le mancano mesi della serie, è un fallimento. Se la griglia non si scarica, la
+  parte che non ne ha bisogno resta. `months.csv` di ogni variabile ha i valori mese per mese. Ciò che il download in questo processo
+  stampa o scrive nei log è scartato: andrebbe nei log del job senza il controllo.
+- **Quale prodotto.** «Oggi» è il solo prodotto multiyear (come nella pipeline), nominato nel rapporto con versione e ultimo mese. Il job
+  ripiega sull'analysis-forecast quando il multiyear non ha il mese: dai suoi log, 2026-09 di O₂, pH e CO₂ viene da lì (run
+  42042082130), 2026-07 e 08 dal multiyear (run 33959670044 e 37319831363); i log del run che ha scritto 2026-02–06 non ci sono più.
+  Quei mesi noti stanno su una riga a parte, perché la loro differenza somma un altro prodotto; i mesi del file che il prodotto di oggi
+  non ha sono elencati. L'elenco è scritto nello script e vale per i mesi fino a 2026-09. **Non scaricare l'analysis-forecast** nella
+  verifica è una scelta provvisoria.
+
 ## La temperatura 0–10 m
 
 Voce `temperature_monthly`, aggiunta il 28/11 accanto alla SST: ADR-0022.

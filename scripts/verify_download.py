@@ -1,7 +1,10 @@
 """Manual verification of ccsu-download-sst against the real Copernicus service (milestone M1.2).
 
 Run by .github/workflows/verify_download.yml with the repository's Copernicus secrets in the environment
-of this process; the credentials are never printed and the outputs are checked not to contain them.
+of this process; the script prints only its report, after the check (what the in-process download writes or logs is
+discarded), and the outputs are checked not to contain the credentials: only then the
+workflow publishes them (this script writes `publish=true` to the step's outputs; if it finds a credential, or stops
+before the check, nothing is published).
 Writes nothing in the repository: everything goes under the output directory given as the argument.
 
 Three cases, with the outcomes the milestone expects:
@@ -15,18 +18,31 @@ downloaded for Livorno with `--variable`, against its column of data/env_coperni
 that pass or fail on their own: up to 2023-05 the values must be the file's (max |diff| below 1e-3), from 2023-06 only a gross
 difference fails (a wide limit per variable: the file and today's product are known to differ there). In either interval fewer
 than 12 common months fail; the months that differ by more than 1e-4 are counted and reported.
+For each monthly variable it also reports, without limits, how the file and today's product differ from 2023-06 to 2026-01,
+and from 2026-02 (the months written by scripts/fetch_copernicus_update.py) how that script's mean differs from the package's
+on the same grid, downloaded a second time for those months only, and how the file differs from each (months.csv has the values).
+Today's product is the multiyear one; the months the update job took from the analysis-forecast product are on a row of their own,
+and the months of the file that today's product does not have are listed. A grid that lacks months of the downloaded series fails.
 usage: verify_download.py <output dir> [path to data/sst_daily.csv [path to data/env_copernicus.csv]]
 """
+import contextlib
+import io
 import json
+import logging
 import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+import warnings
 from pathlib import Path
+from urllib.parse import quote, quote_plus
 
+import numpy as np
 import pandas as pd
+
+from climate_change_on_sea_urchins import catalog, download
 
 CASES = [
     dict(name="livorno", label="Livorno", lat=43.4278, lon=10.3956, start="2003-01-01"),
@@ -58,6 +74,16 @@ MONTHLY_CASES = {
 }
 
 
+# the first month of data/env_copernicus.csv written by scripts/fetch_copernicus_update.py; the earlier ones come from one
+# download of the whole period (2026-03-11)
+UPDATE_FROM = "2026-02-01"
+BBOX_DELTA = 0.1       # as ccsu-download-sst's default and config.BBOX_DELTA
+# The months of the file from UPDATE_FROM that the update job took from the analysis-forecast product, as its logs say (read
+# 2026-11-28): 2026-09 of oxygen, pH and CO2 (run 42042082130 of 2026-11-05); 2026-07 and 08 came from the multiyear product
+# (runs 33959670044, 37319831363); the logs of the run that wrote 2026-02 to 06 have expired. Later months: not known here.
+ANFC_MONTHS = {"o2": ("2026-09-01",), "ph": ("2026-09-01",), "co2": ("2026-09-01",)}
+
+
 def interval_limit(case: dict, interval: str) -> float:
     return MAX_DIFF_UNTIL_SPLIT if interval == "until_2023_05" else case["max_diff_after"]
 
@@ -84,6 +110,127 @@ def compare_intervals(downloaded: Path, reference: Path, column: str, reference_
     """The comparison of a monthly variable, one for each interval of INTERVALS."""
     return {"until_2023_05": compare_series(downloaded, reference, column, before=SPLIT_MONTH, reference_column=reference_column),
             "from_2023_06": compare_series(downloaded, reference, column, since=SPLIT_MONTH, reference_column=reference_column)}
+
+
+def reduce_both(cube, factor: float) -> pd.DataFrame:
+    """Two means of one grid (time, depth, latitude, longitude): `grid_at_once` as the package and the full script (the sea cells
+    at each depth, then the depths); `grid_one_dim` as scripts/fetch_copernicus_update.py (depth, then latitude, then longitude,
+    each over the values left by the one before)."""
+    v = cube.values
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)        # land cells are all-NaN slices
+        at_once = np.nanmean(np.nanmean(v, axis=(2, 3)), axis=1)
+        one_dim = np.nanmean(np.nanmean(np.nanmean(v, axis=1), axis=1), axis=1)
+    index = pd.DatetimeIndex(cube.times.astype("datetime64[M]").astype("datetime64[ns]"))
+    return pd.DataFrame({"grid_at_once": at_once * factor, "grid_one_dim": one_dim * factor}, index=index)
+
+
+def months_table(case: dict, downloaded: Path, reference: Path) -> pd.DataFrame:
+    """The months from SPLIT_MONTH: the file's value and today's series as downloaded."""
+    def series(path, column):
+        return pd.read_csv(path, parse_dates=["Datetime"]).set_index("Datetime")[column]
+    table = pd.DataFrame({"file": series(reference, case.get("reference_column") or case["column"]),
+                          "today_at_once": series(downloaded, case["column"])})
+    table = table[table.index >= pd.Timestamp(SPLIT_MONTH)].sort_index()
+    table.index.name = "Datetime"
+    return table
+
+
+@contextlib.contextmanager
+def quiet():
+    """Nothing printed or logged while inside: what the toolbox writes in this process would go to the job's log unchecked."""
+    previous = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            yield
+    finally:
+        logging.disable(previous)
+
+
+def grid_means(case: dict, client, credentials, end: str) -> tuple[pd.DataFrame, str | None]:
+    """The two means of today's grid from UPDATE_FROM up to `end`, and the version of the dataset. Errors of the client come
+    out as DownloadError with the credentials masked."""
+    grid = pd.DataFrame(columns=["grid_at_once", "grid_one_dim"], dtype=float)
+    first, last = pd.Timestamp(UPDATE_FROM).date(), pd.Timestamp(end).date()
+    variable = catalog.get(case["variable"])
+
+    def read():
+        version = client.coverage_of(variable).version
+        if last < first:
+            return None, version
+        return client.subset(variable, lat_min=case["lat"] - BBOX_DELTA, lat_max=case["lat"] + BBOX_DELTA,
+                             lon_min=case["lon"] - BBOX_DELTA, lon_max=case["lon"] + BBOX_DELTA, start=first, end=last,
+                             credentials=credentials, dataset_version=version), version
+    with quiet():
+        cube, version = download._call(read, credentials, "downloading the grid")
+    if cube is not None:
+        grid = reduce_both(cube, variable.conversion.factor if variable.conversion else 1.0)
+    return grid, version
+
+
+def difference_rows(table: pd.DataFrame, anfc_months: tuple = ()) -> list[dict]:
+    """The differences of the table of the months, on the months that have both values: how many, the largest, the mean with its
+    sign and the mean of the absolute values. The file's months taken from the analysis-forecast product are compared apart;
+    the two means and the check, computed on today's grid alone, use every month."""
+    old, new = table[table.index < pd.Timestamp(UPDATE_FROM)], table[table.index >= pd.Timestamp(UPDATE_FROM)]
+    apart = new.index.isin(pd.to_datetime(list(anfc_months)))
+    kept, own = new[~apart], new[apart]
+    before, after = "2023-06 to 2026-01", "from 2026-02"
+    pairs = [(before, "file - today, mean at once", old["file"] - old["today_at_once"]),
+             (after, "today: update-script mean - mean at once", new["grid_one_dim"] - new["grid_at_once"]),
+             (after, "file - today, update-script mean", kept["file"] - kept["grid_one_dim"]),
+             (after, "file - today, mean at once", kept["file"] - kept["grid_at_once"])]
+    if anfc_months:
+        pairs.append((after, "file (analysis-forecast months) - today, update-script mean", own["file"] - own["grid_one_dim"]))
+    pairs.append((after, "check: grid mean at once - downloaded series", new["grid_at_once"] - new["today_at_once"]))
+    rows = []
+    for period, what, diff in pairs:
+        d = diff.dropna().astype(float)
+        rows.append({"period": period, "what": what, "n": int(len(d)),
+                     "max_abs": float(d.abs().max()) if len(d) else None, "mean": float(d.mean()) if len(d) else None,
+                     "mean_abs": float(d.abs().mean()) if len(d) else None})
+    return rows
+
+
+def two_means_summary(report: dict, about: dict) -> list[str]:
+    if not report:
+        return []
+    lines = ["", "## `data/env_copernicus.csv`, today's product and the two means", "",
+             "- **mean at once**: the sea cells of the box at each depth, then the depths (`scripts/fetch_copernicus.py` and the package).",
+             "- **update-script mean**: depth, then latitude, then longitude, one at a time (`scripts/fetch_copernicus_update.py`).",
+             "- Differences are in the variable's unit. The `from 2023-06` row of the tables above also covers the months written by "
+             "the update script.",
+             "- The file's months from 2026-02 were taken from the multiyear or the analysis-forecast product; for 2026-02 to 06 "
+             "the job's logs have expired."]
+    for key, rows in report.items():
+        a = about[key]
+        version = f"version `{a['version']}`" if a["version"] else "version not read"
+        lines += ["", f"### {MONTHLY_CASES[key]['column']}: file, today's product and the two means", "",
+                  f"- today: `{a['dataset']}` {version} (multiyear only), last month {a['last_month']}; unit {a['unit']}; "
+                  f"copernicusmarine {a['toolbox']}",
+                  f"- months of the file from 2026-02 not compared (no value today): {', '.join(a['not_compared']) or 'none'}"]
+        if key in ANFC_MONTHS:
+            lines.append("- months the update job took from the analysis-forecast product (its logs): "
+                         + ", ".join(m[:7] for m in ANFC_MONTHS[key]))
+        lines += ["", "| Months | Difference | Months compared | Max abs | Mean | Mean abs |", "|---|---|---|---|---|---|"]
+        for r in rows:
+            values = " | ".join("-" if r[k] is None else f"{r[k]:.4g}" for k in ("max_abs", "mean", "mean_abs"))
+            lines.append(f"| {r['period']} | {r['what']} | {r['n']} | {values} |")
+    return lines
+
+
+def credential_file(out: Path, secrets: list[str]) -> str | None:
+    """The name of the first file under `out` that contains a credential, as it is or in its quoted or URL-encoded forms."""
+    forms = set()
+    for s in secrets:
+        forms.update({s, repr(s)[1:-1], json.dumps(s)[1:-1], quote(s, safe=""), quote_plus(s)})
+    for f in sorted(out.rglob("*")):
+        if f.is_file():
+            content = f.read_bytes()
+            if any(form.encode() in content for form in forms if form):
+                return f.name
+    return None
 
 
 def nearest_sea_km(message: str):
@@ -152,7 +299,8 @@ def check_monthly(case: dict, result: dict, cmp: dict | None) -> list[str]:
     return failures
 
 
-def summary(results: dict, livorno_cmp, failures: list[str], monthly: dict | None = None) -> str:
+def summary(results: dict, livorno_cmp, failures: list[str], monthly: dict | None = None,
+            two_means: dict | None = None, about: dict | None = None) -> str:
     L, P, B = results["livorno"], results["pisa"], results["mar_nero"]
     lines = ["## Download check (M1.2)", "", "| Case | Exit | Seconds |", "|---|---|---|"]
     for k, label in (("livorno", "Livorno"), ("pisa", "Pisa"), ("mar_nero", "Mar Nero")):
@@ -181,6 +329,7 @@ def summary(results: dict, livorno_cmp, failures: list[str], monthly: dict | Non
         lines += ["", f"- downloaded {whole['downloaded_days']} months, reference {whole['reference_days']}; "
                       f"downloaded series ends {whole['downloaded_end']}",
                   f"- download time: **{results[key]['seconds']} s**"]
+    lines += two_means_summary(two_means or {}, about or {})
     lines += ["", "### Pisa (43.72, 10.45)", "```", (P["stderr"] or P["stdout"]).strip(), "```",
               "", "### Mar Nero (43.0, 31.0)", "```", (B["stderr"] or B["stdout"]).strip(), "```", "",
               "### Outcome", ""]
@@ -188,7 +337,7 @@ def summary(results: dict, livorno_cmp, failures: list[str], monthly: dict | Non
     return "\n".join(lines) + "\n"
 
 
-def main(argv=None) -> int:
+def main(argv=None, client=None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
     out = Path(argv[0])
     reference = Path(argv[1]) if len(argv) > 1 else Path("data/sst_daily.csv")
@@ -210,18 +359,52 @@ def main(argv=None) -> int:
     for key, case in MONTHLY_CASES.items():
         if key in monthly:
             failures += check_monthly(case, results[key], monthly[key])
-    text = summary(results, livorno_cmp, failures, monthly)
+    credentials = download.Credentials(os.environ.get("COPERNICUSMARINE_SERVICE_USERNAME"),
+                                       os.environ.get("COPERNICUSMARINE_SERVICE_PASSWORD"))
+    two_means, about = {}, {}
+    for key, case in MONTHLY_CASES.items():
+        if monthly.get(key) is None:
+            continue
+        folder, variable = out / case["name"], catalog.get(case["variable"])
+        end = monthly[key]["from_2023_06"]["downloaded_end"]
+        table = months_table(case, folder / f"{case['variable']}.csv", monthly_reference)
+        new = table[table.index >= pd.Timestamp(UPDATE_FROM)]
+        about[key] = {"dataset": variable.dataset_multiyear, "version": None, "last_month": end[:7], "unit": variable.unit_analysis,
+                      "toolbox": "unknown",
+                      "not_compared": [m.strftime("%Y-%m") for m in new.index[new["file"].notna() & new["today_at_once"].isna()]]}
+        try:
+            with quiet():
+                client = client or download.CopernicusClient()
+            about[key]["toolbox"] = getattr(client, "versions", lambda: {})().get("copernicusmarine", "unknown")
+            grid, about[key]["version"] = grid_means(case, client, credentials, end)
+        except download.DownloadError as e:
+            failures.append(f"{case['column']}: the two means from {UPDATE_FROM[:7]} could not be computed ({str(e)[:300]})")
+            table = table.assign(grid_at_once=np.nan, grid_one_dim=np.nan)
+        else:
+            table = table.join(grid, how="left")
+            expected = int(new["today_at_once"].notna().sum())
+            got = int((table.loc[new.index, "grid_at_once"].notna() & new["today_at_once"].notna()).sum())
+            if got != expected:
+                failures.append(f"{case['column']}: the grid gives {got} of the {expected} months from {UPDATE_FROM[:7]}")
+        table.to_csv(folder / "months.csv")
+        two_means[key] = difference_rows(table, ANFC_MONTHS.get(key, ()))
+        off = two_means[key][-1]["max_abs"]
+        if off is not None and off >= MAX_DIFF:
+            failures.append(f"{case['column']}: the grid does not give the downloaded series (max |diff| {off:.3g})")
+    text = summary(results, livorno_cmp, failures, monthly, two_means, about)
     (out / "summary.md").write_text(text)
     (out / "summary.json").write_text(json.dumps(
-        {"livorno": livorno_cmp, "monthly": monthly, "seconds": {k: v["seconds"] for k, v in results.items()},
+        {"livorno": livorno_cmp, "monthly": monthly, "two_means": two_means, "two_means_about": about, "seconds": {k: v["seconds"] for k, v in results.items()},
          "pisa_message": results["pisa"]["stderr"].strip(), "mar_nero_message": results["mar_nero"]["stderr"].strip(),
          "failures": failures}, indent=2))
-    # The credentials must not be anywhere in the outputs.
-    secrets = [v for v in (os.environ.get("COPERNICUSMARINE_SERVICE_USERNAME"), os.environ.get("COPERNICUSMARINE_SERVICE_PASSWORD")) if v]
-    for f in out.rglob("*"):
-        if f.is_file() and any(s in f.read_text(errors="ignore") for s in secrets):
-            print(f"FAIL: credentials found in {f.name}", file=sys.stderr)
-            return 2
+    # The credentials must not be anywhere in the outputs: nothing leaves the runner before this check.
+    found = credential_file(out, [v for v in (credentials.username, credentials.password) if v])
+    if found:
+        print(f"FAIL: credentials found in {found}", file=sys.stderr)
+        return 2
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write("publish=true\n")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(text)
     print(text)
