@@ -95,7 +95,7 @@ V3.2.
 
 | # | Criterio | Come si verifica |
 |---|---|---|
-| 1 | Le analisi di Livorno che non dipendono dal caso passano dal motore generico con deriva zero nel golden master (salvo l'aggiornamento unico di M1.9, approvato sui numeri: metodo di Hobday e coppie reali nella CCF sulle differenze prime); i file di quelle che dipendono da Livorno restano prodotti dalla pipeline di Livorno e coperti dal golden master; la dashboard generica mostra Livorno senza codice specifico per Livorno, con il rimando all'app di Livorno per il resto *(riscritto con la decisione del 27/11)* | golden master sul comando unico per le prime e sulla pipeline di Livorno per le altre; guardia che rende la dashboard con l'etichetta RSPTEST e fallisce su qualunque letterale del caso |
+| 1 | Le analisi di Livorno che non dipendono dal caso passano dal motore generico con deriva zero nel golden master (salvo l'aggiornamento unico di M1.9, approvato sui numeri: metodo di Hobday e coppie reali nella CCF sulle differenze prime); i file di quelle che dipendono da Livorno restano prodotti dalla pipeline di Livorno e coperti dal golden master; la dashboard generica mostra Livorno senza codice specifico per Livorno, con il rimando all'app di Livorno per il resto *(riscritto con la decisione del 27/11; il testo si conferma insieme alla classificazione di §6)* | golden master sul comando unico per le prime e sulla pipeline di Livorno per le altre; guardia che rende la dashboard con l'etichetta RSPTEST e fallisce su qualunque letterale del caso |
 | 2 | Partendo da zero, su coordinate mai usate, si scaricano dati veri, si carica una serie e si arriva alla dashboard; il ritardo noto della serie fittizia compare nei risultati | test automatico del motore su fixture (ritardo ritrovato, e nessun ritardo dove non ce n'è); prova manuale con credenziali vere |
 | 3 | Le analisi con requisiti non soddisfatti compaiono spente, con il motivo | test su uno studio sintetico senza pH, senza dati per prova, senza `split_date` |
 | 4 | Un pacchetto scaricato e ricaricato riproduce gli stessi risultati | test di andata e ritorno: stessi file di risultato, byte per byte, sulla stessa macchina, esclusi i campi di provenienza che cambiano a ogni esecuzione; i file confrontati solo nella struttura (#9) si confrontano come nel golden master |
@@ -224,34 +224,49 @@ inattività e con il pulsante (scostamento da §5.1), le credenziali in un form 
 **Deciso dal proprietario il 27/11 (ADR-0023): nel motore generico entrano solo le analisi che non dipendono da Livorno; le
 altre restano nell'app di Livorno. Il passaggio di Livorno a Hobday, con l'aggiornamento del golden master, resta in M1.9.**
 
-L'elenco di quelle che dipendono dal caso è quello proposto il 16/10, **da confermare**:
+**La classificazione che segue è da confermare** (entrambi gli elenchi): è quella proposta il 16/10, con il criterio «dipende dal
+caso, non da requisiti che ogni studio può avere».
 
-| Analisi | Perché dipende da Livorno |
+| Restano fuori dal motore | Perché dipende da Livorno |
 |---|---|
 | `cu_speciation` | il contaminante è il rame. **Da conciliare con D7**, che la vuole disponibile a uno studio che dichiara il rame |
 | `thermal_legacy` | soglia di 24 °C di *P. lividus* |
-| `negative_control` | richiede le colonne dei controlli del foglio |
+| `negative_control` | nomi di colonna fissi (`ctrl_neg_rep1`–`3`) e la data 2016-01-01 del confronto pubblicato. I controlli si possono dichiarare in uno studio di formato 2: **la ragione è il codice di oggi** |
 | `forecast` | scenari e finestra di addestramento (dal 2016) fissati nel codice (ADR-0000) |
 
-Entrano nel motore, una PR per analisi o famiglia: `timeseries`, `period_split`, `correlations`, `stationarity`, `mhw_analysis`,
-`mhw_lag_extra`, `mhw_robustness`, `regime_shift`, `changepoint`, `mhw_lag_annual`, `mhw_annual_changepoint` (il catalogo delle ondate
-c'è già; il DLNM in R resta come in D6). Alcune hanno scelte fissate nel codice, da sciogliere nella loro PR: gli anni in
-`mhw_lag_annual` (2004–2025) e in `mhw_annual_changepoint` (fra 2003 e 2026), i 221 mesi minimi di `timeseries`, i ritardi fino a 12 delle
-analisi sulle ondate e l'estate giugno–agosto di `mhw_robustness`, lo spareggio sulla colonna ID in `changepoint` e `period_split`.
+Entrerebbero nel motore, una PR per analisi o famiglia (11): `timeseries`, `period_split`, `correlations`, `stationarity`,
+`mhw_analysis`, `mhw_lag_extra`, `mhw_robustness`, `regime_shift`, `changepoint`, `mhw_lag_annual`, `mhw_annual_changepoint` (il
+catalogo delle ondate c'è già). Il **DLNM** (R) non è nell'elenco del 16/10: legge le metriche delle ondate, nell'app resta spento (D6),
+**dove si produce per Livorno è da decidere**.
 
-Conseguenze:
+Diverse di queste undici hanno scelte o testi legati al caso, da sciogliere ciascuna nella propria PR (lettura del codice del 28/11,
+non esaustiva):
+
+- anni fissi in `mhw_lag_annual` (2004–2025) e in `mhw_annual_changepoint` (fra 2003 e 2026); in `mhw_lag_annual` il segnale migliore
+  si cerca solo fra i rho negativi (il verso in cui peggiora l'EC50 è nel codice, non letto dallo studio);
+- `mhw_robustness`: il braccio ARIMA delle ondate severe è sempre `not_applicable`, con il motivo dell'indagine su Livorno; usa
+  `split_date`, che per uno studio è facoltativa; estate giugno–agosto;
+- `period_split`: la nota in uscita dice sempre che la data di cesura è stimata dagli stessi dati; spareggio sulla colonna ID (anche
+  `changepoint`, il cui testo in uscita parla di determinazioni con il solo mese);
+- `correlations`: media mobile a 12 mesi su tutta la risposta, anche sui valori misurati (ADR-0000, voce 8);
+- `timeseries`: 221 mesi minimi; analisi sulle ondate: ritardi fino a 12; `regime_shift`: le cinque variabili e il segno dello stress
+  fissi; `mhw_lag_extra`: 20 giorni, stagioni dell'emisfero nord, griglia di intensità.
+
+Conseguenze (**mie deduzioni dalla decisione, da confermare**):
 
 - `ccsu-run-pipeline` non si ritira: resta per le quattro, e i due percorsi si mantengono.
-- Dopo M1.13 le quattro non si vedono più nell'app di `main`: restano nell'app di Livorno, **intesa come l'app del lavoro**
-  (`paper/mpb-2026`), come nel testo proposto il 16/10: **da confermare**.
-- Il forecast resta nella pipeline di Livorno ma legge il catalogo delle ondate: il passaggio a Hobday riguarda quindi anche il
-  rilevamento della pipeline di Livorno, non solo il motore generico, e i file del forecast rientrano nell'aggiornamento unico del
-  golden master.
+- «App di Livorno» è intesa come l'app del lavoro (`paper/mpb-2026`), come nel testo proposto il 16/10; se fosse invece il ramo
+  «ricci» dell'app di `main`, M1.13 andrebbe rivista. Con la prima lettura, dopo M1.13 le uscite delle quattro prodotte su `main` non
+  le mostra più nessuna app (quella del lavoro calcola le proprie). Il controllo negativo **non è mostrato da nessuna delle due app
+  già oggi**: resta un file della pipeline.
+- Il forecast resta nella pipeline di Livorno ma legge il catalogo delle ondate: il passaggio a Hobday riguarderebbe quindi anche il
+  rilevamento della pipeline di Livorno, non solo il motore generico, e i file del forecast rientrerebbero nell'aggiornamento unico
+  del golden master.
 - Il registro (ADR-0020) dà ancora le quattro come «possibili, non eseguite» a uno studio che ne ha i requisiti: lo stato e il
-  motivo si correggono nella prima PR di M1.9, dopo la conferma dell'elenco.
+  motivo si correggono nella prima PR di M1.9, dopo la conferma.
 - Stima del 16/10 (misura approssimata: le quattro sono circa un terzo delle righe delle analisi e circa un quinto dei file del
   golden master): M1.9 circa 7–10 sessioni di base invece di 10–14, più 0,5–1 per riscrivere criterio e job; con il fattore 1,3,
-  circa 3–5 sessioni in meno (resto da 36–48 a circa 32–44).
+  circa 3–5 sessioni in meno (resto da 36–48 a circa 32–44; la tabella di §8 non è rifatta).
 
 ### 6.1 Baseline climatologica per uno studio nuovo (da decidere prima di MA.2)
 
@@ -284,7 +299,7 @@ revisione.** Fino ad allora un pannello che confronta il catalogo generico con q
 |---|---|---|
 | **M1.7 Requisiti dichiarati** | Ogni analisi dichiara cosa le serve (variabili, SST giornaliera, dati per prova, controlli, `split_date`, mesi minimi, contaminante, R); `analyses.json` con stato ed eventuale motivo. **Nell'app, nella stessa PR:** la schermata dei risultati di MA.4 legge `analyses.json` e mostra le analisi non applicabili spente, con il motivo | Uno studio senza pH: speciazione e forecast spenti con il motivo, nessun loro file scritto (criterio 3, motore); `AppTest` sullo stesso studio: le stesse analisi spente con lo stesso motivo (criterio 3, interfaccia) **Fatto (PR #76, ADR-0020):** registro `analyses.py`, `analyses.json` scritto dal comando, tabella nella pagina dei risultati; scarto dichiarato: i «mesi minimi» solo dove un modulo si ferma (`timeseries`, 221 mesi), perché gli altri hanno guardie dentro le singole analisi. |
 | **M1.8 Variabili mensili**, una PR per variabile | Temperatura 0–10 m, salinità, O₂, pH, CO₂ con la conversione Pa→µatm nominata nel catalogo. **pH in PR #77, salinità in PR #78, O₂ in PR #79 e CO₂ in PR #80 (ADR-0021), con client simulato; la verifica sul servizio vero (workflow `verify_download.yml`, lanciata dal proprietario) è in attesa e confronta in due intervalli, fino a 2023-05 con soglia 1e-3 e da 2023-06 con soglia larga (28/11); temperatura 0–10 m in catalogo come variabile a sé, accanto alla SST, e covariata di Livorno dichiarata in `study.yaml` (28/11, ADR-0022).** **Id previsti dal registro delle analisi (ADR-0020):** `salinity_monthly`, `o2_monthly`, `ph_monthly`, `co2_monthly`; se se ne scelgono altri, o se la temperatura 0–10 m sostituisce quella della SST, si aggiorna `analyses.VARIABLE_SOURCES`. **Nell'app, nella stessa PR:** la variabile si sceglie nel passo 1, si scarica nello stesso invio e compare nei risultati | Voce di catalogo uguale a quella usata oggi per Livorno; a mano, sulle coordinate di Livorno, serie uguale a `data/env_copernicus.csv` nei mesi comuni fino a 2023-05 (dopo, la differenza è nota e di causa non stabilita: ADR-0021); `AppTest` con download simulato della variabile |
-| **M1.9 Analisi nel comando unico**, una PR per analisi o famiglia | Le analisi che non dipendono da Livorno (decisione del 27/11, elenco in §6), ciascuna con i propri requisiti; alla fine il job di Livorno usa `ccsu-run-study` per quelle e la pipeline di Livorno per le altre (PR su `update_ec50.yml`; come stanno nello stesso job si decide in quella PR). **Nell'app, nella stessa PR di ogni analisi:** il suo pannello, letto da `analyses.json` e dai file dell'analisi, con i testi dai valori (assorbe M1.12) | Deriva zero sul golden master a ogni PR; il pannello mostra gli stessi valori dei file e la guardia RSPTEST sulla vista generica non trova letterali del caso (criteri 1 e 3); alla fine il golden master intero, con le analisi generiche eseguite dal comando unico e le altre dalla pipeline di Livorno (criterio 1, motore). **Eccezione dichiarata, decisa dal proprietario il 16/10:** quando Livorno passa da `ccsu-run-study`, la CCF sulle differenze prime usa le coppie di mesi consecutivi entrambi reali (ADR-0012), quindi `ccf_results_diff.csv` cambia. Il riferimento del golden master di quel file si aggiorna in modo dichiarato in quella PR, sui numeri, con l'approvazione del proprietario; il resto del golden master resta a deriva zero. **Aggiornamento del 23/10 (ADR-0019):** nella stessa occasione Livorno passa al metodo di Hobday per le ondate di calore, che cambia il catalogo (`mhw_*`) e tutto ciò che ne dipende; i due cambiamenti sono **un solo aggiornamento** del golden master, approvato dal proprietario sui numeri, e `paper/mpb-2026` e il manoscritto cambiano insieme, con la revisione. Per la sola CCF sulle differenze prime vale quanto detto: l'app del lavoro (`paper/mpb-2026`) dice che nessun ritardo è significativo, vero con entrambe le costruzioni (misura del 15/10, `drafts/dossier-tabella-S3-revisione/DOSSIER.md` §6) |
+| **M1.9 Analisi nel comando unico**, una PR per analisi o famiglia | Le analisi che non dipendono da Livorno (decisione del 27/11, elenco in §6), ciascuna con i propri requisiti; alla fine il job di Livorno usa `ccsu-run-study` per quelle e la pipeline di Livorno per le altre, secondo la classificazione di §6 (PR su `update_ec50.yml`; come stanno nello stesso job si decide in quella PR). **Nell'app, nella stessa PR di ogni analisi:** il suo pannello, letto da `analyses.json` e dai file dell'analisi, con i testi dai valori (assorbe M1.12) | Deriva zero sul golden master a ogni PR; il pannello mostra gli stessi valori dei file e la guardia RSPTEST sulla vista generica non trova letterali del caso (criteri 1 e 3); alla fine il golden master intero, con le analisi generiche eseguite dal comando unico e le altre dalla pipeline di Livorno (criterio 1, motore). **Eccezione dichiarata, decisa dal proprietario il 16/10:** quando Livorno passa da `ccsu-run-study`, la CCF sulle differenze prime usa le coppie di mesi consecutivi entrambi reali (ADR-0012), quindi `ccf_results_diff.csv` cambia. Il riferimento del golden master di quel file si aggiorna in modo dichiarato in quella PR, sui numeri, con l'approvazione del proprietario; il resto del golden master resta a deriva zero. **Aggiornamento del 23/10 (ADR-0019):** nella stessa occasione Livorno passa al metodo di Hobday per le ondate di calore, che cambia il catalogo (`mhw_*`) e tutto ciò che ne dipende; i due cambiamenti sono **un solo aggiornamento** del golden master, approvato dal proprietario sui numeri, e `paper/mpb-2026` e il manoscritto cambiano insieme, con la revisione. Per la sola CCF sulle differenze prime vale quanto detto: l'app del lavoro (`paper/mpb-2026`) dice che nessun ritardo è significativo, vero con entrambe le costruzioni (misura del 15/10, `drafts/dossier-tabella-S3-revisione/DOSSIER.md` §6) |
 | **M1.10 Pacchetto e caricamento non fidato** | Esportazione e caricamento (D4); YAML sicuro; `data_dir` e sorgenti remote ignorati con avviso. **Comando e app nella stessa PR:** scarico e caricamento del pacchetto in ogni passo | Andata e ritorno con risultati identici (criterio 4): il confronto byte per byte esclude i campi di provenienza che cambiano a ogni esecuzione (data e ora, durata, versione del codice), e l'impronta del pacchetto tratta i file che il golden master confronta solo nella struttura (`STRUCTURAL_ONLY_FILES`, #9) allo stesso modo, cioè sulla struttura, così un pacchetto ricaricato su un'altra macchina non risulta diverso senza esserlo; archivi ostili rifiutati (percorsi fuori cartella, file inattesi, dimensioni); nessuna credenziale nel pacchetto (visto fallire su sabotaggio); stesso percorso dall'interfaccia |
 
 ### Interfaccia
@@ -295,7 +310,7 @@ revisione.** Fino ad allora un pannello che confronta il catalogo generico con q
 | **M1.12 Pannelli per analisi** | **Assorbito in M1.7–M1.9:** ogni pannello nasce nella PR della sua analisi | — |
 | **M1.13 Via la dashboard di Livorno da `main`** | Rimozione di `dashboard.py` e, se non serve più, del meccanismo di import di `app.py`; l'app del lavoro vive sul suo branch | Nessun riferimento rimasto; l'app di sviluppo apre la vista generica |
 | **M1.14 Propri dati, passo 1: completamenti** | Quello che MA.2 lascia: sito scelto su mappa, eventi di ondata di calore in dettaglio. La baseline è decisa prima di MA.2 (§6.1) | Test dell'app con download simulato; la scelta sulla mappa riempie le coordinate |
-| **M1.15 Propri dati, passo 2: completamenti** | Quello che MA.3 lascia: modello di CSV scaricabile, intervalli di confidenza come estremi e controlli negativi nelle domande | Errori in chiaro per ogni classe; Livorno ricostruito dal CSV uguale al caso precalcolato |
+| **M1.15 Propri dati, passo 2: completamenti** | Quello che MA.3 lascia: modello di CSV scaricabile, intervalli di confidenza come estremi e controlli negativi nelle domande (**da conciliare con la decisione del 27/11**: se `negative_control` resta fuori dal motore, la domanda sui controlli non alimenta nessuna analisi, e «Livorno ricostruito» vale per le analisi generiche) | Errori in chiaro per ogni classe; Livorno ricostruito dal CSV uguale al caso precalcolato |
 | **M1.16 Propri dati, passo 3: completamenti** | Analisi lente su richiesta (già in un processo separato da MA.4) con avanzamento per ognuna; ricarica del pacchetto riprende il lavoro | Criteri 3 e 4 dall'interfaccia |
 | **M1.17 Prova generale e copione** | Percorso del video eseguito per intero con credenziali vere su coordinate mai usate; copione in `docs/`; `docs/ADAPTING.md` riscritto | I cinque criteri spuntati, con le evidenze nella PR |
 
@@ -345,15 +360,15 @@ spariscono da `main`; quelle da tenere diventano analisi della pipeline, ciascun
   Fatte 9, **in tutto 45–57 PR** (la stima del 2/10 era 32–42). Una correzione: nel messaggio del 16/10 avevo
   scritto «33–45 in tutto» applicando il fattore al solo resto di allora (25–34); quel numero era il resto,
   non il totale. L'aumento di oggi viene per circa 3 dall'app minima (lavoro che prima era in parte nei passi
-  M1.14–M1.16) e per il resto dal fattore osservato. Il rischio più grande è M1.9 (16 moduli, un pannello
-  ciascuno): ogni modulo con l'app dentro vale più di 1 solo se l'analisi è lenta o con molti requisiti.
+  M1.14–M1.16) e per il resto dal fattore osservato. Il rischio più grande è M1.9 (16 moduli nella stima del 16/10, un pannello
+  ciascuno; con la decisione del 27/11 ne entrerebbero 11, §6, e il resto sarebbe circa 32–44: la tabella non è rifatta): ogni modulo con l'app dentro vale più di 1 solo se l'analisi è lenta o con molti requisiti.
 - **Download.** Misurato su GitHub Actions: 14–18 s per la SST giornaliera 2003–2026 di un punto
   (8674 giorni). Su Streamlit Cloud non è misurato: si misura in MA.2 con le credenziali del proprietario.
 - **Tappe con demo.** `METODO_E_FASI.md` chiede una tappa con la sua demo ogni tre-sei settimane,
   e la milestone ne stima 32–42 sessioni. La chiusura della fetta verticale (M1.6) è la prima
   tappa, con la sua demo da riga di comando: su coordinate mai usate, un comando scarica la SST,
   costruisce il dataset dalla serie fittizia e ritrova il ritardo noto. Le tappe successive: fine
-  dell'allargamento (M1.10, Livorno completo dal comando unico e pacchetto), dashboard generica
+  dell'allargamento (M1.10: le analisi generiche di Livorno dal comando unico, e il pacchetto), dashboard generica
   (M1.13), prova generale (M1.17).
 
 ## 9. Fuori dalla milestone

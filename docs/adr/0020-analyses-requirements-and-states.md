@@ -1,8 +1,8 @@
 # 0020 — Che cosa serve a ogni analisi e quali analisi consente uno studio (M1.7)
 
 **PROVVISORIA** nei contenuti del registro (i requisiti sono quelli delle implementazioni di oggi; M1.9 li rivede analisi per analisi
-quando la sposta nel comando) e in attesa della conferma del proprietario insieme alla decisione dopo MA.5 su quali analisi di
-Livorno entrano nel motore generico. Reversibile, nessun effetto su Livorno.
+quando la sposta nel comando) e rivista dalla decisione del 27/11 su quali analisi entrano nel motore generico (ADR-0023,
+classificazione da confermare). Reversibile, nessun effetto su Livorno.
 
 ## Contesto
 
@@ -83,6 +83,6 @@ ogni id del catalogo è nel registro.
 ## Conseguenze
 
 - Per ora ogni studio nuovo vede una sola analisi eseguita e le altre «possibile, non eseguita» o spente con il motivo: è lo stato
-  vero dello strumento. M1.8 aggiunge le variabili (e fa sparire un motivo per volta), M1.9 sposta le analisi e le fa passare da
-  `pending` a `runs`.
+  vero dello strumento. M1.8 aggiunge le variabili (e fa sparire un motivo per volta), M1.9 sposta nel comando quelle che non dipendono da Livorno (ADR-0023) e le fa
+  passare da `pending` a `runs`.
 - Una nuova analisi aggiunta alla pipeline senza una voce del registro fa fallire i test.

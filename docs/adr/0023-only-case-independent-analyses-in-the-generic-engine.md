@@ -1,6 +1,7 @@
 # 0023 — Nel motore generico solo le analisi che non dipendono da Livorno
 
-**Decisione del proprietario (27/11).** L'elenco delle analisi escluse e il significato di «app di Livorno» sono **da confermare**.
+**Decisione del proprietario (27/11).** La classificazione delle analisi (quali restano fuori e quali entrano), il significato di
+«app di Livorno» e le conseguenze dedotte sono **da confermare**. Rivede ADR-0020 per ciò che M1.9 farà passare a `runs`.
 
 ## Contesto
 
@@ -21,5 +22,6 @@ Livorno al metodo di Hobday, con l'aggiornamento del golden master, resta in M1.
 
 ## Conseguenze
 
-Criterio 1 e riga M1.9 riscritti; elenco, effetti e punti da confermare in `roadmap/MILESTONE-M1.md` §6. Nessun codice cambia con
-questa decisione.
+Criterio 1 e riga M1.9 riscritti; classificazione, effetti e punti da confermare in `roadmap/MILESTONE-M1.md` §6, compresi i
+conflitti con D7 (speciazione del rame) e con M1.15 (domande sui controlli negativi). Prima di M1.9 resta aperta la voce 21 di
+ADR-0000 (baseline fissa o mobile). Nessun codice cambia con questa decisione.
