@@ -34,7 +34,7 @@ dice che cosa il file sembra; l'app deve chiedere all'utente, non decidere per l
 Risoluzione solo **mensile** (le date di un file per misura possono avere il giorno, ma la serie di studio è mensile),
 **nessuna imputazione** (assente salvo dichiarata, D8; la CCF non la usa), colonne dei controlli e risoluzione giornaliera
 assenti. **Alternative:** offrirle ora (rifiutata: ogni scelta è metodo e va nella specifica con il suo motivo, e il
-piano le assegna a M1.15). Reversibile, nessun effetto su Livorno.
+piano le assegna a M1.15). Reversibile, nessun effetto su Livorno. *(29/11: la domanda sui controlli è tolta dal piano, ADR-0023.)*
 
 ## Valori che sembrano codici di «mancante» (21/10)
 

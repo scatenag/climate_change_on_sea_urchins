@@ -1,8 +1,7 @@
 # 0023 — Nel motore generico solo le analisi che non dipendono da Livorno
 
-**Decisione del proprietario (27/11), completata il 28/11** (classificazione e significato di «app di Livorno»). Restano da
-decidere le condizioni della speciazione del rame, la domanda sui controlli negativi (M1.15) e dove si produce il DLNM. Rivede
-ADR-0020 per ciò che M1.9 farà passare a `runs`.
+**Decisione del proprietario (27/11), completata il 28 e il 29/11** (classificazione, significato di «app di Livorno», condizioni
+della speciazione, DLNM, domanda sui controlli negativi). Rivede ADR-0020 per ciò che M1.9 farà passare a `runs`.
 
 ## Contesto
 
@@ -26,9 +25,20 @@ Livorno al metodo di Hobday, con l'aggiornamento del golden master, resta in M1.
 - Restano fuori tre analisi: dose termica, controllo negativo, forecast. Entrano le altre dodici, compresa la speciazione del rame per
   gli studi che dichiarano il rame come contaminante, come in D7 (approvata il 2/10). La proposta di lasciarla fuori è scartata.
 - «App di Livorno» è l'app del lavoro (`paper/mpb-2026`).
-- Condizioni della speciazione oltre al rame dichiarato: proposte in `roadmap/MILESTONE-M1.md` §6, **non decise**.
+- Condizioni della speciazione oltre al rame dichiarato: decise il 29/11 (sotto).
+
+## Completata il 29/11
+
+- La speciazione del rame si esegue solo se: un valore più basso della risposta è peggiore (`adverse_direction: decrease`), l'unità è
+  una concentrazione, e lo studio dichiara, in un campo nuovo, prove in acqua naturale del sito; senza un calo della risposta la quota
+  attribuita al pH non si riporta. Serve anche nello studio di Livorno, e l'app deve chiedere il contaminante.
+- **Il campo dell'acqua di Livorno resta non dichiarato** finché i coautori non rispondono alla domanda del proprietario.
+- Il DLNM resta nella pipeline di Livorno.
+- La domanda sui controlli negativi esce dal piano dell'app (M1.15).
 
 ## Conseguenze
 
-Criterio 1 e riga M1.9 riscritti; classificazione, effetti e punti aperti in `roadmap/MILESTONE-M1.md` §6. Prima di M1.9 resta
-aperta la voce 21 di ADR-0000 (baseline fissa o mobile). Nessun codice cambia con questa decisione.
+Criterio 1 e riga M1.9 riscritti; classificazione ed effetti in `roadmap/MILESTONE-M1.md` §6. La baseline delle ondate è decisa in
+ADR-0024. Finché il campo dell'acqua non è dichiarato, la speciazione di Livorno non può passare dal motore generico e i suoi file
+restano prodotti dalla pipeline di Livorno, e il criterio 1 e M1.9 per la speciazione dipendono da quella risposta (deduzione dalle
+due decisioni). Nessun codice cambia con questa decisione.

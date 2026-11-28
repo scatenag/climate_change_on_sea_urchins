@@ -35,7 +35,7 @@ proprietario, 16/10/2026).
 - Il download parte dal più antico fra l'inizio della baseline e il primo mese della serie di risposta meno
   `analysis.max_lag_months` (i ritardi usano la temperatura dei mesi precedenti), entro l'inizio della copertura.
 - Livorno resta con la baseline che dichiara (2003–2012): è una scelta diversa, scritta nel suo studio, e il
-  golden master non cambia.
+  golden master non cambia. *(29/11, ADR-0024: per M1.9 gli anni di Livorno sono riaperti.)*
 
 ## Conseguenze
 
@@ -43,4 +43,5 @@ proprietario, 16/10/2026).
   MA.2 (non è stimato qui).
 - Con una baseline ferma nel passato e un mare che si scalda, i giorni di ondata recenti crescono anche per il solo
   effetto del trend. Per l'anomalia mensile usata dalla CCF (differenze prime) l'effetto è piccolo; per le
-  metriche delle ondate di calore che entrano con M1.9 è la questione aperta di ADR-0000, voce 21.
+  metriche delle ondate di calore che entrano con M1.9 la baseline resta fissa (ADR-0024, 29/11, che riapre per M1.9 gli anni di
+  Livorno).
