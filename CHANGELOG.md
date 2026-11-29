@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Decided
 
+- 29/11, project owner: "both baselines" are 2003–2012 and 1991–2020. ADR-0024 states the criterion for Livorno's reference years with
+  arguments that do not depend on the results, which were already known: at least 30 years where the product allows it (Hobday et al.
+  2016), which points to 1991–2020; the years themselves are still decided in M1.9. Documents only: no code and no number changes.
 - 29/11, project owner: copper speciation runs only for a response whose lower values are worse, in a concentration unit, with the tests
   declared as made in natural water of the site (Livorno's declaration waits for the co-authors' answer), and reports no share without
   a decline; the DLNM stays in Livorno's pipeline; the negative-control question leaves the app's plan (ADR-0023). The heatwave baseline
