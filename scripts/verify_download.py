@@ -23,9 +23,15 @@ and from 2026-02 (the months written by scripts/fetch_copernicus_update.py) how 
 on the same grid, downloaded a second time for those months only, and how the file differs from each (months.csv has the values).
 Today's product is the multiyear one; the months the update job took from the analysis-forecast product are on a row of their own,
 and the months of the file that today's product does not have are listed. A grid that lacks months of the downloaded series fails.
+Also with the third argument, the two analysis-forecast temperatures (monthly and daily, issue #88): the identifier the catalogue
+names now against the one that is retired on 2027-01-12, each downloaded on Livorno's box over the period both have. It fails if
+the new one cannot be downloaded or if units, standard name, grid, sea cells or any value differ (a difference of 1e-3 or more), or
+if there are too few common times; the retiring one may be missing only from the retirement date.
 usage: verify_download.py <output dir> [path to data/sst_daily.csv [path to data/env_copernicus.csv]]
 """
 import contextlib
+import dataclasses
+import datetime as dt
 import io
 import json
 import logging
@@ -84,6 +90,14 @@ BBOX_DELTA = 0.1       # as ccsu-download-sst's default and config.BBOX_DELTA
 # 2026-11-28): 2026-09 of oxygen, pH and CO2 (run 42042082130 of 2026-11-05); 2026-07 and 08 came from the multiyear product
 # (runs 33959670044, 37319831363); the logs of the run that wrote 2026-02 to 06 have expired. Later months: not known here.
 ANFC_MONTHS = {"o2": ("2026-09-01",), "ph": ("2026-09-01",), "co2": ("2026-09-01",)}
+
+
+# The analysis-forecast temperature (issue #88): the identifier the catalogue names now, in the version that follows 202511,
+# against the identifier of 202511, which Copernicus retires on RETIRED_ON (read in the catalogue, 2026-11-28).
+RETIRING = {"temperature_monthly": "cmems_mod_med_phy-tem_anfc_4.2km_P1M-m",
+            "sst_daily": "cmems_mod_med_phy-tem_anfc_4.2km_P1D-m"}
+RETIRED_ON = dt.date(2027, 1, 12)
+MIN_COMMON_TIMES = {"temperature_monthly": MIN_COMMON_MONTHS, "sst_daily": 365}
 
 
 def interval_limit(case: dict, interval: str) -> float:
@@ -222,6 +236,119 @@ def two_means_summary(report: dict, about: dict) -> list[str]:
     return lines
 
 
+def compare_cubes(old, new) -> dict:
+    """The two cubes on the times both have: whether they are on the same grid, how many values are there for one identifier only,
+    the largest |difference| of a value, and the difference (new - old) of the mean of the box as the package computes it."""
+    same = all(a.shape == b.shape and np.allclose(a, b, rtol=0, atol=1e-4)
+               for a, b in ((old.depths, new.depths), (old.lats, new.lats), (old.lons, new.lons)))
+    times, i, j = np.intersect1d(old.times, new.times, return_indices=True)
+    out = {"common_times": int(len(times)), "first": str(times[0]) if len(times) else None,
+           "last": str(times[-1]) if len(times) else None, "same_grid": bool(same), "mask_differs": None, "values_compared": 0,
+           "max_abs_cell": None, "max_abs_box": None, "mean_box": None}
+    if not same or not len(times):
+        return out
+    a, b = old.values[i], new.values[j]
+    both = np.isfinite(a) & np.isfinite(b)
+    out["mask_differs"] = int((np.isfinite(a) != np.isfinite(b)).sum())
+    out["values_compared"] = int(both.sum())
+    if not both.any():
+        return out
+    out["max_abs_cell"] = float(np.abs(b - a)[both].max())
+
+    def box(cube, values):
+        return reduce_both(dataclasses.replace(cube, times=times, values=values), 1.0)["grid_at_once"].to_numpy()
+    d = box(new, b) - box(old, a)
+    d = d[np.isfinite(d)]
+    if len(d):
+        out["max_abs_box"], out["mean_box"] = float(np.abs(d).max()), float(d.mean())
+    return out
+
+
+def compare_successor(key: str, client, credentials) -> dict:
+    """Both identifiers of an analysis-forecast temperature, downloaded for Livorno at the catalogue's depths over the period both
+    have (the new one's whole period if the retiring one cannot be read). Errors come with the credentials masked."""
+    variable = catalog.get(key)
+    ids = {"old": RETIRING[key], "new": variable.dataset_analysis_forecast}
+    report = {label: {"dataset": dataset, "version": None, "units": None, "standard_name": None, "depths": None, "error": None}
+              for label, dataset in ids.items()}
+    report["comparison"] = None
+    # the client downloads the dataset named in this field
+    asked = {label: variable.model_copy(update={"dataset_multiyear": dataset}) for label, dataset in ids.items()}
+    coverage, cubes = {}, {}
+    for label in ids:
+        try:
+            with quiet():
+                coverage[label] = download._call(lambda: client.coverage_of(asked[label]), credentials, "reading the catalogue")
+        except download.DownloadError as e:
+            report[label]["error"] = str(e)[:300]
+    if "new" not in coverage:
+        return report
+    start, end = max(c.start for c in coverage.values()), min(c.end for c in coverage.values())
+    site = MONTHLY_CASES["temperature"]
+    for label, found in coverage.items():
+        try:
+            with quiet():
+                cubes[label] = download._call(lambda: client.subset(
+                    asked[label], lat_min=site["lat"] - BBOX_DELTA, lat_max=site["lat"] + BBOX_DELTA,
+                    lon_min=site["lon"] - BBOX_DELTA, lon_max=site["lon"] + BBOX_DELTA, start=start, end=end,
+                    credentials=credentials, dataset_version=found.version), credentials, "downloading")
+        except download.DownloadError as e:
+            report[label]["error"] = str(e)[:300]
+        else:
+            cube = cubes[label]
+            report[label].update(version=cube.dataset_version or found.version, units=cube.units,
+                                 standard_name=cube.standard_name, depths=[round(float(z), 4) for z in cube.depths])
+    if len(cubes) == 2:
+        report["comparison"] = compare_cubes(cubes["old"], cubes["new"])
+    return report
+
+
+def check_successor(key: str, report: dict, today: dt.date) -> list[str]:
+    name = f"{key}, successor"
+    old, new, c = report["old"], report["new"], report["comparison"]
+    if new["error"]:
+        return [f"{name}: the new identifier could not be downloaded ({new['error']})"]
+    if old["error"]:
+        return [] if today >= RETIRED_ON else [f"{name}: the retiring identifier could not be downloaded ({old['error']})"]
+    failures = []
+    for field, label in (("units", "units"), ("standard_name", "standard names")):
+        if old[field] != new[field]:
+            failures.append(f"{name}: {label} differ ({old[field]}, {new[field]})")
+    if not c["same_grid"]:
+        failures.append(f"{name}: grids differ (depths, latitudes or longitudes)")
+    if c["common_times"] < MIN_COMMON_TIMES[key]:
+        failures.append(f"{name}: only {c['common_times']} common times (at least {MIN_COMMON_TIMES[key]})")
+    if c["mask_differs"]:
+        failures.append(f"{name}: {c['mask_differs']} values are there for one identifier only (sea cells or missing times)")
+    if c["same_grid"] and not c["values_compared"]:
+        failures.append(f"{name}: no value to compare")
+    elif c["max_abs_cell"] is not None and c["max_abs_cell"] >= MAX_DIFF_UNTIL_SPLIT:
+        failures.append(f"{name}: max |diff| of a cell {c['max_abs_cell']:.3g} is not below {MAX_DIFF_UNTIL_SPLIT}")
+    return failures
+
+
+def successor_summary(successor: dict) -> list[str]:
+    if not successor:
+        return []
+    def shown(v):
+        return "-" if v is None else f"{v:.4g}" if isinstance(v, float) else str(v)
+    lines = ["", "## Analysis-forecast temperature: the successor identifier (issue #88)", "",
+             f"Livorno's box, the catalogue's depths, the period both have. Retirement of the old one: {RETIRED_ON.isoformat()}.", "",
+             "| Case | Identifier | Version | Units | Standard name | Depths (m) |", "|---|---|---|---|---|---|"]
+    for key, r in successor.items():
+        for side in (r["old"], r["new"]):
+            depths = "-" if side["depths"] is None else ", ".join(f"{z:g}" for z in side["depths"])
+            lines.append(f"| {key} | `{side['dataset']}` | {shown(side['version'])} | {shown(side['units'])} "
+                         f"| {shown(side['standard_name'])} | {depths} |")
+    fields = ("common_times", "first", "last", "same_grid", "mask_differs", "values_compared", "max_abs_cell", "max_abs_box", "mean_box")
+    lines += ["", "| Case | Common times | First | Last | Same grid | Values on one side only | Values compared | Max abs diff, cell "
+              "| Max abs diff, box mean | Mean diff, box mean (new - old) |", "|" + "---|" * 10]
+    for key, r in successor.items():
+        c = r["comparison"]
+        lines.append(f"| {key} | " + " | ".join(shown(None if c is None else c[f]) for f in fields) + " |")
+    return lines
+
+
 def nearest_sea_km(message: str):
     m = re.search(r"about (\d+) km away", message)
     return int(m.group(1)) if m else None
@@ -289,7 +416,7 @@ def check_monthly(case: dict, result: dict, cmp: dict | None) -> list[str]:
 
 
 def summary(results: dict, livorno_cmp, failures: list[str], monthly: dict | None = None,
-            two_means: dict | None = None, about: dict | None = None) -> str:
+            two_means: dict | None = None, about: dict | None = None, successor: dict | None = None) -> str:
     L, P, B = results["livorno"], results["pisa"], results["mar_nero"]
     lines = ["## Download check (M1.2)", "", "| Case | Exit | Seconds |", "|---|---|---|"]
     for k, label in (("livorno", "Livorno"), ("pisa", "Pisa"), ("mar_nero", "Mar Nero")):
@@ -319,6 +446,7 @@ def summary(results: dict, livorno_cmp, failures: list[str], monthly: dict | Non
                       f"downloaded series ends {whole['downloaded_end']}",
                   f"- download time: **{results[key]['seconds']} s**"]
     lines += two_means_summary(two_means or {}, about or {})
+    lines += successor_summary(successor or {})
     lines += ["", "### Pisa (43.72, 10.45)", "```", (P["stderr"] or P["stdout"]).strip(), "```",
               "", "### Mar Nero (43.0, 31.0)", "```", (B["stderr"] or B["stdout"]).strip(), "```", "",
               "### Outcome", ""]
@@ -380,10 +508,17 @@ def main(argv=None, client=None) -> int:
         off = two_means[key][-1]["max_abs"]
         if off is not None and off >= MAX_DIFF:
             failures.append(f"{case['column']}: the grid does not give the downloaded series (max |diff| {off:.3g})")
-    text = summary(results, livorno_cmp, failures, monthly, two_means, about)
+    successor = {}
+    if monthly_reference is not None:
+        with quiet():
+            client = client or download.CopernicusClient()
+        for key in RETIRING:
+            successor[key] = compare_successor(key, client, credentials)
+            failures += check_successor(key, successor[key], dt.date.today())
+    text = summary(results, livorno_cmp, failures, monthly, two_means, about, successor)
     (out / "summary.md").write_text(text)
     (out / "summary.json").write_text(json.dumps(
-        {"livorno": livorno_cmp, "monthly": monthly, "two_means": two_means, "two_means_about": about, "seconds": {k: v["seconds"] for k, v in results.items()},
+        {"livorno": livorno_cmp, "monthly": monthly, "two_means": two_means, "two_means_about": about, "successor": successor, "seconds": {k: v["seconds"] for k, v in results.items()},
          "pisa_message": results["pisa"]["stderr"].strip(), "mar_nero_message": results["mar_nero"]["stderr"].strip(),
          "failures": failures}, indent=2))
     # The credentials must not be anywhere in the outputs: nothing leaves the runner before this check.
