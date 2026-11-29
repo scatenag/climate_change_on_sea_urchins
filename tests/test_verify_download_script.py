@@ -236,13 +236,19 @@ class _FakeClient:
         times = pd.date_range(kw["start"], kw["end"], freq="MS" if variable.cadence == "P1M" else "D")
         if "times" in change:
             times = times[:change["times"]]
+        if self.change.get("both_times") is not None:
+            times = times[:self.change["both_times"]]
+        if "drop" in change:
+            times = times.delete(change["drop"])
         values = np.array([GRID + 10.0 + i for i in range(len(times))]).reshape(len(times), *GRID.shape)
         if len(times):
-            values[0, 0, 0, 0] += change.get("one_value", 0.0)
+            values[change.get("at", 0), 0, 0, 0] += change.get("one_value", 0.0)
         if change.get("extra_sea"):
             values[:, 0, 0, 1] = 1.0
-        if self.change.get("empty"):      # no value under either identifier
+        if self.change.get("empty") or change.get("no_value"):      # no value under either identifier, or under the successor
             values[:] = np.nan
+        both = {k: self.change[f"both_{k}"] for k in ("units", "standard_name") if f"both_{k}" in self.change}
+        change = {**change, **both}
         return download.Cube(times=times.to_numpy().astype("datetime64[D]"), depths=np.array([1.0, change.get("depth", 5.0)]),
                              lats=np.array([43.4, change.get("lat", 43.5)]), lons=np.array([10.3, change.get("lon", 10.4)]), values=values,
                              dataset_version=None, units=change.get("units", "degrees_C"),
@@ -606,7 +612,7 @@ CREDS = download.Credentials("fixture-user-name", "fixture-pass-word")
 def _successor(key, change=None, gone=(), today=BEFORE):
     client = _FakeClient(_values())
     client.change, client.gone = change or {}, gone
-    report = vd.compare_successor(key, client, CREDS)
+    report = vd.compare_successor(key, client, CREDS, today)
     return report, vd.check_successor(key, report, today), client
 
 
@@ -635,11 +641,12 @@ def test_both_identifiers_are_downloaded_on_the_box_the_catalogue_depths_and_the
 
 @pytest.mark.parametrize("sign", [1, -1])
 def test_one_value_that_differs_is_a_failure_and_is_measured_cell_and_box(sign):
-    report, failures, _ = _successor("temperature_monthly", {"one_value": sign * 0.3})
+    report, failures, _ = _successor("temperature_monthly", {"one_value": sign * 0.3, "at": 3})
     c = report["comparison"]
     # month 0: depth 1 has three sea cells, so its mean moves by 0.1 and the mean of the two depths by 0.05; 24 months
     assert c["max_abs_cell"] == pytest.approx(0.3) and c["max_abs_box"] == pytest.approx(0.05)
     assert c["mean_box"] == pytest.approx(sign * 0.05 / 24)             # new - old, with its sign
+    assert c["max_abs_cell_at"] == "2025-02-01"
     assert failures == ["temperature_monthly, successor: max |diff| of a cell 0.3 is not below 0.001"], failures
 
 
@@ -653,6 +660,9 @@ def test_one_value_that_differs_is_a_failure_and_is_measured_cell_and_box(sign):
     ({"times": 5}, "only 5 common times"),
     ({"times": 0}, "only 0 common times"),
     ({"empty": True}, "no value to compare"),
+    ({"drop": 3}, "1 times are there for one identifier only"),
+    ({"both_units": None}, "the new identifier gives units None"),
+    ({"both_standard_name": None}, "the new identifier gives standard name None"),
 ])
 def test_what_makes_the_successor_another_product_is_a_failure(change, said):
     _, failures, _ = _successor("temperature_monthly", change)
@@ -675,15 +685,46 @@ def test_the_retiring_identifier_may_be_gone_only_from_the_retirement_date():
     assert [c[0] for c in client.successor_calls] == [catalog.get("temperature_monthly").dataset_analysis_forecast]
 
 
+@pytest.mark.parametrize("change,said", [
+    ({"units": "K"}, "the new identifier gives units K"),
+    ({"standard_name": "sea_water_temperature"}, "the new identifier gives standard name sea_water_temperature"),
+    ({"no_value": True}, "the new identifier gives no value"),
+    ({"times": 5}, "the new identifier gives only 5 times"),
+    ({"times": 0}, "the new identifier gives only 0 times"),
+])
+def test_after_the_retirement_the_successor_is_still_checked_on_its_own(change, said):
+    _, failures, _ = _successor("temperature_monthly", change, gone=(vd.RETIRING["temperature_monthly"],), today=dt.date(2027, 3, 1))
+    assert any(said in f and f.startswith("temperature_monthly, successor:") for f in failures), failures
+
+
+@pytest.mark.parametrize("key", ["temperature_monthly", "sst_daily"])
+def test_the_comparison_stops_at_yesterday_forecast_days_are_not_compared(key):
+    _, _, client = _successor(key, today=dt.date(2026, 5, 15))
+    assert [c[2]["end"] for c in client.successor_calls] == [dt.date(2026, 5, 14)] * 2
+
+
+def test_the_report_gives_each_identifiers_coverage_and_the_time_of_the_largest_difference(tmp_path, monkeypatch):
+    client = _FakeClient(_values())
+    client.change = {"one_value": 0.3}
+    _, out = _main(tmp_path, monkeypatch, _values(), client=client)
+    r = _report(out)["successor"]["temperature_monthly"]
+    assert (r["old"]["coverage"], r["new"]["coverage"]) == ("2023-11-01 to 2026-10-01", "2024-11-01 to 2026-11-01")
+    text = (out / "summary.md").read_text()
+    assert "| 2023-11-01 to 2026-10-01 |" in text and "| 0.3 | 2024-11-01 |" in text
+
+
 def test_main_reports_the_successor_cases_and_fails_on_them(tmp_path, monkeypatch):
     client = _FakeClient(_values())
     client.change = {"units": "K"}
     code, out = _main(tmp_path, monkeypatch, _values(), client=client)
     report = _report(out)
     assert code == 1 and list(report["successor"]) == ["temperature_monthly", "sst_daily"]
-    assert [f for f in report["failures"] if "successor" in f] == [f"{k}, successor: units differ (degrees_C, K)" for k in report["successor"]]
+    assert [f for f in report["failures"] if "successor" in f] == [
+        f"{k}, successor: {said}" for k in report["successor"]
+        for said in ("the new identifier gives units K (expected degrees_C)", "units differ (degrees_C, K)")]
     text = (out / "summary.md").read_text()
     assert "## Analysis-forecast temperature: the successor identifier (issue #88)" in text
+    assert "- FAIL: sst_daily, successor: the new identifier gives units K" in text
     new = catalog.get("temperature_monthly").dataset_analysis_forecast
     assert f"`{new}`" in text and f"`{vd.RETIRING['temperature_monthly']}`" in text and "- FAIL: sst_daily, successor: units differ" in text
 
@@ -705,7 +746,7 @@ def test_the_summary_shows_the_measured_differences(tmp_path, monkeypatch):
     client.change = {"one_value": 0.3}
     code, out = _main(tmp_path, monkeypatch, _values(), client=client)
     text = (out / "summary.md").read_text()
-    assert code == 1 and "| temperature_monthly | 24 | 2024-11-01 | 2026-10-01 | True | 0 | 120 | 0.3 | 0.05 | 0.002083 |" in text
+    assert code == 1 and "| temperature_monthly | 24 | 0 | 2024-11-01 | 2026-10-01 | True | 0 | 120 | 0.3 | 2024-11-01 | 0.05 | 0.002083 |" in text
     assert _report(out)["successor"]["temperature_monthly"]["comparison"]["values_compared"] == 120      # 24 months x 5 sea values
 
 
