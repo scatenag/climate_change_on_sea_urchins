@@ -61,9 +61,9 @@ Livorno va estesa all'indietro (`scripts/fetch_copernicus_daily.py` parte dal 20
 allontana dall'app del lavoro finché non cambia anche quella.
 
 **La significatività non è un argomento, e va detto che cosa si sapeva**, perché tocca la regola sopra. Nel confronto del 28/11, a
-parità di metodo (Hobday), 1991–2020 ha test oltre la correzione e 2003–2012 no, tutti nel braccio ARIMA delle ondate severe (2
-eventi in 2 mesi); nella regressione annuale con ritardi è invece 2003–2012 ad avere più p<0.05, e il solo verdetto di segnale
-esplorativo. Il criterio non usa né l'una né l'altra cosa.
+parità di metodo (Hobday), 1991–2020 ha test oltre la correzione, tutti nel braccio ARIMA delle ondate severe (2 eventi in 2 mesi),
+che 2003–2012 non ha, e più ritardi con p<0.05 sulle variabili ambientali; 2003–2012 ha invece più p<0.05 nella regressione annuale
+con ritardi ed è l'unica delle due con il verdetto di segnale esplorativo. Il criterio non usa né le une né le altre cose.
 
 **Applicato a Livorno, il criterio indica 1991–2020.** 2003–2012 si riporta comunque.
 
