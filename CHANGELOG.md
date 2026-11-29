@@ -24,6 +24,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The analysis-forecast temperature uses the successor identifiers** (`…phy-temp_anfc…`, version 202611) in the monthly scripts and
+  the catalogue, ahead of the retirement of version 202511 on 2027-01-12 (#88). The two versions give different values on Livorno's
+  box (box mean up to 0.62 °C monthly, over 2024-11 → 2026-10). `scripts/verify_download.py` downloads both over the period they share,
+  up to yesterday, and reports and fails on any difference in units, standard name, grid, times, sea cells or values (1e-3 or more);
+  the new one is also checked on its own, so that the check holds after the retirement. No file of Livorno changes.
 - **The other two workflows that publish artifacts after using the Copernicus secrets publish nothing they have not checked.** `verify_slice.yml` uploaded its
   artifact also when the credential check failed (and looked only at some file types), `download_sst_product.yml` uploaded without a
   check. One check, `scripts/publish_check.py` (every file's name and content, the credentials as they are and in their quoted and

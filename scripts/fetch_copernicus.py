@@ -22,7 +22,7 @@ Dataset IDs (MEDSEA_MULTIYEAR_PHY_006_004 + MEDSEA_MULTIYEAR_BGC_006_008):
     CO2:         cmems_mod_med_bgc-co2_my_4.2km_P1M-m   (var: spco2 µatm)
 
 Fallback datasets (MEDSEA_ANALYSISFORECAST) for months not yet in multiyear:
-    Temperature: cmems_mod_med_phy-tem_anfc_4.2km_P1M-m
+    Temperature: cmems_mod_med_phy-temp_anfc_4.2km_P1M-m
     Salinity:    cmems_mod_med_phy-sal_anfc_4.2km_P1M-m
     O2:          cmems_mod_med_bgc-bio_anfc_4.2km_P1M-m
     pH:          cmems_mod_med_bgc-car_anfc_4.2km_P1M-m
@@ -60,7 +60,7 @@ DATASETS = [
     {
         "name": "temperature",
         "dataset_id": "cmems_mod_med_phy-temp_my_4.2km_P1M-m",
-        "fallback_id": "cmems_mod_med_phy-tem_anfc_4.2km_P1M-m",
+        "fallback_id": "cmems_mod_med_phy-temp_anfc_4.2km_P1M-m",
         "variables": ["thetao"],
         "filename": "raw_temperature.nc",
     },

@@ -43,13 +43,20 @@ def test_sst_units_and_no_conversion():
     assert sst.conversion is None
 
 
-def test_analysis_forecast_fallback_is_the_id_the_catalogue_really_has():
-    # The script's own fallback id (DATASET_ID_FALLBACK) does not exist in the Copernicus
-    # catalogue (DatasetNotFound, checked 2026-10-02); the daily analysis-forecast temperature
-    # dataset is ...phy-tem_anfc... (no "p"). The catalogue records the one that exists.
+def test_the_analysis_forecast_temperature_is_the_identifier_of_the_successor():
+    # Copernicus retires version 202511 of the analysis-forecast product on 2027-01-12; in the version that follows (202611) the
+    # temperature has new identifiers (...phy-temp_anfc..., with a "p"), read in the public catalogue on 2026-11-29 (issue #88).
     sst = catalog.get("sst_daily")
-    assert sst.dataset_analysis_forecast == "cmems_mod_med_phy-tem_anfc_4.2km_P1D-m"
-    assert sst.dataset_analysis_forecast != _script_constants()["DATASET_ID_FALLBACK"]
+    assert sst.dataset_analysis_forecast == "cmems_mod_med_phy-temp_anfc_4.2km_P1D-m"
+    assert sst.dataset_analysis_forecast == _script_constants()["DATASET_ID_FALLBACK"]
+    assert catalog.get("temperature_monthly").dataset_analysis_forecast == "cmems_mod_med_phy-temp_anfc_4.2km_P1M-m"
+
+
+def test_only_the_comparison_with_the_successor_names_the_retiring_temperature_identifier():
+    root = Path(__file__).resolve().parent.parent
+    users = sorted(p.relative_to(root).as_posix() for folder in ("scripts", "src") for p in (root / folder).rglob("*.py")
+                   if "phy-tem_anfc" in p.read_text())
+    assert users == ["scripts/verify_download.py"]
 
 
 def test_domain_is_the_mediterranean_product_and_covers_livorno():

@@ -43,7 +43,7 @@ OUT_PATH = Path(__file__).parent.parent / "data" / "env_copernicus.csv"
 
 DATASETS = [
     {"name": "temperature", "my_id": "cmems_mod_med_phy-temp_my_4.2km_P1M-m",
-     "anfc_id": "cmems_mod_med_phy-tem_anfc_4.2km_P1M-m",
+     "anfc_id": "cmems_mod_med_phy-temp_anfc_4.2km_P1M-m",
      "variable": "thetao", "column": "Temperature"},
     {"name": "salinity",    "my_id": "cmems_mod_med_phy-sal_my_4.2km_P1M-m",
      "anfc_id": "cmems_mod_med_phy-sal_anfc_4.2km_P1M-m",

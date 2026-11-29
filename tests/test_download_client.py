@@ -86,6 +86,23 @@ def test_the_series_comes_from_the_catalogue_dataset_and_the_toolbox_coverage(mo
     assert result.manifest["dataset"]["version"] == "202511"
 
 
+def test_the_cube_carries_the_units_and_the_standard_name_the_file_declares():
+    class Declaring(StandInToolbox):
+        def subset(self, **kw):
+            super().subset(**kw)
+            path = os.path.join(kw["output_directory"], kw["output_filename"])
+            with xr.open_dataset(path, engine="h5netcdf") as ds:
+                ds = ds.load()
+            ds["thetao"].attrs.update(units="degrees_C", standard_name="sea_water_potential_temperature")
+            ds.to_netcdf(path, engine="h5netcdf")
+    box = dict(lat_min=43.3, lat_max=43.5, lon_min=10.3, lon_max=10.5, start=dt.date(2024, 1, 1), end=dt.date(2024, 1, 2),
+               credentials=Credentials(USER, PASSWORD))
+    cube = CopernicusClient(toolbox=Declaring(), xarray_module=xr).subset(catalog.get("sst_daily"), **box)
+    assert (cube.units, cube.standard_name) == ("degrees_C", "sea_water_potential_temperature")
+    bare = CopernicusClient(toolbox=StandInToolbox(), xarray_module=xr).subset(catalog.get("sst_daily"), **box)
+    assert (bare.units, bare.standard_name) == (None, None)
+
+
 def test_the_standin_has_no_login():
     assert not hasattr(StandInToolbox(), "login")
 

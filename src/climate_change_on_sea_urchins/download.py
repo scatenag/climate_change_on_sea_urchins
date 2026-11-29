@@ -87,6 +87,8 @@ class Cube:
     lons: np.ndarray
     values: np.ndarray
     dataset_version: str | None = None
+    units: str | None = None                  # as the downloaded file declares them
+    standard_name: str | None = None
 
 
 class Client(Protocol):
@@ -456,7 +458,8 @@ class CopernicusClient:
                 return Cube(times=np.asarray(da["time"].values).astype("datetime64[D]"),
                             depths=np.asarray(da["depth"].values), lats=np.asarray(da["latitude"].values),
                             lons=np.asarray(da["longitude"].values), values=np.asarray(da.values, dtype=float),
-                            dataset_version=ds.attrs.get("product_version") or ds.attrs.get("version"))
+                            dataset_version=ds.attrs.get("product_version") or ds.attrs.get("version"),
+                            units=da.attrs.get("units"), standard_name=da.attrs.get("standard_name"))
 
 
 # ── command line ─────────────────────────────────────────────────────────────────────────────────
