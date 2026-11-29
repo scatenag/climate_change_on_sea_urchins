@@ -23,8 +23,8 @@ domanda sui controlli negativi esce dal piano dell'app. «App di Livorno» è l'
 #85) si correggono in M1.9, nell'aggiornamento unico del golden master (ADR-0019). **Baseline delle ondate fissa** (ADR-0024): gli
 anni di Livorno li decide il proprietario in M1.9, con un criterio fissato prima di guardare i risultati e senza scegliere la
 configurazione con più test significativi; si riportano sempre entrambe le baseline, 2003–2012 e 1991–2020 (confermate il 29/11).
-Il criterio è scritto in ADR-0024 con soli argomenti indipendenti dai risultati, che erano già noti, e indica 1991–2020: gli anni
-restano da decidere in M1.9. Il confronto del 28/11 è fuori da git in
+Il criterio è scritto in ADR-0024 (formulazione **provvisoria**) con argomenti indipendenti dai risultati, che erano già noti: almeno
+30 anni e, fra i trentenni, le normali standard dell'OMM, quindi 1991–2020. Gli anni restano da decidere in M1.9. Il confronto del 28/11 è fuori da git in
 `drafts/baseline-fissa-mobile-2026-11-28/DOSSIER.md`.
 **Scadenza 12/1/2027 (#88):** Copernicus ritira l'analysis-forecast `202511`; dopo, l'aggiornamento mensile deve usare la versione
 successiva (proprietario). Per salinità, O₂, pH e CO₂ il successore ha lo stesso identificativo (che il toolbox lo scelga da sé è
@@ -108,7 +108,7 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 
 - Lancio della verifica sul servizio vero (`verify_download.yml`, da `main`); poi completamento delle issue #84 e #85.
 - Domanda ai coautori sull'acqua delle prove di Livorno (la fa il proprietario).
-- M1.9: gli anni di riferimento di Livorno (ADR-0024: il criterio indica 1991–2020, la decisione resta sua).
+- M1.9: gli anni di riferimento di Livorno, e conferma della formulazione del criterio (ADR-0024: indica 1991–2020).
 - #88, prima del 12/1/2027: la correzione dell'identificativo della temperatura, che cosa portare sul branch del lavoro, e se lo
   script debba fallire invece di scrivere una cella vuota.
 - M1.15: se «Livorno ricostruito» valga per le sole analisi generiche.

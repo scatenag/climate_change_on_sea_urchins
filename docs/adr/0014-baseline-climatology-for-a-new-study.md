@@ -24,7 +24,7 @@ proprietario, 16/10/2026).
 - Il valore proposto è 1991–2020, una costante con nome (`DEFAULT_BASELINE`) che rimanda a questo ADR. Il motivo
   scientifico: Hobday et al. (2016, *Progress in Oceanography* 141: 227–238): *"a period of 30 years is
   recommended to define a baseline temperature climatology, wherever possible"* (frase riportata dal
-  proprietario).
+  proprietario; controllata il 29/11 sul manoscritto accettato, §2: ADR-0024).
 - **Nessuna data di copertura nel codice.** L'inizio e la fine della copertura del prodotto si leggono dal
   catalogo a ogni esecuzione, come già si fa per la fine (M1.2). Se la copertura non comprende il 1991, l'app lo
   dice e propone **il primo trentennio coperto**; se è più corta di trent'anni propone tutto il periodo coperto
