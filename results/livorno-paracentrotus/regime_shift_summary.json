@@ -9,13 +9,13 @@
   "mhw_exposure_break_year": 2013,
   "exposure_precedes_response_years": 3,
   "multifactorial_stress_index": {
-    "pc1_variance_explained": 0.7141491722025642,
+    "pc1_variance_explained": 0.7155626615548988,
     "pc1_loadings_stress_oriented": {
-      "Temperature": 0.4794045289826638,
-      "Salinity": 0.283428773198221,
-      "CO2": 0.5028470532505479,
-      "O2": 0.41283135246604985,
-      "pH": 0.516289205361254
+      "Temperature": 0.4800921823889186,
+      "Salinity": 0.28067492112395503,
+      "CO2": 0.5028138515486119,
+      "O2": 0.41436907264698886,
+      "pH": 0.5159550245763981
     },
     "note": "PC1 of deseasonalised T/S/CO2/O2/pH anomalies. Its correlation with EC50 is co-trended, not causal."
   },
@@ -26,5 +26,5 @@
     "ar1_p": 0.016455926372748352
   },
   "critical_slowing_down_detected": false,
-  "verdict": "Pettitt break in EC50: last month before the change 2016-05, first month after 2016-06 (p=8.6e-23, significant at 0.05). MHW exposure (total MHW days): last year before the change 2013, first year after 2014 (p=0.0019, significant at 0.05). Comparing the last period before each break, the MHW-exposure break is 3 yr earlier than the EC50 break. PC1 explains 71% of the variance of the deseasonalised T/S/CO2/O2/pH anomalies. Critical-slowing-down early-warning signals (rolling variance AND lag-1 autocorrelation both rising, Kendall p<0.05): not detected (variance tau=-0.51, p=2.7e-18; AR(1) tau=+0.14, p=0.016)."
+  "verdict": "Pettitt break in EC50: last month before the change 2016-05, first month after 2016-06 (p=8.6e-23, significant at 0.05). MHW exposure (total MHW days): last year before the change 2013, first year after 2014 (p=0.0019, significant at 0.05). Comparing the last period before each break, the MHW-exposure break is 3 yr earlier than the EC50 break. PC1 explains 72% of the variance of the deseasonalised T/S/CO2/O2/pH anomalies. Critical-slowing-down early-warning signals (rolling variance AND lag-1 autocorrelation both rising, Kendall p<0.05): not detected (variance tau=-0.51, p=2.7e-18; AR(1) tau=+0.14, p=0.016)."
 }
