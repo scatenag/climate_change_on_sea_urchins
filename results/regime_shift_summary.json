@@ -8,13 +8,13 @@
   "mhw_exposure_break_year": 2013,
   "exposure_precedes_response_years": 3,
   "multifactorial_stress_index": {
-    "pc1_variance_explained": 0.7141491722025641,
+    "pc1_variance_explained": 0.7155626615548988,
     "pc1_loadings_stress_oriented": {
-      "Temperature": 0.4794045289826638,
-      "Salinity": 0.2834287731982209,
-      "CO2": 0.5028470532505479,
-      "O2": 0.41283135246604985,
-      "pH": 0.516289205361254
+      "Temperature": 0.4800921823889186,
+      "Salinity": 0.28067492112395503,
+      "CO2": 0.5028138515486119,
+      "O2": 0.41436907264698886,
+      "pH": 0.5159550245763981
     },
     "note": "PC1 of deseasonalised T/S/CO2/O2/pH anomalies; one coordinated climate-change axis. Correlation with EC50 is co-trended, not causal."
   },
@@ -25,5 +25,5 @@
     "ar1_p": 0.016455926372748352
   },
   "critical_slowing_down_detected": false,
-  "verdict": "Regime shift in EC50 confirmed ~2016 (Pettitt p=8.6e-23). MHW exposure shifts ~2013, ~3 yr BEFORE the biological collapse \u2014 consistent with multi-year population-scale accumulation, not an acute lag. Environmental stress is multifactorial (PC1 = 71% of T/S/CO2/O2/pH variance). Canonical critical-slowing-down early-warning signals are NOT present (absolute variance falls, AR(1) not rising) \u2014 this is a documented regime shift, not a demonstrated dynamical tipping point."
+  "verdict": "Regime shift in EC50 confirmed ~2016 (Pettitt p=8.6e-23). MHW exposure shifts ~2013, ~3 yr BEFORE the biological collapse \u2014 consistent with multi-year population-scale accumulation, not an acute lag. Environmental stress is multifactorial (PC1 = 72% of T/S/CO2/O2/pH variance). Canonical critical-slowing-down early-warning signals are NOT present (absolute variance falls, AR(1) not rising) \u2014 this is a documented regime shift, not a demonstrated dynamical tipping point."
 }
