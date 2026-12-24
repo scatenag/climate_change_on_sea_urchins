@@ -199,7 +199,7 @@ def test_every_analysis_the_command_runs_has_a_panel_in_a_known_section():
 
 
 def test_the_sections_follow_the_states_and_skip_what_has_no_panel():
-    states = [{"id": "stationarity", "status": "runs"}, {"id": "timeseries", "status": "pending"}, {"id": "dlnm", "status": "runs"}]
+    states = [{"id": "stationarity", "status": "runs"}, {"id": "timeseries", "status": "pending"}, {"id": "no_such_analysis", "status": "runs"}]
     grouped = panels.by_section(states)
     assert grouped["Stationarity"] == [states[0]] and sum(len(v) for v in grouped.values()) == 1
     assert not any(panels.by_section([{"id": "stationarity", "status": "pending"}]).values())     # possible, not run: no panel
@@ -246,7 +246,9 @@ def test_the_panels_render_from_the_files_of_a_real_run(study):
               f"panels.render_sections(out, states)\n")
     at = AppTest.from_string(script, default_timeout=60).run()
     assert not at.exception, [e.value for e in at.exception]
-    assert at.radio[0].options == ["Data", "Marine heatwaves", "Stationarity"]      # only the sections with something to show
+    # only the sections with something to show: a panel, or an analysis that is off for this study with its reason (the forecast
+    # is not asked for, the DLNM has too few months or no R here)
+    assert at.radio[0].options == ["Data", "Marine heatwaves", "Heatwaves and response", "Stationarity", "Forecast"]
     assert [m.label for m in at.metric][:2] == ["Months with a measurement", "Period of the response"]
     at.radio[0].set_value("Stationarity").run()
     shown = " ".join(str(m.value) for m in at.markdown)

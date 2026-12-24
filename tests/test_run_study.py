@@ -247,7 +247,11 @@ def test_progress_is_readable_at_every_step(study):
     spec, inputs, out = study
     run_study.run_study(spec, inputs, out, now=CLOCK, on_step=lambda name: seen.append((name, json.loads((out / "progress.json").read_text()))))
     names = [n for n, _ in seen]
-    ran = [run_study.ANALYSIS_STEP + s["id"] for s in json.loads((out / "analyses.json").read_text())["analyses"]
+    # the analyses the registry lets this study run on this machine: each has its step, whether it then ran or found the data
+    # too thin (the DLNM, where R is here)
+    from climate_change_on_sea_urchins import analyses
+    from climate_change_on_sea_urchins.study_spec import load_study
+    ran = [run_study.ANALYSIS_STEP + s["id"] for s in analyses.evaluate_study(load_study(spec), r_available=run_study._r_available())
            if s["id"] in run_study.RUNNERS and s["status"] == "runs"]
     assert ran, "no analysis of the engine ran: the test would not see their steps"
     assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", *ran, "write_results"]
@@ -524,11 +528,27 @@ def test_a_failed_run_drops_the_analyses_of_the_previous_one(tmp_path):
     assert not (out / "analyses.json").exists()
 
 
-def test_r_is_available_when_rscript_is_found_and_not_otherwise(monkeypatch):
-    monkeypatch.setattr(run_study.shutil, "which", lambda name: None)
-    assert run_study._r_available() is False
-    monkeypatch.setattr(run_study.shutil, "which", lambda name: "/usr/bin/Rscript" if name == "Rscript" else None)
+def test_r_is_available_when_rscript_is_found_and_loads_the_packages_and_not_otherwise(monkeypatch):
+    from climate_change_on_sea_urchins import dlnm
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, loads)
+    monkeypatch.setattr(dlnm.subprocess, "run", fake_run)
+    monkeypatch.setattr(dlnm.shutil, "which", lambda name: None)
+    loads = 0
+    assert run_study._r_available() is False and not calls          # no Rscript: nothing is run
+    monkeypatch.setattr(dlnm.shutil, "which", lambda name: "/usr/bin/Rscript" if name == "Rscript" else None)
     assert run_study._r_available() is True
+    assert calls[-1][0] == "/usr/bin/Rscript" and "library(dlnm)" in calls[-1][-1] and "library(mgcv)" in calls[-1][-1]
+    loads = 1                                                        # Rscript is there, a package is not
+    assert run_study._r_available() is False
+
+    def broken(cmd, **kw):
+        raise OSError("cannot execute")
+    monkeypatch.setattr(dlnm.subprocess, "run", broken)
+    assert run_study._r_available() is False
 
 
 def test_the_months_of_the_study_are_counted_for_the_analyses_that_need_a_minimum(tmp_path):

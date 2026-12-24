@@ -23,7 +23,10 @@ REFERENCE = ROOT / "tests" / "fixtures" / "results_v1_5_0"
 BY_ID = {a.id: a for a in ANALYSES}
 ALL_VARS = ("temperature", "salinity", "o2", "ph", "co2")
 EVERYTHING = dict(listed={"sst_daily", "salinity_monthly", "o2_monthly", "ph_monthly", "co2_monthly"}, granularity="per_trial",
-                  controls=True, split_date=True, contaminant="copper", r_available=True)
+                  controls=True, split_date=True, contaminant="copper", r_available=True, declared={"forecast"})
+# The analyses whose engine version is a method of its own (ADR-0025, decision 2), not the module of Livorno's pipeline with
+# other parameters: what the registry says they need is the engine's, so the evidence of Livorno's module does not apply.
+OWN_METHOD = {"forecast"}
 
 
 def _state(states, analysis_id):
@@ -47,15 +50,19 @@ def test_ids_are_unique_and_there_is_one_generic_analysis_the_command_runs_and_o
 def test_the_analyses_the_registry_says_the_command_runs_are_exactly_those_it_has_a_runner_for():
     from climate_change_on_sea_urchins import run_study
     assert {a.id for a in ANALYSES if a.in_command} == {"ccf_sst_anomaly"} | set(run_study.RUNNERS)
-    assert all(analyses.get(i).module == i for i in run_study.RUNNERS)
+    # the DLNM has no module in the pipeline (Livorno runs the R script); its runner is dlnm.py
+    assert all(analyses.get(i).module == i for i in run_study.RUNNERS if i != "dlnm")
+    assert run_study.RUNNERS["dlnm"].__module__.endswith(".dlnm") and analyses.get("dlnm").module is None
 
 
 def test_every_file_of_the_golden_master_belongs_to_exactly_one_analysis():
     claimed = [f for a in ANALYSES for f in a.outputs]
     assert len(claimed) == len(set(claimed)), "a file claimed by two analyses"
     reference = {p.name for p in REFERENCE.iterdir()}
-    own = {f for a in ANALYSES if a.module or a.id == "dlnm" for f in a.outputs}
+    own = {f for a in ANALYSES if a.module or a.id == "dlnm" for f in a.outputs} - analyses.ENGINE_ONLY_OUTPUTS
     assert own == reference, (sorted(own ^ reference))
+    assert not analyses.ENGINE_ONLY_OUTPUTS & reference
+    assert analyses.ENGINE_ONLY_OUTPUTS <= set(claimed)
 
 
 def test_a_generic_output_is_not_a_file_of_livornos_results():
@@ -73,14 +80,14 @@ def _string_constants(source):
     return {n.value for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
 
 
-@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
+@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module and a.id not in OWN_METHOD], ids=lambda a: a.id)
 def test_the_declared_variables_cover_the_environment_columns_the_module_names(analysis):
     named = _string_constants(_source(analysis)) & {"pH", "Salinity", "O2", "CO2"}
     wanted = {"pH": "ph", "Salinity": "salinity", "O2": "o2", "CO2": "co2"}
     assert {wanted[c] for c in named} <= set(analysis.needs.variables), (analysis.id, named)
 
 
-@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
+@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module and a.id not in OWN_METHOD], ids=lambda a: a.id)
 def test_what_the_module_reads_is_declared_and_what_is_declared_is_read(analysis):
     src = _source(analysis)
     heat = "mhw_" in src or "MHW_COLS" in src or "load_mhw_annual" in src
@@ -109,14 +116,24 @@ def test_with_everything_available_the_analyses_of_the_command_run_and_the_other
     assert [s["id"] for s in states] == [a.id for a in ANALYSES]
 
 
-def test_a_study_without_ph_has_the_speciation_and_the_forecast_off_with_the_reason():
+def test_a_study_without_ph_has_the_speciation_off_with_the_reason():
     listed = EVERYTHING["listed"] - {"ph_monthly"}
     states = evaluate(**{**EVERYTHING, "listed": listed})
-    for analysis_id in ("cu_speciation", "forecast"):
-        s = _state(states, analysis_id)
-        assert s["status"] == "not_applicable" and any("pH" in r for r in s["reasons"]), s
+    s = _state(states, "cu_speciation")
+    assert s["status"] == "not_applicable" and any("pH" in r for r in s["reasons"]), s
     # the analyses that use the five variables need pH as well
-    assert {s["id"] for s in states if s["status"] == "not_applicable"} >= {"cu_speciation", "forecast", "timeseries", "period_split", "correlations", "regime_shift"}
+    assert {s["id"] for s in states if s["status"] == "not_applicable"} >= {"cu_speciation", "timeseries", "period_split", "correlations", "regime_shift"}
+    assert _state(states, "forecast")["status"] == "runs"         # the engine's forecast reads the variables the study declares
+
+
+def test_the_forecast_is_off_unless_the_study_asks_for_it_and_needs_nothing_else():
+    s = _state(evaluate(**{**EVERYTHING, "declared": set()}), "forecast")
+    assert s["status"] == "not_applicable" and s["reasons"] == [analyses.DECLARED_REASON.format("forecast")]
+    assert "analysis.forecast" in s["reasons"][0]
+    only = evaluate(listed={"sst_daily"}, granularity="aggregated", controls=False, split_date=False, contaminant=None,
+                    r_available=False, declared={"forecast"})
+    assert _state(only, "forecast")["status"] == "runs"
+    assert BY_ID["forecast"].needs == Needs(declared="forecast")
 
 
 def _not_yet_in_the_catalogue():
@@ -157,6 +174,8 @@ def test_each_requirement_turns_its_analyses_off_with_its_own_reason():
         (dict(contaminant=None), "cu_speciation", "copper"),
         (dict(contaminant="cadmium"), "cu_speciation", "copper"),
         (dict(r_available=False), "dlnm", "Rscript"),
+        (dict(r_available=False), "dlnm", "dlnm and mgcv"),
+        (dict(declared=set()), "forecast", "analysis.forecast"),
     ]
     for change, analysis_id, phrase in cases:
         s = _state(evaluate(**{**EVERYTHING, **change}), analysis_id)
@@ -264,12 +283,11 @@ EVIDENCE = {
     "regime_shift": (ALL_VARS, False, False, False),
     "changepoint": ((), True, False, False),
     "negative_control": ((), True, True, False),
-    "forecast": (("temperature", "ph"), False, False, False),
     "mhw_robustness": (("temperature",), False, False, False),
 }
 
 
-@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
+@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module and a.id not in OWN_METHOD], ids=lambda a: a.id)
 def test_the_registry_says_what_the_runs_found_the_module_cannot_do_without(analysis):
     variables, per_trial, controls, daily = EVIDENCE.get(analysis.id, ((), False, False, False))
     n = analysis.needs
@@ -337,8 +355,9 @@ def test_the_temperature_of_0_10_m_does_not_stand_in_for_the_sea_surface_tempera
 
 def test_the_notes_say_the_fixed_choices_the_review_found():
     notes = {a.id: a.note or "" for a in ANALYSES}
-    for analysis_id in ("mhw_analysis", "mhw_robustness", "forecast"):
+    for analysis_id in ("mhw_analysis", "mhw_robustness"):
         assert "lags go to 12" in notes[analysis_id], analysis_id
+    assert "lags go to 12" not in notes["forecast"] and "AR(1) errors" in notes["forecast"]     # the engine's own method (M1.9)
     assert "June to August" in notes["mhw_robustness"] and "fixed alkalinity" in notes["cu_speciation"]
     assert "ctrl_neg_rep1" in notes["negative_control"] and "ID column" in notes["changepoint"] and "ID column" in notes["period_split"]
 
