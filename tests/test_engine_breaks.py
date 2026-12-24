@@ -30,7 +30,7 @@ B = 499
 
 
 def _write_long_study(folder: Path, *, adverse="decrease", controls=CONTROLS, split=SPLIT, tie_order=None, breaks=None,
-                      granularity="per_trial", seed=None, alpha=None) -> Path:
+                      granularity="per_trial", seed=None, alpha=None, annual_years=None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     source = {"type": "csv", "file": "response.csv", "temporal_resolution": "month", "granularity": granularity,
               "column_map": {"date": "date", "value": "value"}}
@@ -52,6 +52,8 @@ def _write_long_study(folder: Path, *, adverse="decrease", controls=CONTROLS, sp
         d["analysis"]["seed"] = seed
     if alpha is not None:
         d["analysis"]["alpha"] = alpha
+    if annual_years is not None:
+        d["analysis"]["annual"] = {"years": list(annual_years)}
     path = folder / "study.yaml"
     path.write_text(yaml.safe_dump(d, sort_keys=False))
     return path
@@ -445,13 +447,20 @@ def test_the_replicate_far_from_the_others_is_flagged_by_its_line(long_run):
     assert worst["flagged_replicate"] == "c2" and worst["replicate_values"] == [10.0, 30.0, 10.0]
 
 
-def test_trims_declared_in_the_study_give_one_test_each(tmp_path, long_run):
-    _, _, root = long_run
-    spec = _write_long_study(tmp_path / "study", breaks={"negative_control_qlr_trims": [0.1, 0.2]})
+def test_the_trims_and_the_annual_years_declared_in_the_study_are_honoured(tmp_path, long_run):
+    out, _, root = long_run
+    spec = _write_long_study(tmp_path / "study", breaks={"negative_control_qlr_trims": [0.1, 0.2]}, annual_years=(2003, 2018))
     assert run_study.run_study(spec, root / "inputs", tmp_path / "out", now=CLOCK) == 0
     res = _json(tmp_path / "out", "negative_control.json")
     assert [c["trim"] for c in res["changepoints"]] == [0.1, 0.2]
     assert _states(tmp_path / "out")["negative_control"]["tests"] == 1 + 2 + 2
+    annual = _json(tmp_path / "out", "mhw_annual_changepoint.json")
+    assert annual["years"] == [2003, 2018] and annual["declared_years"] == [2003, 2018]
+    days = {x["metric"]: x for x in annual["variants"]}["total_mhw_days_only"]
+    full = {x["metric"]: x for x in _json(out, "mhw_annual_changepoint.json")["variants"]}["total_mhw_days_only"]
+    assert days["years"] == list(range(2003, 2019)) and days["values"] == full["values"][2:18]
+    assert "within the years the study declares (2003–2018)" in annual_panel.years_caption(annual)
+    assert _json(out, "mhw_annual_changepoint.json")["declared_years"] is None
 
 
 def test_without_a_split_date_only_trend_and_qlr_and_with_fewer_than_three_columns_no_replicate_check(tmp_path, long_run):

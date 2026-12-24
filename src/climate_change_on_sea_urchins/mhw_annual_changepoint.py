@@ -131,13 +131,17 @@ def run_in_study(run):
     One year range: the years the daily SST covers in full (study_frames.complete_years, a quiet year counts 0 events and 0
     days), instead of the pipeline's fixed ranges. The same two metrics, neither primary; a Bonferroni p over the two is
     reported next to each. In the composite a year without an event has no maximum intensity: its mean is over the three
-    other descriptors. Bootstrap draws from `analysis.breaks.bootstrap`, seed from `analysis.seed`."""
+    other descriptors. Bootstrap draws from `analysis.breaks.bootstrap`, seed from `analysis.seed`. With
+    `analysis.annual.years` declared, only the complete years within it."""
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome
-    alpha = run.spec.analysis.alpha
+    alpha, declared = run.spec.analysis.alpha, run.spec.analysis.annual.years
     ann = annual_table(run.frames).set_index("year")
+    if declared is not None:
+        ann = ann.loc[(ann.index >= declared[0]) & (ann.index <= declared[1])]
     if len(ann) < MIN_YEARS:
+        within = " within the declared years" if declared is not None else ""
         raise AnalysisNotApplicable(f"it needs at least {MIN_YEARS} years fully covered by the daily sea-surface temperature, "
-                                    f"and the study has {len(ann)}")
+                                    f"and the study has {len(ann)}{within}")
     if not (ann["total_mhw_days"] > 0).any():
         raise AnalysisNotApplicable(f"no heatwave in the {len(ann)} complete years: the annual series is 0 in every year")
     lo, hi = int(ann.index.min()), int(ann.index.max())
@@ -152,6 +156,7 @@ def run_in_study(run):
         variants.append(v)
     missing = sorted(set(range(lo, hi + 1)) - set(int(y) for y in ann.index))
     summary = {"variants": variants, "years": [lo, hi], "years_left_out": missing,
+               "declared_years": None if declared is None else list(declared),
                "note": ("The years the daily sea-surface temperature covers in full; a year without a heatwave counts 0. "
                         "Both metrics are reported side by side, none is primary; the Bonferroni p is over the two.")}
     (run.out / "mhw_annual_changepoint.json").write_text(json.dumps(summary, indent=2))

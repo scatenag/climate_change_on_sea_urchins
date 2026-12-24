@@ -65,7 +65,9 @@ def years_caption(res: dict) -> str:
     """Which years the series has, from the file: every year the daily SST covers in full, and the ones left out."""
     lo, hi = res["years"]
     left = res["years_left_out"]
-    text = (f"How to read it: every year from {lo} to {hi} that the daily sea-surface temperature covers in full; a year "
+    declared = res.get("declared_years")
+    within = f", within the years the study declares ({declared[0]}–{declared[1]})" if declared else ""
+    text = (f"How to read it: every year from {lo} to {hi} that the daily sea-surface temperature covers in full{within}; a year "
             "without a heatwave counts 0.")
     if left:
         text += (f" Left out, because the temperature does not cover them in full: {', '.join(map(str, left))} "

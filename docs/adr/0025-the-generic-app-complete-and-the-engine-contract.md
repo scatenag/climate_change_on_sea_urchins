@@ -101,8 +101,9 @@ Scelte **PROVVISORIE** (M1-9-METODO §8, §9, §11, §14), da confermare:
   serie, trim 0.15. Il registro non chiede più le singole prove.
 - **mhw_annual_changepoint:** un solo intervallo, gli anni completi (`study_frames.complete_years`, anno tranquillo 0); nel composito
   un anno senza eventi non ha intensità massima e la media è sulle altre tre. Minimo 15 anni; Bonferroni su 2 riportato; gli anni
-  lasciati fuori (non coperti per intero dalla SST) sono detti nella didascalia. Il campo `analysis.annual.years` del metodo non è
-  aggiunto qui: è della PR di F4 (#97), non ancora fusa; quando entra, questa analisi deve rispettarlo.
+  lasciati fuori (non coperti per intero dalla SST) sono detti nella didascalia. Con `analysis.annual.years` (il campo di F4)
+  dichiarato, solo gli anni completi dentro quell'intervallo, detto nel file e nella didascalia. `regime_shift` non lo legge ancora
+  (le sue serie annuali restano sugli anni completi).
 - **regime_shift:** Pettitt **descrittivo** (R5): non tiene conto dell'autocorrelazione, e la misura della revisione su serie AR(1)
   senza rottura dà falsi positivi al 21% con φ = 0.3, al 39% con φ = 0.5, al 75% con φ = 0.7. Si scrive «la divisione dei ranghi più
   marcata è dopo …, p = … (descrittivo)»; nessun numero grande, nessuna linea di rottura, nessun «significativo»; BH sull'insieme resta
