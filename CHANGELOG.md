@@ -66,6 +66,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   embedding, wavelet band and surrogates, permutation repeats). Two panels under "Heatwaves and response" with every chart of the
   case's lag tab (lag profile, lag map, Granger map, ARDL, the five checks) and sentences from the values. Livorno's numbers unchanged
   (the pipeline calls the same functions with its values).
+- The engine runs the descriptive monthly series (M1.9, family F2, choices PROVISIONAL in ADR-0025): `timeseries` (seasonal
+  decomposition with the model the study declares, additive by default, each series on its longest run of consecutive months; trend
+  as Sen's slope with the Mann-Kendall test modified for autocorrelation, on measured months, Benjamini-Hochberg over the series; PCA
+  anomaly with blocks of 12 complete months, from 120), `correlations` (Spearman between trend components, all / before / after, p from
+  the effective number of pairs, descriptive) and `period_split` (Mann-Whitney before/after on each series' own months and on the
+  individual determinations, change toward the adverse direction, the basis of the split date said). Panels for the sections «Time
+  series», «Before / after» and «Correlations» with every chart of the case's tabs, drawn from the files. New study fields:
+  `analysis.alpha`, `analysis.decomposition`, `analysis.correlations.response_presmoothing_months`, `responses[].split_date_basis`.
+  Livorno's `run()` calls the same functions with its own values (golden master unchanged).
 - The engine of `ccsu-run-study` runs the analyses of the pipeline on a study's own dataset (M1.9, ADR-0025): `study_frames.py` gives
   them the columns of Livorno's loader from the dataset (the response filled only as declared, the heatwave metrics of a month without
   temperature missing), each analysis is a `run_in_study` listed in `run_study.RUNNERS`, with its own progress step, and a failure is
@@ -73,6 +82,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tested). Shared rules: adverse sign, longest run of consecutive real months, complete years with 0 for a quiet one, minimum detectable
   r, one seed (`analysis.seed`). The results page has sections like the dashboard of the case (data, heatwaves, stationarity, …), one
   panel per analysis (`panels/`), charts in one style. Livorno's pipeline and numbers are unchanged.
+- **The site of a new study chosen on a map** (milestone M1.14, decision of the project owner on the two new dependencies). Step 1 of
+  the user's own data shows a map (`folium` and `streamlit-folium`, in place of the preview with `st.map`): a click writes its latitude
+  and longitude, to four decimals, into the two coordinate fields, which stay so the user can correct them. The map shows the domain of
+  the product (the catalogue's box), the chosen point and the box of `BBOX_DELTA` degrees whose sea cells are averaged. A point
+  outside the product is refused by the same validation as a typed one; the click does not start the download, panning and zooming do
+  not rerun the page, and the map's state holds only the last click, never the credentials. No number changes. The two libraries need Python
+  3.11 or later, so `requires-python` goes from 3.10 to 3.11 (CI, jobs and both apps already run 3.11 or 3.12); `requirements-lock.txt`,
+  the frozen environment of v1.5.0, is not changed and gets them at the next release.
 - **The temperature of 0-10 m as a catalogue variable of its own, and Livorno's temperature covariate declared** (milestone M1.8,
   ADR-0022). `temperature_monthly` is what `scripts/fetch_copernicus.py` downloads for Livorno, in its own column
   (`Temperature_0_10m`) next to the daily SST, which stays as it is for the heatwaves; it can be downloaded from step 1 and is kept in

@@ -77,8 +77,6 @@ class Analysis:
     note: str | None = None
 
 
-# Files only the generic engine writes (a summary of what ran and why a part did not); never in Livorno's results.
-ENGINE_ONLY_OUTPUTS = frozenset({"mhw_analysis_summary.json", "mhw_robustness_summary.json"})
 NOTE_ID = "it orders the individual determinations on their date and an ID column, which the study format has no field for yet"
 NOTE_LAGS = "its lags go to 12, fixed in the code, not the study's maximum lag"
 
@@ -86,17 +84,22 @@ _ALL = VARIABLES
 ANALYSES: tuple[Analysis, ...] = (
     Analysis("ccf_sst_anomaly", "Lagged correlation of the SST anomaly with the response (first differences)",
              Needs(daily_sst=True), ("ccf.csv",), in_command=True),
-    Analysis("timeseries", "Trend, seasonal part and PCA anomaly of the series", Needs(variables=_ALL, min_months=221),
+    Analysis("timeseries", "Trend, seasonal part and PCA anomaly of the series", Needs(variables=("temperature",)),
              ("pca_anomaly.csv", "trend_CO2.csv", "trend_EC50.csv", "trend_O2.csv", "trend_Salinity.csv", "trend_Temperature.csv",
-              "trend_pH.csv", "trends_all.csv", "trends_post.csv", "trends_pre.csv"), module="timeseries",
-             note="its cross-validated PCA uses 20 splits of 11 months, so 221 months; its before/after outputs need the split date"),
+              "trend_pH.csv", "trends_all.csv", "trends_post.csv", "trends_pre.csv",
+              "decomposition.csv", "timeseries_series.csv", "timeseries_summary.json", "timeseries_observations.csv"),
+             module="timeseries", in_command=True, note="its before/after decompositions need the split date"),
     Analysis("period_split", "Before/after contrast of each variable and of the individual determinations",
-             Needs(variables=_ALL, heatwaves=True, per_trial=True, split_date=True),
+             Needs(variables=("temperature",), heatwaves=True, split_date=True),
              ("dist_CO2.csv", "dist_EC50.csv", "dist_O2.csv", "dist_Salinity.csv", "dist_Temperature.csv", "dist_pH.csv",
-              "kruskal_stats.json", "period_contrast_raw.json", "period_means.csv"), module="period_split", note=NOTE_ID),
-    Analysis("correlations", "Spearman correlation matrices of the trends, all / before / after", Needs(variables=_ALL, heatwaves=True),
-             ("corr_all.csv", "corr_post.csv", "corr_pre.csv", "corr_pval_all.csv", "corr_pval_post.csv", "corr_pval_pre.csv"),
-             module="correlations", note="its before/after matrices need the split date"),
+              "kruskal_stats.json", "period_contrast_raw.json", "period_means.csv",
+              "period_tests.json", "period_distributions.csv"), module="period_split", in_command=True,
+             note="in the case's pipeline " + NOTE_ID + "; the engine's contrast of the determinations needs no order"),
+    Analysis("correlations", "Spearman correlation matrices of the trends, all / before / after",
+             Needs(variables=("temperature",), heatwaves=True),
+             ("corr_all.csv", "corr_post.csv", "corr_pre.csv", "corr_pval_all.csv", "corr_pval_post.csv", "corr_pval_pre.csv",
+              "corr_pairs.csv", "correlations_summary.json"),
+             module="correlations", in_command=True, note="its before/after matrices need the split date"),
     Analysis("stationarity", "ADF and KPSS stationarity tests", Needs(heatwaves=True),
              ("stationarity_results.json",), module="stationarity", in_command=True,
              note="it is applied to the variables and heatwave metrics the study provides"),

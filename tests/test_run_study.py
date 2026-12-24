@@ -99,8 +99,9 @@ def _run(study, **kw):
 def test_runs_from_the_study_and_the_inputs_to_results_and_provenance(study):
     code, out = _run(study)
     assert code == 0
-    assert sorted(p.name for p in out.iterdir()) == ["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json",
-                                                    "stationarity_results.json"]
+    ran = {f for s in json.loads((out / "analyses.json").read_text())["analyses"] if s["status"] == "runs" for f in s.get("files", [])}
+    assert "stationarity_results.json" in ran
+    assert sorted(p.name for p in out.iterdir()) == sorted(["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json", *ran])
     ccf = pd.read_csv(out / "ccf.csv")
     assert list(ccf.columns) == ["driver", "response", "lag", "n", "spearman_r", "p_value", "p_bh", "r_toward_adverse"]
     assert ccf["lag"].tolist() == list(range(13))
@@ -489,7 +490,7 @@ def test_a_run_writes_the_state_of_every_analysis_for_the_study(tmp_path, monkey
     assert list(states) == [a.id for a in analyses.ANALYSES]
     assert states["ccf_sst_anomaly"]["status"] == "runs" and states["ccf_sst_anomaly"]["reasons"] == []
     # this study lists only the daily SST, has individual determinations, no controls, no split date, no contaminant
-    for off in ("cu_speciation", "forecast", "timeseries", "negative_control", "period_split", "dlnm"):
+    for off in ("cu_speciation", "forecast", "negative_control", "period_split", "dlnm"):
         assert states[off]["status"] == "not_applicable" and states[off]["reasons"], off
     assert any("pH" in r for r in states["cu_speciation"]["reasons"]) and any("copper" in r for r in states["cu_speciation"]["reasons"])
     assert any("Rscript" in r for r in states["dlnm"]["reasons"])
@@ -534,7 +535,13 @@ def test_r_is_available_when_rscript_is_found_and_not_otherwise(monkeypatch):
     assert run_study._r_available() is True
 
 
-def test_the_months_of_the_study_are_counted_for_the_analyses_that_need_a_minimum(tmp_path):
+def test_the_months_of_the_study_are_counted_for_the_analyses_that_need_a_minimum(tmp_path, monkeypatch):
+    # no analysis declares a minimum of months today (M1.9): the count on one that would
+    import dataclasses
+    from climate_change_on_sea_urchins import analyses
+    monkeypatch.setattr(analyses, "ANALYSES", tuple(
+        dataclasses.replace(a, needs=a.needs.model_copy(update={"min_months": 221})) if a.id == "timeseries" else a
+        for a in analyses.ANALYSES))
     spec = _write_study(tmp_path / "study")
     _write_inputs(tmp_path / "inputs")
     assert run_study.run_study(spec, tmp_path / "inputs", tmp_path / "out", now=CLOCK) == 0
