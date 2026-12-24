@@ -56,6 +56,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- M1.9, family F5 (dose and chemistry, ADR-0025, PROVISIONAL choices): `thermal_legacy` and `cu_speciation` run in the engine of
+  `ccsu-run-study`, each with its panel under "Regime shift" (the charts of the case's dashboard: per-window table and bars with both
+  tests, detrended scatter, dose series with the response, threshold sensitivity; the four numbers of the decomposition, measured and
+  corrected series, attribution of the decline, free copper from the pH). The thermal dose's threshold is declared in the study
+  (`analysis.thermal_dose`), by default the site's maximum of the monthly climatology of the baseline (MMM); a dose is missing when the
+  daily SST does not cover its window; HAC standard errors by default; the sign follows the adverse direction. The speciation runs only
+  with copper, a lower value worse, a recognised concentration unit and assays in natural seawater of the site (new field
+  `responses[].assay_water`, not declared for Livorno), and only when the response declines (Mann-Whitney p < 0.05). Livorno's
+  functions are shared and its numbers do not change (byte-identical outputs on the frozen fixture, golden master).
 - The engine of `ccsu-run-study` runs the analyses of the pipeline on a study's own dataset (M1.9, ADR-0025): `study_frames.py` gives
   them the columns of Livorno's loader from the dataset (the response filled only as declared, the heatwave metrics of a month without
   temperature missing), each analysis is a `run_in_study` listed in `run_study.RUNNERS`, with its own progress step, and a failure is

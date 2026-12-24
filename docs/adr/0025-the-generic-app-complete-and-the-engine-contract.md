@@ -86,6 +86,32 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
    precoci con surrogati, errori HAC nella regressione della dose, Sen e Mann-Kendall modificato in `timeseries`, gradi di libertà
    efficaci in `correlations`.
 
+### Famiglia F5 (thermal_legacy, cu_speciation)
+
+**PROVVISORIE**, da M1-9-METODO §12 e §13, con le condizioni di MILESTONE-M1 §6.
+
+- **Dose termica.** Campo `analysis.thermal_dose`: soglia `climatology_mmm` (massimo della climatologia dei mesi della baseline
+  dello studio, media delle medie mensili per mese di calendario, più `offset_degC`, predefinito 0) oppure `declared` (`value_degC`
+  e `source`, testo mostrato e mai interpretato, escluso da `analyses.json`); finestre [12, 24, 36]; `min_window_coverage` 1.0 (la
+  dose di un mese è mancante se la SST giornaliera non copre la quota dei giorni della finestra; con copertura parziale ammessa la
+  somma è riportata alla finestra nominale); scarti di sensibilità [−2, −1, 0, 1, 2] °C a ogni finestra provata, descrittivi
+  (Bonferroni sugli scarti di ogni finestra, non contati nei test); `ols_covariance` HAC (Newey-West, ritardi ⌊4(n/100)^{2/9}⌋, test
+  z di statsmodels) sulle prove in ordine di data, approssimato con i mesi mancanti. Minimi (costanti del codice): 30 mesi misurati
+  in tutto e per finestra con la finestra coperta (sotto: finestra non provata, detta); soglia superata in almeno 2 anni del periodo
+  coperto dalle finestre. Test: 2 per finestra provata, Bonferroni e BH sulle finestre; «robusta» se entrambi superano Bonferroni con
+  più dose verso il peggio (verso avverso). La funzione di Livorno (`run`) usa le stesse funzioni con 24 °C, cinque finestre,
+  normalizzazione nominale, errori ordinari, segno −1.
+- **Speciazione del rame.** Campo `responses[].assay_water` (`site_natural_seawater`, `other_natural_seawater`,
+  `artificial_seawater`; assente = non dichiarato). Si esegue solo con il rame (registro), `adverse_direction: decrease`, un'unità di
+  `CONCENTRATION_UNITS` dopo la normalizzazione (spazi tolti, µ/μ → u, l → L; ppb, ppm, ppt rifiutate come ambigue), `assay_water:
+  site_natural_seawater`, almeno 12 mesi misurati con pH, temperatura e salinità per lato della `split_date`. **Senza calo l'analisi
+  è spenta** (non solo la quota): calo nominale > 0 e Mann-Whitney unilaterale prima > dopo con p < 0.05, altrimenti `not_applicable`
+  con la variazione e il p. Tre test, descrittivi (mesi autocorrelati): quello del calo e i due sui residui (Bonferroni su 2
+  riportato). Temperatura = media mensile della SST (non lo 0–10 m di Livorno). Restano costanti del codice: alcalinità 2600 µmol/kg
+  a S = 38 scalata con la salinità, fattore di letteratura 2.3 per −0.4 pH, soglia α = 0.05 (manca un campo `analysis.alpha`).
+- **Per Livorno** `assay_water` resta non dichiarato (decisione del proprietario): il motore la darebbe non applicabile; i suoi file
+  restano della pipeline.
+
 ## Conseguenze
 
 MILESTONE-M1 §6: la classificazione di ADR-0023 resta come storia; M1.9 copre ora sedici analisi, per famiglie. Le stime della
