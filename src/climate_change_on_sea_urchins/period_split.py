@@ -20,6 +20,22 @@ from .common import (
 SUPPORTS_WINDOW = True
 
 
+def mannwhitney_contrast(a: pd.Series, b: pd.Series) -> dict:
+    """Two-sided Mann-Whitney test of the values before (`a`) against those after (`b`), with the sizes, means and medians
+    of each side. The one implementation of the before/after contrast of the pipeline and of the engine."""
+    mwu = stats.mannwhitneyu(a, b, alternative="two-sided")
+    return {
+        "mannwhitney_stat": float(mwu.statistic),
+        "mannwhitney_p":    float(mwu.pvalue),
+        "n_pre":  int(len(a)),
+        "n_post": int(len(b)),
+        "mean_pre":  float(a.mean()),
+        "mean_post": float(b.mean()),
+        "median_pre":  float(a.median()),
+        "median_post": float(b.median()),
+    }
+
+
 def _raw_trial_contrast(window=None):
     """Pre/post SPLIT_DATE contrast on the 295 individual EC50 bioassay
     determinations (data/ec50_raw.csv), as opposed to the monthly series
@@ -86,21 +102,13 @@ def run(response=None, results=None, window=None):
             a, b = pre[col].dropna(), post[col].dropna()
 
         kw  = stats.kruskal(a, b)
-        mwu = stats.mannwhitneyu(a, b, alternative="two-sided")
         # Output identity: a per-variable dict keyed by display name, never
         # the internal RESPONSE_COL (see common.py).
         key = label if col == RESPONSE_COL else col
         kruskal[key] = {
             "kruskal_stat": float(kw.statistic),
             "kruskal_p":    float(kw.pvalue),
-            "mannwhitney_stat": float(mwu.statistic),
-            "mannwhitney_p":    float(mwu.pvalue),
-            "n_pre":  int(len(a)),
-            "n_post": int(len(b)),
-            "mean_pre":  float(a.mean()),
-            "mean_post": float(b.mean()),
-            "median_pre":  float(a.median()),
-            "median_post": float(b.median()),
+            **mannwhitney_contrast(a, b),
         }
 
     (results / "kruskal_stats.json").write_text(json.dumps(kruskal, indent=2))
@@ -153,6 +161,107 @@ def run(response=None, results=None, window=None):
           f"pre_mean={ec50_res['mean_pre']:.2f}  post_mean={ec50_res['mean_post']:.2f}")
     print(f"  {label} raw trials: n={raw_contrast['n_pre']}/{raw_contrast['n_post']}  "
           f"decline={raw_contrast['decline_pct']:.1f}%  MWU p={raw_contrast['mannwhitney_p']:.2e}")
+
+# --- the generic engine (M1.9, ADR-0025: choices PROVISIONAL) -----------------------------------------------------------
+
+MIN_MONTHS_PER_SIDE = 12     # one seasonal cycle on each side
+MIN_TRIALS_PER_SIDE = 10
+PERIOD_FILES = ("period_tests.json", "period_means.csv", "period_distributions.csv")
+BASIS_TEXT = {
+    "estimated_from_this_series": "the split date was estimated from this same series: the p values are optimistic, because "
+                                  "the date was chosen where the two sides differ most",
+    "external": "the split date is external to these data (an event known beforehand)",
+    None: "the study does not say how the split date was chosen",
+}
+
+
+def _side_label(months: pd.Series) -> str:
+    return f"{months.min():%Y-%m}–{months.max():%Y-%m}"
+
+
+def _contrast_entry(a: pd.Series, b: pd.Series, dates_a: pd.Series, dates_b: pd.Series, minimum: int, unit_word: str) -> dict:
+    if len(a) < minimum or len(b) < minimum:
+        return {"tested": False, "n_pre": int(len(a)), "n_post": int(len(b)),
+                "reason": f"{len(a)} {unit_word} before and {len(b)} after; it needs at least {minimum} on each side"}
+    out = {"tested": True, **mannwhitney_contrast(a, b), "sd_pre": float(a.std()), "sd_post": float(b.std()),
+           "label_pre": _side_label(dates_a), "label_post": _side_label(dates_b)}
+    pre = out["mean_pre"]
+    out["change_pct"] = 100 * (out["mean_post"] - pre) / abs(pre) if pre else None
+    return out
+
+
+def run_in_study(run):
+    """The generic engine (M1.9): each variable of the study (on its own months), the response (measured months only) and,
+    when the response has individual determinations, those, before against after the study's split date. Two-sided
+    Mann-Whitney per series; Benjamini-Hochberg over the monthly series, reported without a verdict: the months are
+    autocorrelated and the split may come from the same data (descriptive). Writes PERIOD_FILES into `run.out`."""
+    from statsmodels.stats.multitest import multipletests
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, RESPONSE, catalog_units
+    f, spec, response = run.frames, run.spec, run.response
+    if not response.split_date:
+        raise AnalysisNotApplicable("it needs a split date, and the study declares none")
+    split = pd.Timestamp(response.split_date)
+    sign = run.adverse_sign
+    alpha = spec.analysis.alpha
+    tested, dist, notes = {}, [], []
+    for col in [*f.variables, RESPONSE]:
+        src = (f.real if col == RESPONSE else f.full)[["Datetime", col]].dropna()
+        before, after = src[src["Datetime"] < split], src[src["Datetime"] >= split]
+        entry = _contrast_entry(before[col], after[col], before["Datetime"], after["Datetime"], MIN_MONTHS_PER_SIDE, "months")
+        if entry["tested"]:
+            entry["calendar_months_pre"] = int(before["Datetime"].dt.month.nunique())
+            entry["calendar_months_post"] = int(after["Datetime"].dt.month.nunique())
+            entry["mixes_seasons"] = min(entry["calendar_months_pre"], entry["calendar_months_post"]) < 12
+            if col == RESPONSE and entry["change_pct"] is not None:
+                entry["change_toward_adverse_pct"] = sign * entry["change_pct"]
+            for side, part in (("before", before), ("after", after)):
+                dist.append(pd.DataFrame({"series": col, "Datetime": part["Datetime"], "value": part[col], "side": side,
+                                          "period": entry["label_pre" if side == "before" else "label_post"]}))
+        else:
+            notes.append(f"{'the response' if col == RESPONSE else col}: not compared, {entry['reason']}")
+        tested[col] = entry
+    done = [c for c, e in tested.items() if e["tested"]]
+    if not done:
+        raise AnalysisNotApplicable(f"no series has {MIN_MONTHS_PER_SIDE} months on each side of the split date "
+                                    f"{response.split_date}")
+    for c, q in zip(done, multipletests([tested[c]["mannwhitney_p"] for c in done], method="fdr_bh")[1]):
+        tested[c]["p_bh"] = float(q)
+
+    trials = None
+    if getattr(response.source, "granularity", None) == "per_trial" and run.observations is not None:
+        obs = run.observations[["Datetime", "value"]].dropna()
+        before, after = obs[obs["Datetime"] < split], obs[obs["Datetime"] >= split]
+        trials = _contrast_entry(before["value"], after["value"], before["Datetime"], after["Datetime"], MIN_TRIALS_PER_SIDE,
+                                 "determinations")
+        if trials["tested"]:
+            if trials["change_pct"] is not None:
+                trials["change_toward_adverse_pct"] = sign * trials["change_pct"]
+            for side, part in (("before", before), ("after", after)):
+                dist.append(pd.DataFrame({"series": "response_trials", "Datetime": part["Datetime"], "value": part["value"],
+                                          "side": side, "period": trials["label_pre" if side == "before" else "label_post"]}))
+        else:
+            notes.append(f"individual determinations: not compared, {trials['reason']}")
+
+    means = []
+    for col in [*f.variables, RESPONSE, *[c for c in MHW_COLS if c in f.full.columns]]:
+        src = (f.real if col == RESPONSE else f.full)[["Datetime", col]].dropna()
+        pre, post = src.loc[src["Datetime"] < split, col].mean(), src.loc[src["Datetime"] >= split, col].mean()
+        change = 100 * (post - pre) / abs(pre) if pre and not np.isnan(pre) else np.nan
+        means.append({"series": col, "mean_all": src[col].mean(), "mean_pre": pre, "mean_post": post, "change_pct": change,
+                      "change_toward_adverse_pct": sign * change if col == RESPONSE else np.nan,
+                      "tested": bool(tested.get(col, {}).get("tested", False))})
+    pd.DataFrame(means).to_csv(run.out / "period_means.csv", index=False)
+    pd.concat(dist, ignore_index=True).to_csv(run.out / "period_distributions.csv", index=False)
+    summary = {"split_date": response.split_date, "split_date_basis": response.split_date_basis,
+               "basis_text": BASIS_TEXT[response.split_date_basis], "alpha": alpha,
+               "response_label": response.label, "response_unit": response.unit, "adverse_direction": response.adverse_direction,
+               "test": "Mann-Whitney, two-sided", "correction": "Benjamini-Hochberg over the monthly series, without a verdict",
+               "inferential": False, "series": tested, "trials": trials, "units": catalog_units(),
+               "tests": len(done) + int(bool(trials and trials["tested"]))}
+    (run.out / "period_tests.json").write_text(json.dumps(summary, indent=2))
+    notes.append("descriptive: " + BASIS_TEXT[response.split_date_basis] + "; consecutive months are not independent")
+    return AnalysisOutcome(files=list(PERIOD_FILES), tests=summary["tests"], notes=notes)
+
 
 if __name__ == "__main__":
     run()

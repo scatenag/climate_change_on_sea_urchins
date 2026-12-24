@@ -145,3 +145,8 @@ def min_detectable_r(n: int, alpha: float = 0.05, power: float = 0.8) -> float |
         return None
     from scipy.stats import norm
     return float(math.tanh((norm.ppf(1 - alpha / 2) + norm.ppf(power)) / math.sqrt(n - 3)))
+
+
+def catalog_units() -> dict:
+    """The unit of each catalogue column, as the analyses receive it (the catalogue's unit for the analysis)."""
+    return {v.column: v.unit_analysis for v in catalog.CATALOG.values()}
