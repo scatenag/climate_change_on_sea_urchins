@@ -90,25 +90,41 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
 
 **PROVVISORIE**, da M1-9-METODO §12 e §13, con le condizioni di MILESTONE-M1 §6.
 
-- **Dose termica.** Campo `analysis.thermal_dose`: soglia `climatology_mmm` (massimo della climatologia dei mesi della baseline
-  dello studio, media delle medie mensili per mese di calendario, più `offset_degC`, predefinito 0) oppure `declared` (`value_degC`
-  e `source`, testo mostrato e mai interpretato, escluso da `analyses.json`); finestre [12, 24, 36]; `min_window_coverage` 1.0 (la
-  dose di un mese è mancante se la SST giornaliera non copre la quota dei giorni della finestra; con copertura parziale ammessa la
-  somma è riportata alla finestra nominale); scarti di sensibilità [−2, −1, 0, 1, 2] °C a ogni finestra provata, descrittivi
-  (Bonferroni sugli scarti di ogni finestra, non contati nei test); `ols_covariance` HAC (Newey-West, ritardi ⌊4(n/100)^{2/9}⌋, test
-  z di statsmodels) sulle prove in ordine di data, approssimato con i mesi mancanti. Minimi (costanti del codice): 30 mesi misurati
-  in tutto e per finestra con la finestra coperta (sotto: finestra non provata, detta); soglia superata in almeno 2 anni del periodo
-  coperto dalle finestre. Test: 2 per finestra provata, Bonferroni e BH sulle finestre; «robusta» se entrambi superano Bonferroni con
-  più dose verso il peggio (verso avverso). La funzione di Livorno (`run`) usa le stesse funzioni con 24 °C, cinque finestre,
-  normalizzazione nominale, errori ordinari, segno −1.
+- **Dose termica.** Campo `analysis.thermal_dose`: soglia `climatology_mmm` (MMM: il massimo della climatologia dei mesi della
+  baseline dello studio, media delle medie mensili per mese di calendario, il valore di riferimento di NOAA Coral Reef Watch, Liu et
+  al. 2003; qui è la soglia stessa, la dose non è la loro Degree Heating Weeks; più `offset_degC`, predefinito 0) oppure `declared`
+  (`value_degC` e `source`, testo mostrato su una riga e con ogni carattere di Markdown protetto, mai interpretato, escluso da
+  `analyses.json`); finestre [12, 24, 36], **solo anni interi** (multipli di 12, da 12 a 120: una finestra con una parte d'anno porta
+  nella dose la stagione della prova); `min_window_coverage` 1.0 (la dose di un mese è mancante se la SST giornaliera non copre la
+  quota dei giorni della finestra; con copertura parziale ammessa la somma è riportata alla finestra nominale); scarti di sensibilità
+  [−2, −1, 0, 1, 2] °C (lo 0 obbligatorio) a ogni finestra provata, descrittivi (Bonferroni sugli scarti di ogni finestra, non contati
+  nei test). **I due test tengono conto dell'autocorrelazione**: Spearman sui residui detrendizzati con il p dal numero effettivo di
+  coppie (Pyper & Peterman 1998, `correlations.spearman_effective`), e coefficiente parziale della dose dato il tempo in una
+  regressione con errori AR(1) (GLS fattibile, `GLSAR` di statsmodels iterato), entrambi sui mesi misurati in ordine di data
+  (approssimati con i mesi mancanti fra le prove). Il ΔR², la collinearità, il VIF e la pendenza OLS del grafico restano descrittivi.
+  Misura sul nullo della revisione (risposta AR(1) con φ 0.6 e trend, indipendente dalla SST, 20% dei mesi mancanti, finestra 24
+  mesi, soglia al 5%): Spearman ordinario 24%, HAC 14%; numero effettivo 5.8% e GLSAR 7.3% su 1000 studi; con φ 0.8 e finestra 36
+  mesi 5.4% e 11.4% su 500 (una AR(1) sulla griglia mensile con i mesi mancanti, SARIMAX, darebbe 8.0% su 300 a un costo dieci volte
+  maggiore). Minimi (costanti del codice): 30 mesi misurati in tutto e per finestra con la finestra coperta (sotto: finestra non
+  provata, detta); soglia superata in almeno 2 anni del periodo coperto dalle finestre. Test: 2 per finestra provata, Bonferroni e BH
+  sulle finestre; «robusta» se entrambi superano Bonferroni con più dose verso il peggio (verso avverso); «significativa nel verso
+  opposto» se uno dei due supera Bonferroni con più dose verso il meglio, detto nel riepilogo, nelle note e nel pannello. Verdetto
+  con nomi neutri: `robust_in_every_window`, `robust_in_some_windows`, `rank_test_only`, `significant_in_the_opposite_direction`,
+  `no_window_significant`. La funzione di Livorno (`run`) usa le stesse funzioni di calcolo della dose e dei suoi test ordinari, con
+  24 °C, cinque finestre, normalizzazione nominale, segno −1: i suoi numeri non cambiano.
 - **Speciazione del rame.** Campo `responses[].assay_water` (`site_natural_seawater`, `other_natural_seawater`,
   `artificial_seawater`; assente = non dichiarato). Si esegue solo con il rame (registro), `adverse_direction: decrease`, un'unità di
-  `CONCENTRATION_UNITS` dopo la normalizzazione (spazi tolti, µ/μ → u, l → L; ppb, ppm, ppt rifiutate come ambigue), `assay_water:
-  site_natural_seawater`, almeno 12 mesi misurati con pH, temperatura e salinità per lato della `split_date`. **Senza calo l'analisi
-  è spenta** (non solo la quota): calo nominale > 0 e Mann-Whitney unilaterale prima > dopo con p < 0.05, altrimenti `not_applicable`
-  con la variazione e il p. Tre test, descrittivi (mesi autocorrelati): quello del calo e i due sui residui (Bonferroni su 2
-  riportato). Temperatura = media mensile della SST (non lo 0–10 m di Livorno). Restano costanti del codice: alcalinità 2600 µmol/kg
-  a S = 38 scalata con la salinità, fattore di letteratura 2.3 per −0.4 pH. La soglia del calo e i verdetti della dose usano `analysis.alpha`
+  `CONCENTRATION_UNITS` dopo la normalizzazione (spazi e punti a mezza altezza tolti, µ/μ → u, l → L, «L-1»/«L⁻¹»/«kg-1» → «/L»,
+  «/kg»; anche nmol/kg e umol/kg; ppb, ppm, ppt rifiutate come ambigue, con il motivo: non dicono se massa su massa o su volume),
+  `assay_water: site_natural_seawater`, almeno 12 mesi misurati con pH, temperatura e salinità per lato della `split_date`, e
+  temperatura e salinità di ogni mese dentro l'intervallo delle costanti di Lueker et al. (2000), S 19–43 e T 2–35 °C (fuori:
+  `not_applicable` con quanti mesi e gli estremi). **Senza calo non si riporta solo la quota** (MILESTONE-M1 §6, decisione del
+  proprietario del 29/11; ADR-0025 decisione 3): la chimica (ΔpH, ione carbonato, fattore del rame libero) e la serie corretta si
+  riportano sempre; la quota e il calo che resta dopo la correzione, con i loro p, solo se la media dopo la `split_date` è più bassa
+  (calo nominale > 0), senza soglia sul p del Mann-Whitney, che è descrittivo e non decide niente. Test: 3 con il calo (quello del
+  calo misurato e i due sulle serie corrette, Bonferroni su 2), 1 senza. Temperatura = media mensile della SST (non lo 0–10 m di
+  Livorno); la complessazione organica del rame (DOC) non è modellata, detto nel pannello. Restano costanti del codice: alcalinità
+  2600 µmol/kg a S = 38 scalata con la salinità, fattore di letteratura 2.3 per −0.4 pH. I verdetti della dose usano `analysis.alpha`
   (F2); la base della cesura (`split_date_basis`, F2) è scritta nel riepilogo e detta nel pannello.
 - **Per Livorno** `assay_water` resta non dichiarato (decisione del proprietario): il motore la darebbe non applicabile; i suoi file
   restano della pipeline.

@@ -60,11 +60,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `ccsu-run-study`, each with its panel under "Regime shift" (the charts of the case's dashboard: per-window table and bars with both
   tests, detrended scatter, dose series with the response, threshold sensitivity; the four numbers of the decomposition, measured and
   corrected series, attribution of the decline, free copper from the pH). The thermal dose's threshold is declared in the study
-  (`analysis.thermal_dose`), by default the site's maximum of the monthly climatology of the baseline (MMM); a dose is missing when the
-  daily SST does not cover its window; HAC standard errors by default; the sign follows the adverse direction. The speciation runs only
-  with copper, a lower value worse, a recognised concentration unit and assays in natural seawater of the site (new field
-  `responses[].assay_water`, not declared for Livorno), and only when the response declines (Mann-Whitney p < 0.05). Livorno's
-  functions are shared and its numbers do not change (byte-identical outputs on the frozen fixture, golden master).
+  (`analysis.thermal_dose`), by default the site's maximum of the monthly climatology of the baseline (MMM); windows in whole years; a
+  dose is missing when the daily SST does not cover its window; both tests allow for autocorrelation (rank p from the effective number
+  of pairs, partial coefficient with AR(1) errors, measured on an autocorrelated null at 5.8% and 7.3% for a nominal 5%); the sign
+  follows the adverse direction, and a window significant the other way round is said as such. The speciation runs only with copper,
+  a lower value worse, a recognised concentration unit, assays in natural seawater of the site (new field `responses[].assay_water`,
+  not declared for Livorno) and temperature and salinity inside the range of the carbonate constants; it always reports the chemistry
+  and the corrected series, and the share of the decline only when the response falls after the split date. Livorno's functions are
+  shared and its numbers do not change (byte-identical outputs on the frozen fixture, golden master).
 - The engine runs the descriptive monthly series (M1.9, family F2, choices PROVISIONAL in ADR-0025): `timeseries` (seasonal
   decomposition with the model the study declares, additive by default, each series on its longest run of consecutive months; trend
   as Sen's slope with the Mann-Kendall test modified for autocorrelation, on measured months, Benjamini-Hochberg over the series; PCA

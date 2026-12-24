@@ -132,18 +132,7 @@ def _detrended_corr(x, y, t):
     return float(r), float(p)
 
 
-def newey_west_lags(n):
-    """Lags of the HAC (Newey-West) covariance: floor(4 (n/100)^(2/9))."""
-    return int(np.floor(4 * (n / 100.0) ** (2.0 / 9.0)))
-
-
-def _fit(y, X, ols_covariance="nonrobust"):
-    if ols_covariance == "nonrobust":
-        return sm.OLS(y, X).fit()
-    return sm.OLS(y, X).fit(cov_type="HAC", cov_kwds={"maxlags": newey_west_lags(len(y))})
-
-
-def window_row(dose, y, t, ols_covariance="nonrobust"):
+def window_row(dose, y, t):
     """The tests of one window: raw and detrended Spearman of dose and response, the
     dose-time collinearity and VIF, and the nested OLS (response ~ time vs response ~
     time + dose) with the partial p of the dose."""
@@ -159,7 +148,7 @@ def window_row(dose, y, t, ols_covariance="nonrobust"):
     X_t = sm.add_constant(t)
     X_td = sm.add_constant(np.column_stack([t, dose]))
     r2_t = sm.OLS(y, X_t).fit().rsquared
-    fit_td = _fit(y, X_td, ols_covariance)
+    fit_td = sm.OLS(y, X_td).fit()
     return {
         "raw_spearman_r": float(raw_r), "raw_p": float(raw_p),
         "detrended_spearman_r": det_r, "detrended_p": det_p,
@@ -284,13 +273,13 @@ def run(response=None, results=None, window=None):
     run_threshold_sensitivity(results=results, window=window)  # Table S2 -- see its own docstring
 
 
-def sensitivity_row(dose, t, y, dose_window_months, thr, primary, ols_covariance="nonrobust"):
+def sensitivity_row(dose, t, y, dose_window_months, thr, primary):
     """detrended Spearman + nested-OLS partial test for one (window,
     threshold) pair -- the same two tests as run()'s per-window loop.
     See module docstring for the two outputs."""
     det_r, det_p = _detrended_corr(dose, y, t)
     X_td = sm.add_constant(np.column_stack([t, dose]))
-    fit_td = _fit(y, X_td, ols_covariance)
+    fit_td = sm.OLS(y, X_td).fit()
     return {
         "threshold_C": thr,
         "is_primary_threshold": thr == primary,
@@ -349,8 +338,9 @@ MIN_YEARS_ABOVE = 2      # distinct years with a day above the threshold: otherw
 
 def climatology_mmm(sst, baseline):
     """The maximum of the monthly-mean climatology (MMM) of the daily SST over the baseline years: for each calendar month
-    the mean of its monthly means, then the largest of the twelve (the reference of the Degree Heating Weeks, Liu et al.
-    2003). Returns (MMM, its calendar month, the twelve monthly means); None when a calendar month has no value."""
+    the mean of its monthly means, then the largest of the twelve (the reference value of NOAA Coral Reef Watch, Liu et al.
+    2003; the dose here is not their Degree Heating Weeks). Returns (MMM, its calendar month, the twelve monthly means);
+    None when a calendar month has no value."""
     b = sst[(sst["Datetime"].dt.year >= baseline[0]) & (sst["Datetime"].dt.year <= baseline[1])].dropna(subset=["Temperature"])
     monthly = b.groupby([b["Datetime"].dt.year.rename("year"), b["Datetime"].dt.month.rename("month")])["Temperature"].mean()
     clim = monthly.groupby(level="month").mean()
@@ -365,14 +355,46 @@ def years_above(sst, thr, start, end):
     return sorted(int(y) for y in s.loc[s["Temperature"] > thr, "Datetime"].dt.year.unique())
 
 
+def engine_tests(dose, y, t):
+    """The two tests of the generic engine, with p values that allow for autocorrelation (Livorno's ordinary ones reject
+    far more than alpha under an autocorrelated null): the detrended Spearman with its p from the effective number of
+    pairs (Pyper & Peterman 1998, `correlations.spearman_effective`), and the partial coefficient of the dose given time in
+    a regression with AR(1) errors (feasible GLS, statsmodels GLSAR, iterated), on the measured months in date order."""
+    from .correlations import spearman_effective
+    rank = spearman_effective(detrend(dose, t), detrend(y, t))
+    fit = sm.GLSAR(y, sm.add_constant(np.column_stack([t, dose])), rho=1).iterative_fit(maxiter=10)
+    return {"detrended_spearman_r": rank["spearman_r"], "detrended_p": rank["p_value"], "detrended_n_eff": rank["n_eff"],
+            "dose_coef_given_time": float(fit.params[2]), "partial_p_dose_given_time": float(fit.pvalues[2]),
+            "ar1_rho": float(fit.model.rho[0])}
+
+
+def opposite_windows(res, adverse_sign, alpha):
+    """The windows where a test clears Bonferroni with more dose going with a BETTER response (the other way round)."""
+    wrong_rank = (adverse_sign * res["detrended_spearman_r"] < 0) & (res["p_bonferroni"] < alpha)
+    wrong_partial = (adverse_sign * res["dose_coef_given_time"] < 0) & (res["partial_p_bonferroni"] < alpha)
+    return sorted(int(w) for w in res.loc[wrong_rank | wrong_partial, "window_months"])
+
+
+def engine_verdict(robust, suggestive, opposite, tested):
+    """A neutral name of what the windows show."""
+    if robust:
+        return "robust_in_every_window" if len(robust) == len(tested) else "robust_in_some_windows"
+    if suggestive:
+        return "rank_test_only"
+    if opposite:
+        return "significant_in_the_opposite_direction"
+    return "no_window_significant"
+
+
 def run_in_study(run):
     """The generic engine: the cumulative thermal dose above the study's threshold over each declared trailing window,
     against the response, beyond the shared time trend. The threshold is declared (`analysis.thermal_dose.threshold`), by
     default the site's MMM of the baseline (not a threshold of the species). A dose is missing when the daily SST covers
     less than `min_window_coverage` of its window; a window is tested on the assays where it is covered, with at least
-    MIN_ASSAYS of them. Two tests per window (detrended Spearman, partial OLS with the declared covariance), Bonferroni and
-    BH over the windows tested; robust only when both clear Bonferroni with more dose going with a worse response (the
-    study's adverse direction). The thresholds around it (`sensitivity_offsets_degC`) at every window tested: descriptive."""
+    MIN_ASSAYS of them. Two tests per window (`engine_tests`), Bonferroni and BH over the windows tested; robust only when
+    both clear Bonferroni with more dose going with a worse response (the study's adverse direction); a window that clears
+    it the other way round is said as such. The thresholds around it (`sensitivity_offsets_degC`) at every window tested:
+    descriptive."""
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome
     cfg = run.spec.analysis.thermal_dose
     sign = run.adverse_sign
@@ -418,10 +440,10 @@ def run_in_study(run):
             not_tested.append({"window_months": win, "n": int(ok.sum()), "reason": "the dose is the same in every measured month"})
             continue
         covered[win] = ok
-        row = {"window_months": win, "n": int(ok.sum()), **window_row(dose[ok], y[ok], t[ok], cfg.ols_covariance)}
-        if cfg.ols_covariance == "HAC":
-            row["hac_maxlags"] = newey_west_lags(int(ok.sum()))
-        rows.append(row)
+        row = window_row(dose[ok], y[ok], t[ok])             # raw correlation, collinearity, VIF, R² (descriptive)
+        row["ols_slope_given_time"] = row["dose_coef_given_time"]      # the slope of the detrended scatter (Frisch-Waugh-Lovell)
+        row.update(engine_tests(dose[ok], y[ok], t[ok]))
+        rows.append({"window_months": win, "n": int(ok.sum()), **row})
         # the residuals of the scatter of the panel, on the assays of this window
         out[f"dose_detrended_{win}m"] = np.nan
         out[f"response_detrended_{win}m"] = np.nan
@@ -432,7 +454,10 @@ def run_in_study(run):
 
     res = pd.DataFrame(rows)
     alpha = run.spec.analysis.alpha
-    robust, suggestive, not_surviving, verdict = classify(res, sign, alpha)
+    robust, suggestive, not_surviving, _ = classify(res, sign, alpha)
+    opposite = [w for w in opposite_windows(res, sign, alpha) if w not in robust and w not in suggestive]
+    not_surviving = [w for w in not_surviving if w not in opposite]
+    verdict = engine_verdict(robust, suggestive, opposite, rows)
 
     sens_rows = []
     for win, ok in covered.items():
@@ -444,8 +469,10 @@ def run_in_study(run):
                              "n": int(ok.sum()), "detrended_spearman_r": np.nan, "detrended_p": np.nan,
                              "dose_coef_given_time": np.nan, "partial_p_dose_given_time": np.nan})
                 continue
-            r = sensitivity_row(dose, t[ok], y[ok], win, thr + off, thr, cfg.ols_covariance)
-            part.append({**r, "offset_degC": off, "n": int(ok.sum())})
+            r = engine_tests(dose, y[ok], t[ok])
+            part.append({"threshold_C": thr + off, "offset_degC": off, "is_primary_threshold": off == 0, "window_months": win,
+                         "n": int(ok.sum()), **{k: r[k] for k in ("detrended_spearman_r", "detrended_p", "dose_coef_given_time",
+                                                                  "partial_p_dose_given_time")}})
         tab = pd.DataFrame(part)
         tested = tab["detrended_p"].notna()
         if tested.any():
@@ -467,17 +494,19 @@ def run_in_study(run):
         "threshold_C": thr, "threshold": threshold_doc,
         "windows_months": list(cfg.windows_months), "windows_tested": [int(r["window_months"]) for r in rows],
         "windows_not_tested": not_tested,
-        "min_window_coverage": cfg.min_window_coverage, "ols_covariance": cfg.ols_covariance, "alpha": alpha,
+        "min_window_coverage": cfg.min_window_coverage, "alpha": alpha,
+        "rank_test": "detrended Spearman, p from the effective number of pairs (Pyper & Peterman 1998)",
+        "partial_test": "coefficient of the dose given time, regression with AR(1) errors (GLSAR, iterated)",
         "years_above_threshold": above, "n_assays": int(len(real)),
         "verdict": verdict, "windows_robust": robust, "windows_suggestive_rank_only": suggestive,
-        "windows_not_surviving": not_surviving,
+        "windows_opposite_direction": opposite, "windows_not_surviving": not_surviving,
         "per_window": res.to_dict("records"),
         "tests": {"declared": 2 * len(cfg.windows_months), "performed": performed,
                   "not_performed": [{"window_months": w["window_months"], "reason": w["reason"]} for w in not_tested],
                   "families": [
-                      {"name": "detrended Spearman of dose and response", "tests": len(rows), "inferential": True,
-                       "correction": "Bonferroni and Benjamini-Hochberg over the windows"},
-                      {"name": "partial OLS p of the dose given time", "tests": len(rows), "inferential": True,
+                      {"name": "detrended Spearman of dose and response (effective number of pairs)", "tests": len(rows),
+                       "inferential": True, "correction": "Bonferroni and Benjamini-Hochberg over the windows"},
+                      {"name": "partial p of the dose given time (AR(1) errors)", "tests": len(rows), "inferential": True,
                        "correction": "Bonferroni and Benjamini-Hochberg over the windows"},
                       {"name": "threshold sensitivity", "tests": n_sens, "inferential": False,
                        "correction": "Bonferroni over the thresholds of each window"}]},
@@ -494,9 +523,11 @@ def run_in_study(run):
         how = "declared by the study"
     notes = [f"Threshold {thr:.2f} °C: {how}."]
     notes += [f"Window of {w['window_months']} months not tested: {w['reason']}." for w in not_tested]
-    if cfg.ols_covariance == "HAC":
-        notes.append("The partial OLS p uses HAC (Newey-West) standard errors on the assays in date order; with months "
-                     "missing between assays they are approximate.")
+    notes.append("Both p values allow for autocorrelation (effective number of pairs; AR(1) errors) on the measured months in "
+                 "date order: with months missing between them they are approximate.")
+    if opposite:
+        notes.append("Significant in the opposite direction (more heat with a better response): "
+                     + ", ".join(f"{w} months" for w in opposite) + ".")
     notes.append(f"The threshold sensitivity adds {n_sens} descriptive tests, not counted above.")
     return AnalysisOutcome(files=["thermal_legacy.csv", "thermal_legacy_summary.json", "thermal_threshold_sensitivity.csv"],
                            tests=performed, notes=notes)

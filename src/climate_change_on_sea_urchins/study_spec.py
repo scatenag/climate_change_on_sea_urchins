@@ -344,7 +344,8 @@ class MhwClimatologySpec(BaseModel):
 
 class ThermalThresholdMMM(BaseModel):
     """The threshold of the thermal dose from the site's own SST: the maximum of the monthly-mean climatology of the
-    baseline years (MMM, as for the Degree Heating Weeks) plus an offset. A threshold of the site, not of the species."""
+    baseline years (MMM, the reference value of NOAA Coral Reef Watch) plus an offset. A threshold of the site, not of
+    the species."""
     model_config = ConfigDict(extra="forbid")
     method: Literal["climatology_mmm"]
     offset_degC: float = Field(default=0.0, ge=-5, le=5, description="Added to the MMM.")
@@ -366,19 +367,22 @@ class ThermalDoseSpec(BaseModel):
         default_factory=lambda: ThermalThresholdMMM(method="climatology_mmm"),
         description="Default: the MMM of the baseline (climatology_mmm, offset 0).")
     windows_months: list[int] = Field(default=[12, 24, 36], min_length=1, max_length=10,
-                                      description="Trailing windows (months) the dose is summed over; two tests each.")
+                                      description="Trailing windows (months, whole years) the dose is summed over; two "
+                                                  "tests each.")
     min_window_coverage: float = Field(default=1.0, ge=0.5, le=1.0, description="Share of a window's days the daily SST "
                                        "must cover; below it the dose of that month is missing.")
     sensitivity_offsets_degC: list[float] = Field(default=[-2.0, -1.0, 0.0, 1.0, 2.0], min_length=1, max_length=11,
-                                                  description="Thresholds around the chosen one, at every window (descriptive).")
-    ols_covariance: Literal["HAC", "nonrobust"] = Field(default="HAC", description="Standard errors of the partial OLS: "
-                                                        "HAC (Newey-West) or ordinary.")
+                                                  description="Thresholds around the chosen one (0 included), at every "
+                                                              "window (descriptive).")
 
     @field_validator("windows_months")
     @classmethod
     def _windows(cls, v: list[int]) -> list[int]:
-        if any(w < 1 or w > 120 for w in v):
-            raise ValueError("windows_months must be between 1 and 120 months")
+        if any(w < 12 or w > 120 for w in v):
+            raise ValueError("windows_months must be between 12 and 120 months")
+        if any(w % 12 for w in v):
+            raise ValueError("windows_months must be whole years (multiples of 12): a window with part of a year brings "
+                             "the season of the measurement into the dose")
         if len(set(v)) != len(v):
             raise ValueError("windows_months lists a window more than once")
         return sorted(v)
@@ -390,6 +394,8 @@ class ThermalDoseSpec(BaseModel):
             raise ValueError("sensitivity_offsets_degC must be between -5 and 5")
         if len(set(v)) != len(v):
             raise ValueError("sensitivity_offsets_degC lists an offset more than once")
+        if 0 not in v:
+            raise ValueError("sensitivity_offsets_degC must include 0, the chosen threshold")
         return sorted(v)
 
 

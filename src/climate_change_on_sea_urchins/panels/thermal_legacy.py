@@ -16,8 +16,8 @@ from plotly.subplots import make_subplots
 from . import theme
 
 SECTION = "Regime shift"
-ROBUST, RANK_ONLY, NEITHER = "both tests", "rank test only", "neither"
-STATUS_COLORS = {ROBUST: theme.GOOD, RANK_ONLY: "#e9c46a", NEITHER: theme.NEUTRAL}
+ROBUST, RANK_ONLY, OPPOSITE, NEITHER = "both tests", "rank test only", "significant, opposite direction", "neither"
+STATUS_COLORS = {ROBUST: theme.GOOD, RANK_ONLY: "#e9c46a", OPPOSITE: "#7b6fb0", NEITHER: theme.NEUTRAL}
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 
 
@@ -29,14 +29,18 @@ def read(out: Path):
 
 
 def plain(text: str) -> str:
-    """Text the study wrote, shown as it is: every Markdown and HTML character escaped."""
-    return "".join("\\" + c if c in "\\`*_{}[]()<>#+-.!|~$" else c for c in text)
+    """Text the study wrote, shown as it is: on one line (a line break could make a heading), every Markdown and HTML
+    character escaped."""
+    return "".join("\\" + c if c in "\\`*_{}[]()<>#+-=.!|~$" else c for c in " ".join(text.split()))
 
 
 def status_of(summary: dict) -> dict[int, str]:
     robust, rank = set(summary["windows_robust"]), set(summary["windows_suggestive_rank_only"])
-    return {int(r["window_months"]): ROBUST if r["window_months"] in robust else RANK_ONLY if r["window_months"] in rank else NEITHER
-            for r in summary["per_window"]}
+    opposite = set(summary["windows_opposite_direction"])
+
+    def one(w):
+        return ROBUST if w in robust else RANK_ONLY if w in rank else OPPOSITE if w in opposite else NEITHER
+    return {int(r["window_months"]): one(r["window_months"]) for r in summary["per_window"]}
 
 
 def _windows(ws) -> str:
@@ -57,9 +61,11 @@ def sentence(summary: dict) -> str:
     worse = "lower" if summary["adverse_direction"] == "decrease" else "higher"
     lead = (f"Heat dose above {threshold_text(summary)}. A window counts when more heat goes with a {worse} response "
             f"(the direction the study calls worse), beyond the shared trend in time. ")
+    opposite = summary["windows_opposite_direction"]
     return (lead + f"Both tests agree after correcting for the windows: {_windows(summary['windows_robust'])}; "
             f"rank test only: {_windows(summary['windows_suggestive_rank_only'])}; "
-            f"neither: {_windows(summary['windows_not_surviving'])}.")
+            + (f"significant in the opposite direction, more heat with a better response: {_windows(opposite)}; " if opposite else "")
+            + f"neither: {_windows(summary['windows_not_surviving'])}.")
 
 
 def window_table(summary: dict) -> pd.DataFrame:
@@ -67,10 +73,11 @@ def window_table(summary: dict) -> pd.DataFrame:
     rows = []
     for r in sorted(summary["per_window"], key=lambda r: r["window_months"]):
         rows.append({"window (months)": int(r["window_months"]), "status": status[int(r["window_months"])],
-                     "months used": int(r["n"]), "rank ρ (detrended)": r["detrended_spearman_r"], "rank p": r["detrended_p"],
+                     "months used": int(r["n"]), "rank ρ (detrended)": r["detrended_spearman_r"],
+                     "effective pairs": r["detrended_n_eff"], "rank p": r["detrended_p"],
                      "rank p (BH)": r["p_fdr"], "rank p (Bonferroni)": r["p_bonferroni"], "ΔR² (dose over time)": r["delta_r2"],
-                     "OLS partial p": r["partial_p_dose_given_time"], "OLS partial p (BH)": r["partial_p_fdr"],
-                     "OLS partial p (Bonferroni)": r["partial_p_bonferroni"],
+                     "AR(1) ρ of the errors": r["ar1_rho"], "partial p": r["partial_p_dose_given_time"],
+                     "partial p (BH)": r["partial_p_fdr"], "partial p (Bonferroni)": r["partial_p_bonferroni"],
                      "dose–time collinearity": r["dose_time_collinearity"], "VIF": r["vif"]})
     return pd.DataFrame(rows)
 
@@ -91,13 +98,13 @@ def bars_figure(summary: dict) -> go.Figure:
     status = status_of(summary)
     rows = sorted(summary["per_window"], key=lambda r: r["window_months"])
     fig = go.Figure()
-    for s in (ROBUST, RANK_ONLY, NEITHER):
+    for s in (ROBUST, RANK_ONLY, OPPOSITE, NEITHER):
         part = [r for r in rows if status[int(r["window_months"])] == s]
         if not part:
             continue
         fig.add_trace(go.Bar(x=[f"{int(r['window_months'])} months" for r in part], y=[r["detrended_spearman_r"] for r in part],
                              name=s, marker_color=STATUS_COLORS[s],
-                             text=[f"rank p={_p(r['p_bonferroni'])}<br>OLS p={_p(r['partial_p_bonferroni'])}" for r in part],
+                             text=[f"rank p={_p(r['p_bonferroni'])}<br>partial p={_p(r['partial_p_bonferroni'])}" for r in part],
                              textposition="outside", cliponaxis=False))
     fig.add_hline(y=0, line_color="#495057", line_width=1)
     fig.update_xaxes(categoryorder="array", categoryarray=[f"{int(r['window_months'])} months" for r in rows], title_text="window")
@@ -112,7 +119,7 @@ def scatter_figure(summary: dict, series: pd.DataFrame, window: int, label: str)
                                customdata=series["Datetime"], hovertemplate="%{customdata|%b %Y}<br>dose %{x:.1f}<br>response %{y:.3g}"))
     # the partial OLS slope of the dose given time is the slope of these residuals (Frisch-Waugh-Lovell): from the file
     xs = np.array([np.nanmin(x), np.nanmax(x)])
-    fig.add_trace(go.Scatter(x=xs, y=row["dose_coef_given_time"] * xs, mode="lines", name="OLS slope of the dose given time",
+    fig.add_trace(go.Scatter(x=xs, y=row["ols_slope_given_time"] * xs, mode="lines", name="OLS slope of the dose given time",
                              line=dict(color=theme.HEAT, width=2)))
     fig.add_hline(y=0, line_color="#ced4da", line_width=1)
     fig.add_vline(x=0, line_color="#ced4da", line_width=1)
@@ -171,7 +178,8 @@ def render(out: Path, state: dict) -> None:
     st.caption("Bars: the rank correlation between dose and response after removing the linear trend in time from both. "
                "Green: both the rank test and the regression test (the dose added to time in a linear model) stay "
                f"below {summary['alpha']} after the Bonferroni correction over the windows, with more heat going with a worse "
-               "response; yellow: the rank test only, a fragile result; grey: neither. Labels: both Bonferroni p values.")
+               "response; yellow: the rank test only, a fragile result; purple: significant the other way round, more heat "
+               "with a better response; grey: neither. Labels: both Bonferroni p values.")
 
     win = best_window(summary)
     status = status_of(summary)[win]
@@ -201,8 +209,7 @@ def render(out: Path, state: dict) -> None:
                            "text/csv", key="thermal_legacy_sens_download")
 
     st.caption("Limits: dose and time both grow over the years, so an effect beyond the trend is weak by construction (the "
-               "collinearity and VIF in the table say how much). The months are not independent: "
-               + ("the regression uses standard errors robust to autocorrelation (Newey-West), approximate with months "
-                  "missing between measurements. " if summary["ols_covariance"] == "HAC" else
-                  "the regression uses ordinary standard errors, which ignore it. ")
-               + "A correlation here is an association with accumulated heat, not a proof that heat caused the change.")
+               "collinearity and VIF in the table say how much). The months are not independent: the rank p counts the "
+               "effective number of pairs (Pyper & Peterman 1998) and the regression has AR(1) errors, both on the measured "
+               "months in date order, so approximate with months missing between measurements. A correlation here is an "
+               "association with accumulated heat, not a proof that heat caused the change.")

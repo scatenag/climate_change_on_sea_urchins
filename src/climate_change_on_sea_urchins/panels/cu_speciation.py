@@ -12,6 +12,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from . import theme
+from .thermal_legacy import plain
 
 SECTION = "Regime shift"
 CHEMISTRY = "#5aa9e6"       # the share the pH change explains
@@ -25,11 +26,21 @@ def read(out: Path):
 
 
 def sentence(s: dict, label: str) -> str:
+    label = plain(label)
     ph = (f"The mean pH goes from {s['pH_pre_mean']:.3f} before the split date to {s['pH_post_mean']:.3f} after "
-          f"(Δ {s['delta_pH']:+.3f}). ")
+          f"(Δ {s['delta_pH']:+.3f}), so the free copper after it is ×{s['fCu_amplification_post_literature']:.3f} the one "
+          f"before. ")
+    if not s["share_reported"]:
+        return ph + (f"The mean of {label} does not fall after the split date ({-s['response_decline_nominal_pct']:+.0f}%): "
+                     "there is no decline to share out between the chemistry and the rest.")
     if s["geochemical_share_literature_pct"] <= 0:
         return ph + (f"With less free copper after the split date, the chemistry alone would predict a rise of {label}, not "
                      f"its {s['response_decline_nominal_pct']:.0f}% decline: the pH change explains none of it.")
+    if s["geochemical_share_literature_pct"] >= 100:
+        return ph + (f"At constant biological sensitivity, the pH change alone could explain all of the "
+                     f"{s['response_decline_nominal_pct']:.0f}% decline of {label} (it predicts "
+                     f"{s['geochemical_share_literature_pct']:.0f}% of it; {s['geochemical_share_carbonate_pct']:.0f}% with the "
+                     "carbonate model).")
     return ph + (f"At constant biological sensitivity, this change would explain at most "
                  f"{s['geochemical_share_literature_pct']:.0f}% of the {s['response_decline_nominal_pct']:.0f}% decline of {label} "
                  f"({s['geochemical_share_carbonate_pct']:.0f}% with the carbonate model); the rest, a decline of "
@@ -101,12 +112,15 @@ def render(out: Path, state: dict) -> None:
     st.write("Is the decline of the response chemistry or biology? When the sea acidifies, more of the copper is free (the "
              "toxic form), so the same nominal concentration acts more: part of a decline could come from the water, not from "
              "the organisms. " + sentence(s, label))
-    a, b, c, d = st.columns(4)
+    a, b, c = st.columns(3)
     a.metric("Decline as measured", f"{s['response_decline_nominal_pct']:.0f}%")
-    b.metric("Explained by the pH change", f"~{s['geochemical_share_literature_pct']:.0f}%",
-             help="Share of the decline the change of free copper predicted from the pH explains (literature factor).")
-    c.metric("Decline not explained", f"{s['response_decline_corrected_literature_pct']:.0f}%")
-    d.metric("Its p (Bonferroni over 2)", f"{s['biological_residual_mannwhitney_p_literature_bonferroni']:.1e}")
+    if s["share_reported"]:
+        b.metric("Explained by the pH change", f"~{s['geochemical_share_literature_pct']:.0f}%",
+                 help="Share of the decline the change of free copper predicted from the pH explains (literature factor).")
+        c.metric("Decline not explained", f"{s['response_decline_corrected_literature_pct']:.0f}%")
+    else:
+        b.metric("Explained by the pH change", "—", help="Not reported: the response does not fall after the split date.")
+        c.metric("Decline not explained", "—", help="Not reported: the response does not fall after the split date.")
     e, f, g = st.columns(3)
     e.metric("pH before → after", f"{s['pH_pre_mean']:.3f} → {s['pH_post_mean']:.3f}", f"{s['delta_pH']:+.3f}", delta_color="off")
     f.metric("Carbonate ion (µmol/kg)", f"{s['CO3_pre_umol_kg']:.0f} → {s['CO3_post_umol_kg']:.0f}",
@@ -120,11 +134,15 @@ def render(out: Path, state: dict) -> None:
         theme.show(series_figure(table, s, label, unit), height=340, key="cu_speciation_series")
     with right:
         st.markdown("##### Where the decline goes")
-        theme.show(attribution_figure(attribution(s)), height=340, key="cu_speciation_attribution")
+        if s["share_reported"]:
+            theme.show(attribution_figure(attribution(s)), height=340, key="cu_speciation_attribution")
+        else:
+            st.info("No decline to share out: the mean of the response does not fall after the split date.")
     st.caption("Left: each measured month as measured and multiplied by the free-copper change its pH predicts (the value it "
                "would have at the water chemistry before the split date); lines: the means before and after the split date "
                "(dotted vertical line). If the two series fall alike, the chemistry explains little. Right: the decline of the "
-               "measured series split into the part the pH change explains and the rest, with both methods.")
+               "measured series split into the part the pH change explains and the rest, with both methods. "
+               + p_text(s))
 
     st.markdown("##### The free copper the pH predicts")
     theme.show(amplification_figure(table, s), height=300, key="cu_speciation_amplification")
@@ -133,16 +151,30 @@ def render(out: Path, state: dict) -> None:
                "(2.3 times for 0.4 pH units less). Above 1: more free copper than before.")
 
     with st.expander("Both methods, and the monthly table"):
-        att = attribution(s)
-        st.dataframe(att.style.format({c: "{:.3g}" for c in att.columns if c != "method"}), hide_index=True, use_container_width=True)
+        if s["share_reported"]:
+            att = attribution(s)
+            st.dataframe(att.style.format({c: "{:.3g}" for c in att.columns if c != "method"}), hide_index=True,
+                         use_container_width=True)
         st.dataframe(table, hide_index=True, use_container_width=True)
         st.download_button("Download the monthly table (CSV)", table.to_csv(index=False).encode(), "copper_speciation.csv",
                            "text/csv", key="cu_speciation_download")
-    st.caption(f"Limits: the share is an upper bound (it assumes copper carbonate dominates the inorganic copper); it holds for "
-               f"assays in natural seawater of the site, as the study declares; the pH is that of the model cell nearest the "
-               f"site, not measured in the assays; alkalinity {s['alkalinity']}. Measured months {s['first_month']} to "
+    st.caption(f"Limits: the share is an upper bound (it assumes copper carbonate dominates the inorganic copper; the "
+               f"complexation of copper by dissolved organic matter is not modelled); it holds for assays in natural seawater "
+               f"of the site, as the study declares; the pH and the salinity are those of the model cell nearest the site and "
+               f"the temperature is the monthly mean of the sea-surface temperature, none measured in the assays; alkalinity "
+               f"{s['alkalinity']}. Measured months {s['first_month']} to "
                f"{s['last_month']}: {s['n_pre']} before and {s['n_post']} after the split date. The p values compare "
                "autocorrelated months on the two sides of a date: read them as descriptive. " + split_text(s))
+
+
+def p_text(s: dict) -> str:
+    """The descriptive p values, in words (never as a headline number)."""
+    text = f"One-sided Mann-Whitney, decline as measured: p {theme.fmt_p(s['nominal_decline_mannwhitney_p'])}"
+    if s["share_reported"]:
+        text += (f"; decline left once corrected, Bonferroni over 2: p "
+                 f"{theme.fmt_p(s['biological_residual_mannwhitney_p_literature_bonferroni'])} (literature factor) and p "
+                 f"{theme.fmt_p(s['biological_residual_mannwhitney_p_bonferroni'])} (carbonate model)")
+    return text + ". Descriptive."
 
 
 def split_text(s: dict) -> str:

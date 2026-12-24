@@ -643,7 +643,7 @@
             24,
             36
           ],
-          "description": "Trailing windows (months) the dose is summed over; two tests each.",
+          "description": "Trailing windows (months, whole years) the dose is summed over; two tests each.",
           "items": {
             "type": "integer"
           },
@@ -668,7 +668,7 @@
             1.0,
             2.0
           ],
-          "description": "Thresholds around the chosen one, at every window (descriptive).",
+          "description": "Thresholds around the chosen one (0 included), at every window (descriptive).",
           "items": {
             "type": "number"
           },
@@ -676,16 +676,6 @@
           "minItems": 1,
           "title": "Sensitivity Offsets Degc",
           "type": "array"
-        },
-        "ols_covariance": {
-          "default": "HAC",
-          "description": "Standard errors of the partial OLS: HAC (Newey-West) or ordinary.",
-          "enum": [
-            "HAC",
-            "nonrobust"
-          ],
-          "title": "Ols Covariance",
-          "type": "string"
         }
       },
       "title": "ThermalDoseSpec",
@@ -724,7 +714,7 @@
     },
     "ThermalThresholdMMM": {
       "additionalProperties": false,
-      "description": "The threshold of the thermal dose from the site's own SST: the maximum of the monthly-mean climatology of the\nbaseline years (MMM, as for the Degree Heating Weeks) plus an offset. A threshold of the site, not of the species.",
+      "description": "The threshold of the thermal dose from the site's own SST: the maximum of the monthly-mean climatology of the\nbaseline years (MMM, the reference value of NOAA Coral Reef Watch) plus an offset. A threshold of the site, not of\nthe species.",
       "properties": {
         "method": {
           "const": "climatology_mmm",
