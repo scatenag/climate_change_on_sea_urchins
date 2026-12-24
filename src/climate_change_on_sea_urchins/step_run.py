@@ -31,7 +31,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from . import analyses, catalog, known_truth
+from . import analyses, catalog, known_truth, panels
 
 MAX_CONCURRENT = 2
 MAX_SECONDS = 600                     # an analysis that takes longer is stopped (the real ones take seconds)
@@ -44,6 +44,7 @@ ENV_ALLOWLIST = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "PYTHONPATH", "VIRTUAL_EN
 STEP_NAMES = {"load_study": "reading the study", "read_response": "reading the response", "read_sst": "reading the temperature",
               "build_dataset": "building the dataset (monthly table and heatwaves)", "correlate": "correlating",
               "write_results": "writing the results"}
+ANALYSIS_STEP = "analysis:"             # run_study.ANALYSIS_STEP (not imported: the page does not import the command)
 LIMITS = (
     "It looks for the **non-seasonal association only**: the driver is the monthly temperature anomaly, so a dependence that goes "
     "through the seasonal part of the temperature alone is not seen.",
@@ -191,7 +192,16 @@ def describe_variables(run: dict) -> str | None:
     return "Monthly variables in the dataset: " + "; ".join(parts) + "." + unread
 
 
-STATE_WORDS = {"runs": "ran", "pending": "possible, not run", "not_applicable": "off"}
+STATE_WORDS = {"runs": "ran", "pending": "possible, not run", "not_applicable": "off", "failed": "failed"}
+
+
+def step_label(step: str | None) -> str:
+    """The words of a step of the command, an analysis of the engine included."""
+    if step and step.startswith(ANALYSIS_STEP):
+        analysis_id = step[len(ANALYSIS_STEP):]
+        known = {a.id: a.label for a in analyses.ANALYSES}
+        return "running: " + known.get(analysis_id, analysis_id)
+    return STEP_NAMES.get(step, step or "start")
 
 
 def analyses_table(states: list[dict]) -> pd.DataFrame:
@@ -199,6 +209,11 @@ def analyses_table(states: list[dict]) -> pd.DataFrame:
     the note about a choice the code fixes. Built from analyses.json only."""
     return pd.DataFrame([{"analysis": s["label"], "state": STATE_WORDS[s["status"]], "why": "; ".join(s["reasons"]), "note": s["note"] or ""}
                          for s in states])
+
+
+def hide_session_paths(states: list[dict], workdir: Path) -> list[dict]:
+    """The states with the session folder's path replaced in every reason: an error of an analysis may name one."""
+    return [{**s, "reasons": [r.replace(str(workdir), "<session folder>") for r in s["reasons"]]} for s in states]
 
 
 def read_state(ctx) -> dict:
@@ -316,10 +331,17 @@ def _show_result(ctx) -> None:
     if excluded:
         st.caption(f"{len(excluded)} month(s) with a missing temperature day have no monthly temperature.")
     states = json.loads((out / "analyses.json").read_text())["analyses"]
+    states = hide_session_paths(states, ctx.workdir)
     variables = describe_variables(run)
     if variables:
         st.caption(variables)
-    st.markdown("**Other analyses of this tool**")
+    st.divider()
+    st.markdown("### Explore the results")
+    st.caption("The data, the heatwaves and every analysis the tool ran on this study, in sections like those of the dashboard of "
+               "the case the tool was born from.")
+    panels.render_sections(out, states)
+    st.divider()
+    st.markdown("**All the analyses of this tool**")
     st.caption("The tool has more analyses than this version runs. For this study, which ones its data allow (\"possible, not run\": the data "
                "are there, this version does not run it yet) and which are off, with the reason. An analysis that is off wrote no file.")
     st.dataframe(analyses_table(states), hide_index=True)
@@ -332,7 +354,7 @@ def _show_result(ctx) -> None:
 def _follow(ctx) -> None:
     state = read_state(ctx)
     if state["status"] in ("starting", "running"):
-        label = STEP_NAMES.get(state.get("step"), "starting") if state["status"] == "running" else "starting"
+        label = step_label(state.get("step")) if state["status"] == "running" else "starting"
         st.info(f"Running: {label} ({state['elapsed']} s).")
         done = sum(1 for s in state.get("steps", []) if s["status"] == "done")
         if state.get("steps"):
@@ -362,7 +384,7 @@ def render(ctx) -> None:
     elif state["status"] == "interrupted":
         st.warning("The analysis was interrupted.")
     elif state["status"] == "failed":
-        st.error(f"The analysis did not complete at the step {STEP_NAMES.get(state.get('step'), state.get('step') or 'start')}:")
+        st.error(f"The analysis did not complete at the step {step_label(state.get('step'))}:")
         st.code(str(state["error"])[-1500:], language=None)
     elif state["status"] == "done":
         _show_result(ctx)

@@ -9,6 +9,9 @@ study should declare, a note. `evaluate` turns the registry and what a study pro
   not_applicable  something it needs is missing from the study, with the reason(s);
   pending         the study has what it needs but the command does not run it yet (milestone M1.9).
 
+`ccsu-run-study` then runs the analyses in `runs` and may change a state: `not_applicable` when the data of the study cannot
+carry the analysis (its own check, with the reason), `failed` with the error.
+
 The needs are those of the implementations of today, found by taking one input at a time away from the frozen fixture and running
 each module (150 runs, ADR-0020) and kept in step with the sources by tests/test_analyses.py. They are revised per analysis when
 M1.9 moves it into the command. Nothing here imports an analysis, reads a study loaded by `common`, or writes a file: the module
@@ -93,7 +96,8 @@ ANALYSES: tuple[Analysis, ...] = (
              ("corr_all.csv", "corr_post.csv", "corr_pre.csv", "corr_pval_all.csv", "corr_pval_post.csv", "corr_pval_pre.csv"),
              module="correlations", note="its before/after matrices need the split date"),
     Analysis("stationarity", "ADF and KPSS stationarity tests", Needs(heatwaves=True),
-             ("stationarity_results.json",), module="stationarity", note="it is applied to the variables and heatwave metrics the study provides"),
+             ("stationarity_results.json",), module="stationarity", in_command=True,
+             note="it is applied to the variables and heatwave metrics the study provides"),
     Analysis("mhw_analysis", "Heatwave metric against each variable: lagged correlation, Granger causality, ARDL",
              Needs(heatwaves=True),
              ("ardl_response.csv", "ccf_results.csv", "ccf_results_diff.csv", "ccf_results_prewhitened.csv", "granger_results.json",
@@ -162,6 +166,10 @@ def _unmet(needs: Needs, *, listed, months, granularity, controls, split_date, c
     if needs.r and not r_available:
         reasons.append("it needs R (Rscript), which is not available here")
     return reasons
+
+
+def get(analysis_id: str) -> Analysis:
+    return next(a for a in ANALYSES if a.id == analysis_id)
 
 
 def evaluate(*, listed, granularity, controls, split_date, contaminant, r_available, months=None) -> list[dict]:

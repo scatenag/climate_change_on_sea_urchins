@@ -57,6 +57,7 @@ class Dataset:
     imputation: dict | None
     baseline: tuple[int, int]
     inputs: dict = field(default_factory=dict)
+    daily: pd.DataFrame | None = None     # the daily SST with the smoothed climatology and threshold, and the event days
 
 
 def monthly_temperature(sst: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
@@ -204,19 +205,23 @@ def build_dataset(*, sst: pd.DataFrame, response: pd.DataFrame, imputation, base
     }
     if var_coverage:
         coverage["variables"] = var_coverage
+    daily_table = flagged[["Datetime", "Temperature", "climatology_smooth", "threshold_smooth", "in_event"]].rename(
+        columns={"climatology_smooth": "climatology", "threshold_smooth": "threshold"})
     return Dataset(monthly=monthly, mhw_events=mhw_events, mhw_monthly=mhw_monthly, mhw_annual=mhw_annual,
-                   coverage=coverage, baseline=(y0, y1),
+                   coverage=coverage, baseline=(y0, y1), daily=daily_table,
                    imputation=None if imputation is None else imputation.model_dump())
 
 
 def write_dataset(ds: Dataset, out_dir: str | Path, *, now: Callable[[], dt.datetime] | None = None) -> dict[str, Path]:
-    """Write the monthly table, the heatwave catalogue and a manifest (coverage, declared choices, file
-    hashes) into `out_dir`: nothing else."""
+    """Write the monthly table, the heatwave catalogue, the daily SST with its climatology and threshold, and a manifest
+    (coverage, declared choices, file hashes) into `out_dir`: nothing else."""
     now = now or (lambda: dt.datetime.now(dt.timezone.utc))
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     tables = {"monthly.csv": ds.monthly, "mhw_events.csv": ds.mhw_events,
               "mhw_monthly.csv": ds.mhw_monthly, "mhw_annual.csv": ds.mhw_annual}
+    if ds.daily is not None:
+        tables["daily.csv"] = ds.daily
     paths, files = {}, {}
     for name, frame in tables.items():
         path = out / name

@@ -7,6 +7,15 @@
 
 **Ultimo aggiornamento:** 24 dicembre 2026
 
+**24/12, nuovo obiettivo (decisioni del proprietario, ADR-0025).** L'app generica diventa completa come quella del caso dei ricci:
+tutte le sedici analisi nel motore, comprese dose termica, controllo negativo, forecast e DLNM (rivede ADR-0023), con le scelte del
+caso dichiarate nello studio o ricavate dai dati; fuori i test esplorativi della sola dashboard del caso; Livorno nel motore **dopo
+tutto il resto**; mappa per scegliere il sito (`folium`, `streamlit-folium` approvate); app attraente e facile per un biologo, con
+presentazione e tutorial. Le scelte di metodo sono del metodologo (`M1-9-METODO.md`) e **PROVVISORIE**, sette da confermare
+(ADR-0025). Prima PR: il contratto del motore, le regole comuni, la stazionarietà e la pagina dei risultati a sezioni. Poi una PR per
+famiglia (F1 ritardi mensili, F2 descrittive, F3 rotture, F4 eventi e anni, F5 dose e chimica, F6 DLNM e forecast) e una per
+l'esperienza d'uso. Il job del 5/12 ha aggiornato i dati senza intoppi (SST dal 2003 a ottobre 2026).
+
 **28/11, sera.** Corretto il workflow di verifica prima del lancio (pubblica i file solo dopo il controllo sulle credenziali) e
 aggiunto al suo rapporto ciò che manca alle due issue sui dati: [#84](https://github.com/scatenag/climate_change_on_sea_urchins/issues/84)
 (due medie diverse da 2026-02) e [#85](https://github.com/scatenag/climate_change_on_sea_urchins/issues/85) (valori diversi dal

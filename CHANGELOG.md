@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Decided
 
+- 24/12, project owner: the generic app becomes complete like the one of the sea-urchin case. All sixteen analyses enter the engine,
+  the four that ADR-0023 left out (thermal dose, negative control, forecast, DLNM) included, with the choices the code fixes for Livorno
+  declared in the study, derived from the data, or the analysis off with its reason; the exploratory tests of the case's dashboard alone
+  stay out; Livorno's move into the engine comes after everything else; `folium` and `streamlit-folium` approved for the map; the app
+  must be attractive and easy for a biologist (ADR-0025). The method choices of the families are PROVISIONAL
+  (`docs/roadmap/M1-9-METODO.md`).
 - 29/11, project owner: "both baselines" are 2003–2012 and 1991–2020; the criterion for Livorno's reference years is to be written with
   arguments that do not depend on the results, saying that the results were already known. ADR-0024 states it (wording provisional):
   at least 30 years (Hobday et al. 2016; the product allows it) and, among such periods, the WMO standard normals, hence 1991–2020. The
@@ -50,6 +56,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The engine of `ccsu-run-study` runs the analyses of the pipeline on a study's own dataset (M1.9, ADR-0025): `study_frames.py` gives
+  them the columns of Livorno's loader from the dataset (the response filled only as declared, the heatwave metrics of a month without
+  temperature missing), each analysis is a `run_in_study` listed in `run_study.RUNNERS`, with its own progress step, and a failure is
+  written as `failed` next to it while the others go on. First analysis in: the stationarity tests (a constant series is said, not
+  tested). Shared rules: adverse sign, longest run of consecutive real months, complete years with 0 for a quiet one, minimum detectable
+  r, one seed (`analysis.seed`). The results page has sections like the dashboard of the case (data, heatwaves, stationarity, …), one
+  panel per analysis (`panels/`), charts in one style. Livorno's pipeline and numbers are unchanged.
 - **The site of a new study chosen on a map** (milestone M1.14, decision of the project owner on the two new dependencies). Step 1 of
   the user's own data shows a map (`folium` and `streamlit-folium`, in place of the preview with `st.map`): a click writes its latitude
   and longitude, to four decimals, into the two coordinate fields, which stay so the user can correct them. The map shows the domain of

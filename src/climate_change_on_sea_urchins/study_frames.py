@@ -1,0 +1,153 @@
+"""What an analysis of the generic engine receives (milestone M1.9): the dataset of one study, shaped as the pipeline's
+analyses read it, and the study's own declarations. Nothing here reads data/, results/ or the study `common` loaded at
+import: every value comes from the dataset builder (`dataset_builder.build_dataset`) and from the study file.
+
+`frames_from_dataset` gives the same columns as `common.load_data` (df_full, df_real, events, monthly): the monthly table
+with the temperature, the monthly variables the study lists (under their catalogue column), the response, its imputation
+flag and interval, and the monthly heatwave metrics. Two differences from Livorno's loader, both on purpose:
+
+- the response is filled only as the study declares (`imputation`), never by default: a month without a measurement stays
+  missing in `full` unless the study says otherwise;
+- the heatwave metrics of a month the dataset left out (a month with a missing SST day) stay missing, never 0.
+
+An analysis of the engine is a function `run_in_study(run: StudyRun) -> AnalysisOutcome` in its module: it writes its files
+into `run.out` and returns their names, the number of tests it performed, and the notes the page shows. It raises an
+`AnalysisNotApplicable` when the data of this study cannot carry it (for example too few months), with the reason.
+"""
+from __future__ import annotations
+
+import calendar
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pandas as pd
+
+from . import analyses, catalog
+
+MHW_METRICS = ("mhw_days", "mhw_peak_intensity", "mhw_cum_intensity")
+RESPONSE, IMPUTED = "response", "response_imputed"
+
+
+class AnalysisNotApplicable(Exception):
+    """The data of this study cannot carry the analysis; the message says why. Raised before any file is written."""
+
+
+@dataclass(frozen=True)
+class StudyFrames:
+    full: pd.DataFrame          # every month of the grid
+    real: pd.DataFrame          # the months with a real measurement of the response
+    events: pd.DataFrame        # the heatwave catalogue (one row per event)
+    mhw_monthly: pd.DataFrame
+    mhw_annual: pd.DataFrame
+    sst_daily: pd.DataFrame     # Datetime, Temperature
+    variables: tuple[str, ...]  # the environmental columns of `full`, temperature first
+
+
+@dataclass(frozen=True)
+class StudyRun:
+    spec: object                # the loaded study (study_spec.StudySpec, format 2)
+    frames: StudyFrames
+    out: Path
+    observations: pd.DataFrame | None = None  # one row per line of the response file (response_csv.ResponseData.observations)
+
+    @property
+    def response(self):
+        return self.spec.responses[0]
+
+    @property
+    def adverse_sign(self) -> int:
+        return adverse_sign(self.response.adverse_direction)
+
+    @property
+    def seed(self) -> int:
+        return self.spec.analysis.seed
+
+
+@dataclass
+class AnalysisOutcome:
+    files: list[str]
+    tests: int | None = None    # tests performed (None: the analysis is descriptive and tests nothing)
+    notes: list[str] = field(default_factory=list)
+
+
+def frames_from_dataset(ds, sst_daily: pd.DataFrame) -> StudyFrames:
+    """The frames of one study from its dataset (`dataset_builder.Dataset`) and the daily SST it was built from."""
+    monthly = ds.monthly.copy()
+    metrics = ds.mhw_monthly[["Datetime", *MHW_METRICS]] if not ds.mhw_monthly.empty else pd.DataFrame(columns=["Datetime", *MHW_METRICS])
+    full = monthly.merge(metrics, on="Datetime", how="left")
+    full[IMPUTED] = full[IMPUTED].astype(bool)
+    real = full[~full[IMPUTED] & full[RESPONSE].notna()].reset_index(drop=True)
+    unread = {catalog.get(i).column for i in analyses.IN_DATASET_ONLY}      # in the dataset, read by no analysis (ADR-0022)
+    variables = tuple(c for c in monthly.columns
+                      if c not in ("Datetime", RESPONSE, IMPUTED) and not c.startswith("response_") and c not in unread)
+    sst = sst_daily[["Datetime", "Temperature"]].copy()
+    sst["Datetime"] = pd.to_datetime(sst["Datetime"])
+    return StudyFrames(full=full, real=real, events=ds.mhw_events.copy(), mhw_monthly=ds.mhw_monthly.copy(),
+                       mhw_annual=ds.mhw_annual.copy(), sst_daily=sst, variables=variables)
+
+
+# --- shared rules of the engine (ADR-0025, PROVISIONAL) ----------------------------------------------------------------
+
+def adverse_sign(adverse_direction: str) -> int:
+    """-1 when a lower response is worse, +1 when a higher one is: every "expected sign", "worse", "decline" goes through it.
+    No analysis of the engine assumes that lower is worse."""
+    if adverse_direction not in ("decrease", "increase"):
+        raise ValueError(f"unknown adverse direction {adverse_direction!r}")
+    return -1 if adverse_direction == "decrease" else 1
+
+
+def longest_contiguous_run(frame: pd.DataFrame, columns) -> pd.DataFrame:
+    """The longest run of consecutive months (rows of a monthly frame with `Datetime`) where every column in `columns` has a
+    value; the earliest one when two are as long. For a method that needs a continuous series: nothing is filled, the run is
+    used and said (its first and last month, its length). Empty when no month has every value."""
+    ok = frame[list(columns)].notna().all(axis=1).to_numpy()
+    dates = pd.DatetimeIndex(frame["Datetime"])
+    index = dates.year * 12 + dates.month             # a month number: consecutive months differ by 1
+    best, start = (0, 0), None
+    for i, good in enumerate(ok):
+        if not good:
+            start = None
+            continue
+        if start is None or index[i] - index[i - 1] != 1:
+            start = i
+        if i + 1 - start > best[1] - best[0]:
+            best = (start, i + 1)
+    return frame.iloc[best[0]:best[1]].reset_index(drop=True)
+
+
+ANNUAL_COUNTS = ("event_count", "total_mhw_days", "cum_intensity_sum")
+
+
+def complete_years(mhw_annual: pd.DataFrame, sst_daily: pd.DataFrame) -> pd.DataFrame:
+    """The annual heatwave table on the years the daily SST covers in full, from the first to the last such year, with 0
+    events, 0 days and 0 cumulative intensity in a complete year without any event (a quiet year is a value, not a gap); the
+    per-event statistics (mean duration, intensities) of such a year are missing, whatever the annual table says (the
+    pipeline's `to_annual` writes 0 for a quiet year between two eventful ones). A year counts as complete when every one of
+    its days has a temperature; a partial year is left out."""
+    days = pd.to_datetime(sst_daily.dropna(subset=["Temperature"])["Datetime"])
+    covered = days.dt.year.value_counts()
+    full = sorted(int(y) for y, n in covered.items() if n == (366 if calendar.isleap(int(y)) else 365))
+    if not full:
+        return pd.DataFrame(columns=["year", *ANNUAL_COUNTS])
+    grid = pd.DataFrame({"year": range(full[0], full[-1] + 1)})
+    grid = grid[grid["year"].isin(full)]
+    table = mhw_annual.drop(columns=[c for c in ("sst_days", "days_in_year") if c in mhw_annual.columns])
+    out = grid.merge(table, on="year", how="left")
+    for c in ANNUAL_COUNTS:
+        if c in out.columns:
+            out[c] = out[c].fillna(0)
+    quiet = out["event_count"] == 0 if "event_count" in out.columns else pd.Series(False, index=out.index)
+    for c in out.columns:
+        if c != "year" and c not in ANNUAL_COUNTS:
+            out.loc[quiet, c] = float("nan")
+    return out.reset_index(drop=True)
+
+
+def min_detectable_r(n: int, alpha: float = 0.05, power: float = 0.8) -> float | None:
+    """The smallest |r| a two-sided test on n pairs detects with the given power (Fisher z); None below 4 pairs. Said next to
+    a correlation, so that "nothing significant" with few pairs is not read as "no effect"."""
+    if n < 4:
+        return None
+    from scipy.stats import norm
+    return float(math.tanh((norm.ppf(1 - alpha / 2) + norm.ppf(power)) / math.sqrt(n - 3)))
