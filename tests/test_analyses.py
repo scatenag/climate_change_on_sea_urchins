@@ -22,6 +22,11 @@ PKG = ROOT / "src" / "climate_change_on_sea_urchins"
 REFERENCE = ROOT / "tests" / "fixtures" / "results_v1_5_0"
 BY_ID = {a.id: a for a in ANALYSES}
 ALL_VARS = ("temperature", "salinity", "o2", "ph", "co2")
+# Analyses whose registry entry describes the engine's version (M1.9), whose needs are not those of the pipeline's module: the
+# checks against the module's source and the evidence of 2026-11-20 below are for the others; these are tested on the engine.
+ENGINE_NEEDS = {"changepoint": "the monthly test needs no individual determination", "regime_shift": "it uses the variables listed",
+                "negative_control": "a split date is optional"}
+SOURCE_DECLARED = [a for a in ANALYSES if a.module and a.id not in ENGINE_NEEDS]
 EVERYTHING = dict(listed={"sst_daily", "salinity_monthly", "o2_monthly", "ph_monthly", "co2_monthly"}, granularity="per_trial",
                   controls=True, split_date=True, contaminant="copper", r_available=True)
 
@@ -73,14 +78,14 @@ def _string_constants(source):
     return {n.value for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
 
 
-@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
+@pytest.mark.parametrize("analysis", SOURCE_DECLARED, ids=lambda a: a.id)
 def test_the_declared_variables_cover_the_environment_columns_the_module_names(analysis):
     named = _string_constants(_source(analysis)) & {"pH", "Salinity", "O2", "CO2"}
     wanted = {"pH": "ph", "Salinity": "salinity", "O2": "o2", "CO2": "co2"}
     assert {wanted[c] for c in named} <= set(analysis.needs.variables), (analysis.id, named)
 
 
-@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
+@pytest.mark.parametrize("analysis", SOURCE_DECLARED, ids=lambda a: a.id)
 def test_what_the_module_reads_is_declared_and_what_is_declared_is_read(analysis):
     src = _source(analysis)
     heat = "mhw_" in src or "MHW_COLS" in src or "load_mhw_annual" in src
@@ -116,7 +121,8 @@ def test_a_study_without_ph_has_the_speciation_and_the_forecast_off_with_the_rea
         s = _state(states, analysis_id)
         assert s["status"] == "not_applicable" and any("pH" in r for r in s["reasons"]), s
     # the analyses that use the five variables need pH as well
-    assert {s["id"] for s in states if s["status"] == "not_applicable"} >= {"cu_speciation", "forecast", "timeseries", "period_split", "correlations", "regime_shift"}
+    assert {s["id"] for s in states if s["status"] == "not_applicable"} >= {"cu_speciation", "forecast", "timeseries", "period_split", "correlations"}
+    assert _state(states, "regime_shift")["status"] == "runs"                          # the engine's version uses the variables there are
 
 
 def _not_yet_in_the_catalogue():
@@ -126,7 +132,7 @@ def _not_yet_in_the_catalogue():
 
 def test_the_reason_says_when_the_variable_is_not_in_the_catalogue_yet_and_says_so_no_more_when_it_is(monkeypatch):
     def reason(word):
-        reasons = _state(evaluate(**{**EVERYTHING, "listed": {"sst_daily"}}), "regime_shift")["reasons"]       # it needs all five
+        reasons = _state(evaluate(**{**EVERYTHING, "listed": {"sst_daily"}}), "correlations")["reasons"]       # it needs all five
         return next(r for r in reasons if word in r)
     for in_catalogue, word in (("ph_monthly", "pH"), ("salinity_monthly", "salinity"), ("o2_monthly", "dissolved oxygen"), ("co2_monthly", "CO2")):
         assert in_catalogue in catalog.CATALOG                                       # M1.8 added them: no "not in the catalogue" clause
@@ -138,11 +144,11 @@ def test_the_reason_says_when_the_variable_is_not_in_the_catalogue_yet_and_says_
     model = catalog.CATALOG["ph_monthly"]
     for variable in _not_yet_in_the_catalogue():
         planned_id = analyses.VARIABLE_SOURCES[variable][0]
-        why = " ".join(_state(evaluate(**{**EVERYTHING, "listed": {"sst_daily"}}), "regime_shift")["reasons"])
+        why = " ".join(_state(evaluate(**{**EVERYTHING, "listed": {"sst_daily"}}), "correlations")["reasons"])
         label = analyses.LABELS[variable]
         assert f"it needs {label}, and the study does not list it (it is not in the variable catalogue yet)" in why
         monkeypatch.setitem(catalog.CATALOG, planned_id, model)                  # as if it had been added
-        why = " ".join(_state(evaluate(**{**EVERYTHING, "listed": {"sst_daily"}}), "regime_shift")["reasons"])
+        why = " ".join(_state(evaluate(**{**EVERYTHING, "listed": {"sst_daily"}}), "correlations")["reasons"])
         assert f"it needs {label}, and the study does not list it" in why and f"it needs {label}, and the study does not list it (it is not" not in why
 
 
@@ -150,7 +156,7 @@ def test_each_requirement_turns_its_analyses_off_with_its_own_reason():
     cases = [
         (dict(listed={"salinity_monthly", "o2_monthly", "ph_monthly", "co2_monthly"}), "thermal_legacy", "daily sea-surface temperature"),
         (dict(listed=set()), "mhw_analysis", "heatwave"),
-        (dict(granularity="aggregated"), "changepoint", "individual determinations"),
+        (dict(granularity="aggregated"), "period_split", "individual determinations"),
         (dict(granularity=None), "negative_control", "individual determinations"),
         (dict(controls=False), "negative_control", "negative-control"),
         (dict(split_date=False), "period_split", "split date"),
@@ -165,8 +171,11 @@ def test_each_requirement_turns_its_analyses_off_with_its_own_reason():
 
 def test_every_unmet_need_is_listed_in_a_fixed_order_and_the_others_do_not_appear():
     s = _state(evaluate(listed={"sst_daily"}, granularity="aggregated", controls=False, split_date=False, contaminant=None, r_available=True), "negative_control")
-    assert s["status"] == "not_applicable" and len(s["reasons"]) == 3
-    assert ["individual determinations" in s["reasons"][0], "negative-control" in s["reasons"][1], "split date" in s["reasons"][2]] == [True] * 3
+    assert s["status"] == "not_applicable" and len(s["reasons"]) == 2
+    assert ["individual determinations" in s["reasons"][0], "negative-control" in s["reasons"][1]] == [True] * 2
+    s = _state(evaluate(listed=set(), granularity="aggregated", controls=False, split_date=False, contaminant=None, r_available=False), "period_split")
+    assert [r.split(",")[0] for r in s["reasons"]][-3:] == ["it needs the heatwave catalogue",
+                                                             "it needs the individual determinations of the response", "it needs a split date"]
 
 
 def test_a_reason_never_repeats_what_the_study_declares():
@@ -234,16 +243,17 @@ def test_a_loaded_study_gives_the_same_states_as_the_values_it_holds():
     assert {"cu_speciation", "negative_control", "period_split", "forecast"} <= _off(base)
     assert "changepoint" not in _off(base)                                           # per-trial, the daily SST: those are there
     full = analyses.evaluate_study(_spec(control_columns=["c1", "c2", "c3"], split_date="2016-06-01", contaminant="copper"), r_available=True)
-    assert "negative_control" not in _off(full)                                      # per-trial, controls and a split date: all declared
+    assert "negative_control" not in _off(full)                                      # per-trial and controls: all declared
     for analysis_id in ("cu_speciation", "period_split"):
         why = " ".join(_state(full, analysis_id)["reasons"])
         assert "pH" in why and "split date" not in why and "individual determinations" not in why and "copper" not in why     # only the variables are missing
 
 
 def test_each_declaration_of_a_loaded_study_matters():
-    assert "changepoint" in _off(analyses.evaluate_study(_spec(granularity="aggregated"), r_available=True))
+    assert "period_split" in _off(analyses.evaluate_study(_spec(granularity="aggregated", split_date="2016-06-01"), r_available=True))
+    assert "changepoint" not in _off(analyses.evaluate_study(_spec(granularity="aggregated"), r_available=True))       # its monthly part
     assert "negative_control" in _off(analyses.evaluate_study(_spec(split_date="2016-06-01"), r_available=True))          # no controls
-    assert "negative_control" in _off(analyses.evaluate_study(_spec(control_columns=["c1"]), r_available=True))           # no split date
+    assert "negative_control" not in _off(analyses.evaluate_study(_spec(control_columns=["c1"]), r_available=True))       # no split date: trend and QLR
     assert "period_split" in _off(analyses.evaluate_study(_spec(), r_available=True))                                     # no split date
     assert "cu_speciation" in _off(analyses.evaluate_study(_spec(contaminant="cadmium"), r_available=True))
     assert "dlnm" in _off(analyses.evaluate_study(_spec(), r_available=False)) and "dlnm" not in _off(analyses.evaluate_study(_spec(), r_available=True))
@@ -269,7 +279,7 @@ EVIDENCE = {
 }
 
 
-@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
+@pytest.mark.parametrize("analysis", SOURCE_DECLARED, ids=lambda a: a.id)
 def test_the_registry_says_what_the_runs_found_the_module_cannot_do_without(analysis):
     variables, per_trial, controls, daily = EVIDENCE.get(analysis.id, ((), False, False, False))
     n = analysis.needs
@@ -281,7 +291,7 @@ def _split_uses(source):
     return [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in {"SPLIT_DATE", "SPLIT_YEAR"} and isinstance(n.ctx, ast.Load)]
 
 
-@pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
+@pytest.mark.parametrize("analysis", SOURCE_DECLARED, ids=lambda a: a.id)
 def test_a_module_that_uses_the_split_date_declares_it_or_says_in_a_note_that_part_of_it_does(analysis):
     uses = bool(_split_uses(_source(analysis)))
     declared = analysis.needs.split_date or "split date" in (analysis.note or "")
@@ -340,7 +350,9 @@ def test_the_notes_say_the_fixed_choices_the_review_found():
     for analysis_id in ("mhw_analysis", "mhw_robustness", "forecast"):
         assert "lags go to 12" in notes[analysis_id], analysis_id
     assert "June to August" in notes["mhw_robustness"] and "fixed alkalinity" in notes["cu_speciation"]
-    assert "ctrl_neg_rep1" in notes["negative_control"] and "ID column" in notes["changepoint"] and "ID column" in notes["period_split"]
+    assert "ID column" in notes["period_split"]
+    for analysis_id in ENGINE_NEEDS:                     # the engine's version declares what the pipeline's module fixed in code
+        assert not notes[analysis_id], analysis_id
 
 
 def test_a_study_of_another_format_is_refused_not_guessed():
@@ -362,8 +374,9 @@ def test_every_listed_variable_counts_and_the_cas_of_copper_is_enough():
     assert "cu_speciation" in _off(cas) and not any("copper" in r for r in _state(with_cas, "cu_speciation")["reasons"])
 
 
-def test_the_analyses_that_need_a_split_date_are_these_three():
-    assert {a.id for a in ANALYSES if a.needs.split_date} == {"period_split", "cu_speciation", "negative_control"}
+def test_the_analyses_that_need_a_split_date_are_these_two():
+    # negative_control of the engine runs its trend and QLR without one (M1.9, ADR-0025)
+    assert {a.id for a in ANALYSES if a.needs.split_date} == {"period_split", "cu_speciation"}
 
 
 def test_a_variable_that_is_removed_from_the_catalogue_says_again_that_it_is_not_in_it_yet(monkeypatch):
@@ -371,5 +384,5 @@ def test_a_variable_that_is_removed_from_the_catalogue_says_again_that_it_is_not
     assert _not_yet_in_the_catalogue() == []
     monkeypatch.delitem(catalog.CATALOG, "co2_monthly")
     assert _not_yet_in_the_catalogue() == ["co2"]
-    why = " ".join(_state(evaluate(**{**EVERYTHING, "listed": {"sst_daily"}}), "regime_shift")["reasons"])
+    why = " ".join(_state(evaluate(**{**EVERYTHING, "listed": {"sst_daily"}}), "correlations")["reasons"])
     assert "it needs CO2, and the study does not list it (it is not in the variable catalogue yet)" in why

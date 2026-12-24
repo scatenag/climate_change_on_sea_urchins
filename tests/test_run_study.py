@@ -99,8 +99,9 @@ def _run(study, **kw):
 def test_runs_from_the_study_and_the_inputs_to_results_and_provenance(study):
     code, out = _run(study)
     assert code == 0
-    assert sorted(p.name for p in out.iterdir()) == ["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json",
-                                                    "stationarity_results.json"]
+    ran = [f for s in json.loads((out / "analyses.json").read_text())["analyses"] if s["status"] == "runs" for f in s.get("files", [])]
+    assert "stationarity_results.json" in ran
+    assert sorted(p.name for p in out.iterdir()) == sorted(["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json", *ran])
     ccf = pd.read_csv(out / "ccf.csv")
     assert list(ccf.columns) == ["driver", "response", "lag", "n", "spearman_r", "p_value", "p_bh", "r_toward_adverse"]
     assert ccf["lag"].tolist() == list(range(13))
@@ -250,7 +251,12 @@ def test_progress_is_readable_at_every_step(study):
     ran = [run_study.ANALYSIS_STEP + s["id"] for s in json.loads((out / "analyses.json").read_text())["analyses"]
            if s["id"] in run_study.RUNNERS and s["status"] == "runs"]
     assert ran, "no analysis of the engine ran: the test would not see their steps"
-    assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", *ran, "write_results"]
+    # a step for every analysis the command started; one may end off for this study's data (its own check), never pending
+    started = [n for n in names if n.startswith(run_study.ANALYSIS_STEP)]
+    assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", *started, "write_results"]
+    assert set(ran) <= set(started)
+    status = {s["id"]: s["status"] for s in json.loads((out / "analyses.json").read_text())["analyses"]}
+    assert all(status[n[len(run_study.ANALYSIS_STEP):]] in ("runs", "not_applicable") for n in started)
     assert all(p["status"] == "running" and p["step"] == n for n, p in seen)
     final = json.loads((out / "progress.json").read_text())
     assert final["status"] == "done" and [s["name"] for s in final["steps"]] == names
@@ -491,7 +497,7 @@ def test_a_run_writes_the_state_of_every_analysis_for_the_study(tmp_path, monkey
     assert any("pH" in r for r in states["cu_speciation"]["reasons"]) and any("copper" in r for r in states["cu_speciation"]["reasons"])
     assert any("Rscript" in r for r in states["dlnm"]["reasons"])
     assert states["thermal_legacy"]["status"] == "pending" and states["mhw_lag_annual"]["status"] == "pending"
-    assert states["changepoint"]["status"] == "pending"            # individual determinations are there
+    assert states["changepoint"]["status"] == "runs"               # in the command (M1.9): its monthly test needs the response only
 
 
 def test_no_file_of_an_analysis_that_is_not_run_is_written(tmp_path):
