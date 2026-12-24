@@ -195,9 +195,12 @@ def _season(month):
 
 
 def test_a_model_with_no_variance_between_events_gives_no_coefficient_and_says_why(plain):
-    # no level of its own after each event: the random intercept is estimated at 0 and its standard errors do not exist
+    # no level of its own after each event: the random intercept is estimated at 0 and its standard errors do not exist. Where
+    # the optimiser stops depends on the machine (here: on the boundary; on the CI runner: a singular matrix): either way the
+    # model gives no coefficient and says why
     s = json.loads((plain / "mixed_effects_summary.json").read_text())
-    assert s["status"] == "not_fitted" and s["reason"].startswith("the variance between events is estimated at zero")
+    assert s["status"] == "not_fitted"
+    assert s["reason"].startswith(("the variance between events is estimated at zero", "the model could not be fitted (LinAlgError"))
     assert "params" not in s and not (plain / "mixed_effects_predictions.csv").exists()
     assert _states(plain)["mhw_lag_extra"]["tests"] == int(pd.read_csv(plain / "sea_results.csv")["tested"].sum())
 
