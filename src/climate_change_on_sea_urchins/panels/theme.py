@@ -18,8 +18,9 @@ CATEGORY_COLORS = {"Moderate": "#ffd166", "Strong": "#f4a261", "Severe": "#e76f5
 
 
 def style(fig: go.Figure, *, height: int = 320, title: str | None = None) -> go.Figure:
-    fig.update_layout(template="plotly_white", height=height, margin=dict(l=10, r=10, t=40 if title else 10, b=10),
-                      title=dict(text=title, x=0, font=dict(size=15)) if title else None,
+    if title:
+        fig.update_layout(title=dict(text=title, x=0, font=dict(size=15)))
+    fig.update_layout(template="plotly_white", height=height, margin=dict(l=10, r=10, t=60 if title else 40, b=10),
                       font=dict(family="Source Sans Pro, sans-serif", size=13, color="#212529"),
                       legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0), hovermode="x unified")
     fig.update_xaxes(showgrid=False)

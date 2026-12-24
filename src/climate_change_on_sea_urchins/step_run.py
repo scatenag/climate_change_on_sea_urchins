@@ -211,6 +211,11 @@ def analyses_table(states: list[dict]) -> pd.DataFrame:
                          for s in states])
 
 
+def hide_session_paths(states: list[dict], workdir: Path) -> list[dict]:
+    """The states with the session folder's path replaced in every reason: an error of an analysis may name one."""
+    return [{**s, "reasons": [r.replace(str(workdir), "<session folder>") for r in s["reasons"]]} for s in states]
+
+
 def read_state(ctx) -> dict:
     """What the page needs: status (starting, running, done, failed, interrupted), the step, the error, the elapsed seconds."""
     run = ctx.data.get("run")
@@ -326,6 +331,7 @@ def _show_result(ctx) -> None:
     if excluded:
         st.caption(f"{len(excluded)} month(s) with a missing temperature day have no monthly temperature.")
     states = json.loads((out / "analyses.json").read_text())["analyses"]
+    states = hide_session_paths(states, ctx.workdir)
     variables = describe_variables(run)
     if variables:
         st.caption(variables)
