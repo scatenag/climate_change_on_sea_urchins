@@ -55,7 +55,10 @@ def test_every_file_of_the_golden_master_belongs_to_exactly_one_analysis():
     assert len(claimed) == len(set(claimed)), "a file claimed by two analyses"
     reference = {p.name for p in REFERENCE.iterdir()}
     own = {f for a in ANALYSES if a.module or a.id == "dlnm" for f in a.outputs}
-    assert own == reference, (sorted(own ^ reference))
+    assert reference <= own, sorted(reference - own)
+    # a file that is not Livorno's is written by the generic version of an analysis the command runs (M1.9)
+    generic = {f for a in ANALYSES if a.in_command for f in a.outputs}
+    assert own - reference <= generic, sorted(own - reference - generic)
 
 
 def test_a_generic_output_is_not_a_file_of_livornos_results():
@@ -85,7 +88,12 @@ def test_what_the_module_reads_is_declared_and_what_is_declared_is_read(analysis
     src = _source(analysis)
     heat = "mhw_" in src or "MHW_COLS" in src or "load_mhw_annual" in src
     assert analysis.needs.heatwaves == heat, f"{analysis.id}: heatwaves declared {analysis.needs.heatwaves}, source reads them {heat}"
-    assert analysis.needs.per_trial == ("load_ec50_raw" in src), analysis.id
+    reads_trials = "load_ec50_raw" in src
+    if analysis.in_command and reads_trials and not analysis.needs.per_trial:
+        # M1.9: the generic version reads the determinations of the study as a part of it, said when the study has none
+        assert "run.observations" in src, analysis.id
+    else:
+        assert analysis.needs.per_trial == reads_trials, analysis.id
     assert analysis.needs.daily_sst == ("load_sst_daily" in src), analysis.id
     assert analysis.needs.controls == ("REPLICA_COLS" in src), analysis.id
 
@@ -115,8 +123,9 @@ def test_a_study_without_ph_has_the_speciation_and_the_forecast_off_with_the_rea
     for analysis_id in ("cu_speciation", "forecast"):
         s = _state(states, analysis_id)
         assert s["status"] == "not_applicable" and any("pH" in r for r in s["reasons"]), s
-    # the analyses that use the five variables need pH as well
-    assert {s["id"] for s in states if s["status"] == "not_applicable"} >= {"cu_speciation", "forecast", "timeseries", "period_split", "correlations", "regime_shift"}
+    # the analyses that use the five variables need pH as well; those of the command run on the variables the study lists (M1.9)
+    off = {s["id"] for s in states if s["status"] == "not_applicable"}
+    assert off >= {"cu_speciation", "forecast", "regime_shift"} and not off & {"timeseries", "period_split", "correlations"}
 
 
 def _not_yet_in_the_catalogue():
@@ -235,7 +244,8 @@ def test_a_loaded_study_gives_the_same_states_as_the_values_it_holds():
     assert "changepoint" not in _off(base)                                           # per-trial, the daily SST: those are there
     full = analyses.evaluate_study(_spec(control_columns=["c1", "c2", "c3"], split_date="2016-06-01", contaminant="copper"), r_available=True)
     assert "negative_control" not in _off(full)                                      # per-trial, controls and a split date: all declared
-    for analysis_id in ("cu_speciation", "period_split"):
+    assert "period_split" not in _off(full)                                          # it runs on the variables the study lists (M1.9)
+    for analysis_id in ("cu_speciation",):
         why = " ".join(_state(full, analysis_id)["reasons"])
         assert "pH" in why and "split date" not in why and "individual determinations" not in why and "copper" not in why     # only the variables are missing
 
@@ -255,10 +265,13 @@ def test_each_declaration_of_a_loaded_study_matters():
 # monthly table, the individual determinations, the control columns, the daily SST) and running the module; the temperature is the
 # module's own use of the column (code reading), because every module that goes through load_data fails without it, used or not.
 # (variables, per_trial, controls, daily_sst); every other analysis needs none of the four.
+# An analysis the command runs (M1.9) declares what its generic version (`run_in_study`) needs: the temperature (the monthly mean of
+# the daily SST) and whatever other variable the study lists; the individual determinations of period_split are a part of it, off
+# with the reason when the study has none.
 EVIDENCE = {
-    "timeseries": (ALL_VARS, False, False, False),
-    "period_split": (ALL_VARS, True, False, False),
-    "correlations": (ALL_VARS, False, False, False),
+    "timeseries": (("temperature",), False, False, False),
+    "period_split": (("temperature",), False, False, False),
+    "correlations": (("temperature",), False, False, False),
     "cu_speciation": (("temperature", "salinity", "ph"), False, False, False),
     "thermal_legacy": ((), False, False, True),
     "regime_shift": (ALL_VARS, False, False, False),
@@ -291,7 +304,8 @@ def test_a_module_that_uses_the_split_date_declares_it_or_says_in_a_note_that_pa
 def _fixed_splits(source):
     out = []
     for n in ast.walk(ast.parse(source)):
-        if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "TimeSeriesSplit":
+        # TimeSeriesSplit itself, or timeseries.pca_anomaly, which passes its splits to it (M1.9)
+        if isinstance(n, ast.Call) and getattr(n.func, "id", None) in ("TimeSeriesSplit", "pca_anomaly"):
             kw = {k.arg: k.value.value for k in n.keywords if isinstance(k.value, ast.Constant)}
             if isinstance(kw.get("n_splits"), int) and isinstance(kw.get("test_size"), int):
                 out.append(kw["n_splits"] * kw["test_size"] + 1)
@@ -301,15 +315,29 @@ def _fixed_splits(source):
 @pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
 def test_the_months_below_which_a_module_stops_are_declared(analysis):
     fixed = _fixed_splits(_source(analysis))                  # a cross-validation with a fixed number of splits of a fixed size needs this many
-    assert analysis.needs.min_months == (max(fixed) if fixed else None), analysis.id
+    if analysis.in_command and fixed:
+        # M1.9: a fixed cross-validation is the one of Livorno's run(); the generic version checks its own minimum with the
+        # reason (timeseries: 120 complete months for its PCA, a part of it), so the registry declares none for the command
+        assert analysis.needs.min_months is None, analysis.id
+    else:
+        assert analysis.needs.min_months == (max(fixed) if fixed else None), analysis.id
 
 
-def test_a_study_with_too_few_months_has_the_analysis_off_with_the_numbers_and_one_with_enough_does_not():
+def test_the_fixed_cross_validation_of_livornos_timeseries_is_still_seen():
+    assert _fixed_splits(_source(BY_ID["timeseries"])) == [20 * 11 + 1]
+
+
+def test_a_study_with_too_few_months_has_the_analysis_off_with_the_numbers_and_one_with_enough_does_not(monkeypatch):
+    # no analysis declares a minimum today (the generic timeseries checks its own runs of months, M1.9): the rule on one that would
+    import dataclasses
+    with_minimum = tuple(dataclasses.replace(a, needs=a.needs.model_copy(update={"min_months": 221}), in_command=False)
+                         if a.id == "timeseries" else a for a in ANALYSES)
+    monkeypatch.setattr(analyses, "ANALYSES", with_minimum)
     short = _state(evaluate(**{**EVERYTHING, "months": 220}), "timeseries")
     assert short["status"] == "not_applicable" and any("221 months" in r and "study has 220" in r for r in short["reasons"])
     assert _state(evaluate(**{**EVERYTHING, "months": 221}), "timeseries")["status"] == "pending"
     assert _state(evaluate(**EVERYTHING), "timeseries")["status"] == "pending"            # unknown: not checked
-    assert _state(evaluate(**{**EVERYTHING, "months": 10}), "correlations")["status"] == "pending"
+    assert _state(evaluate(**{**EVERYTHING, "months": 10}), "regime_shift")["status"] == "pending"
 
 
 def test_the_r_script_is_declared_as_it_reads_the_heatwaves_and_nothing_else():
@@ -341,6 +369,7 @@ def test_the_notes_say_the_fixed_choices_the_review_found():
         assert "lags go to 12" in notes[analysis_id], analysis_id
     assert "June to August" in notes["mhw_robustness"] and "fixed alkalinity" in notes["cu_speciation"]
     assert "ctrl_neg_rep1" in notes["negative_control"] and "ID column" in notes["changepoint"] and "ID column" in notes["period_split"]
+    assert "needs no order" in notes["period_split"]         # the generic contrast per determination (M1.9)
 
 
 def test_a_study_of_another_format_is_refused_not_guessed():

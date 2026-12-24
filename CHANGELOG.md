@@ -65,7 +65,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   none). New optional fields `analysis.sea` (`lags_before_months` 6, `bootstrap` 999) and `analysis.annual` (`years`,
   `min_response_months` 6, `max_lag_years` 3). Panels in "Heatwaves and response" with the charts of the case's dashboard (composite
   with the chance band, predicted curves by intensity, grid of detrended correlations, the strongest pair year by year and without
-  trend). Livorno's numbers do not change (golden master).
+  trend). The significance level is `analysis.alpha`. Livorno's numbers do not change (golden master).
+- The engine runs the descriptive monthly series (M1.9, family F2, choices PROVISIONAL in ADR-0025): `timeseries` (seasonal
+  decomposition with the model the study declares, additive by default, each series on its longest run of consecutive months; trend
+  as Sen's slope with the Mann-Kendall test modified for autocorrelation, on measured months, Benjamini-Hochberg over the series; PCA
+  anomaly with blocks of 12 complete months, from 120), `correlations` (Spearman between trend components, all / before / after, p from
+  the effective number of pairs, descriptive) and `period_split` (Mann-Whitney before/after on each series' own months and on the
+  individual determinations, change toward the adverse direction, the basis of the split date said). Panels for the sections «Time
+  series», «Before / after» and «Correlations» with every chart of the case's tabs, drawn from the files. New study fields:
+  `analysis.alpha`, `analysis.decomposition`, `analysis.correlations.response_presmoothing_months`, `responses[].split_date_basis`.
+  Livorno's `run()` calls the same functions with its own values (golden master unchanged).
 - The engine of `ccsu-run-study` runs the analyses of the pipeline on a study's own dataset (M1.9, ADR-0025): `study_frames.py` gives
   them the columns of Livorno's loader from the dataset (the response filled only as declared, the heatwave metrics of a month without
   temperature missing), each analysis is a `run_in_study` listed in `run_study.RUNNERS`, with its own progress step, and a failure is

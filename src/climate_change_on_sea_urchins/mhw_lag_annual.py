@@ -189,7 +189,6 @@ def run(response=None, results=None):
 
 # ── The generic engine (M1.9; choices of M1-9-METODO §10, PROVISIONAL) ──────
 
-ALPHA = 0.05                      # as in the pipeline (no study field yet)
 MIN_YEARS = 12
 
 
@@ -220,7 +219,7 @@ def run_in_study(run):
     study only (more exposure, worse response); when no cell goes that way it is said, not forced. Writes `mhw_lag_annual.csv`
     and `mhw_lag_annual_summary.json` (with the years used and left out, and the pairs of the strongest cell)."""
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome, complete_years, min_detectable_r
-    f, spec = run.frames, run.spec.analysis.annual
+    f, spec, alpha = run.frames, run.spec.analysis.annual, run.spec.analysis.alpha
     if f.events.empty:      # every metric would be 0 in every year: nothing to correlate
         raise AnalysisNotApplicable("it needs heatwave events, and the study has none")
     annual = complete_years(f.mhw_annual, f.sst_daily).set_index("year")
@@ -242,11 +241,11 @@ def run_in_study(run):
             if (pred, lag) not in tested:
                 n = len(_pairs(response, annual[pred], lag, years))
                 not_performed.append({"predictor": pred, "lag_years": lag, "n": n, "reason": f"fewer than {MIN_PAIRS} years ({n})"})
-    grid["min_detectable_r"] = [min_detectable_r(int(n), ALPHA) for n in grid["n"]]
+    grid["min_detectable_r"] = [min_detectable_r(int(n), alpha) for n in grid["n"]]
     best = best_signal(grid, run.adverse_sign)
     summary = {"years_used": years, "years_left_out": left, "min_response_months": spec.min_response_months,
                "max_lag_years": spec.max_lag_years, "declared_years": None if spec.years is None else list(spec.years),
-               "predictors": PREDICTORS, "min_pairs": MIN_PAIRS, "alpha": ALPHA, "tests": int(len(grid)),
+               "predictors": PREDICTORS, "min_pairs": MIN_PAIRS, "alpha": alpha, "tests": int(len(grid)),
                "not_performed": not_performed, "correction": "Benjamini-Hochberg over the cells tested",
                "adverse_direction": run.response.adverse_direction, "best_signal": None, "robustness": None, "pairs": [],
                "verdict": "no_association_in_the_adverse_direction" if len(grid) else "nothing_tested"}
@@ -258,18 +257,18 @@ def run_in_study(run):
         summary["best_signal"] = {
             "predictor": best["predictor"], "lag_years": lag, "n": int(best["n"]),
             "rho_detrended_spearman": float(best["rho_detrended"]), "p_detrended_spearman": float(best["p_detrended"]),
-            "p_detrended_fdr_bh": float(best["p_detrended_fdr"]), "min_detectable_r": min_detectable_r(int(best["n"]), ALPHA)}
+            "p_detrended_fdr_bh": float(best["p_detrended_fdr"]), "min_detectable_r": min_detectable_r(int(best["n"]), alpha)}
         summary["robustness"] = {
             "pearson_r": float(rob["pearson_r"]), "pearson_p": float(rob["pearson_p"]),
             "jackknife_p_min": float(jack.min()), "jackknife_p_max": float(jack.max()),
-            "jackknife_frac_below_alpha": float((jack < ALPHA).mean()),
+            "jackknife_frac_below_alpha": float((jack < alpha).mean()),
             "reverse_direction_rho": float(rob["reverse_r"]), "reverse_direction_p": float(rob["reverse_p"]),
             "after_selection": True}
         pairs, res = rob["pairs"], rob["residuals"]
         summary["pairs"] = [{"year": int(y), "predictor_year": int(y) - lag, "predictor": float(pairs.loc[y, "m"]),
                              "response": float(pairs.loc[y, "ec"]), "predictor_residual": float(res.loc[y, "m"]),
                              "response_residual": float(res.loc[y, "ec"])} for y in pairs.index]
-        summary["verdict"] = verdict_of(float(best["p_detrended"]), float(best["p_detrended_fdr"]), ALPHA)
+        summary["verdict"] = verdict_of(float(best["p_detrended"]), float(best["p_detrended_fdr"]), alpha)
         notes.append(f"the strongest cell is chosen among {len(grid)} on the same data: its checks (Pearson, leave-one-year-out, "
                      "reverse direction) are descriptive, not an independent confirmation")
     elif len(grid):

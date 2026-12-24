@@ -181,10 +181,13 @@ def test_the_same_seed_gives_the_same_null_and_another_seed_another(tmp_path, pl
 
 
 def test_the_lags_before_and_the_draws_come_from_the_study(tmp_path):
-    out = _study(tmp_path, analysis={"max_lag_months": 6, "sea": {"lags_before_months": 2, "bootstrap": 299}})
+    out = _study(tmp_path, analysis={"max_lag_months": 6, "alpha": 0.1, "sea": {"lags_before_months": 2, "bootstrap": 299}})
     sea = pd.read_csv(out / "sea_results.csv")
-    info = json.loads((out / "mixed_effects_summary.json").read_text())["sea"]
+    summary = json.loads((out / "mixed_effects_summary.json").read_text())
+    info = summary["sea"]
     assert sea["lag"].tolist() == list(range(-2, 7)) and info["bootstrap"] == 299 and info["lags"] == list(range(-2, 7))
+    assert summary["alpha"] == 0.1 and (sea["significant"] == (sea["p_bh"] < 0.1)).all()
+    assert json.loads((out / "mhw_lag_annual_summary.json").read_text())["alpha"] == 0.1
 
 
 # --- the mixed-effects model --------------------------------------------------------------------------------------------

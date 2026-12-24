@@ -210,7 +210,6 @@ def _predicted(params, lag, inten, duration, time_index, season_effect) -> float
 # The model's predicted curves are for the 10th, 50th and 90th percentile of the events' intensity, averaged over the seasons
 # as often as they occur in the measurements; a model that does not converge gives no coefficient.
 
-ALPHA = 0.05                  # as in the pipeline (no study field yet)
 MIN_EVENTS = 10
 MIN_REAL_MONTHS = 30
 MIN_EVENTS_PER_LAG = 5
@@ -246,7 +245,7 @@ def _at(axis: np.ndarray, base: int, months) -> np.ndarray:
 
 
 def sea_in_study(full: pd.DataFrame, events: pd.DataFrame, lags: np.ndarray, n_boot: int, seed: int,
-                 alpha: float = ALPHA) -> tuple[pd.DataFrame, dict]:
+                 alpha: float) -> tuple[pd.DataFrame, dict]:
     """The superposed epoch analysis of one study: the composite of the real measurements at the calendar month of each
     peak + lag, against a seasonal null. Only the events with at least one measurement in their window enter (composite and
     null alike). A lag with fewer than MIN_EVENTS_PER_LAG events is not tested."""
@@ -311,7 +310,7 @@ def post_event_in_study(full: pd.DataFrame, events: pd.DataFrame, max_lag: int) 
                                        "season", "time_index"])
 
 
-def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float = ALPHA) -> tuple[pd.DataFrame | None, dict]:
+def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.DataFrame | None, dict]:
     """The mixed-effects model of one study, or the reason it is not fitted (too few data, no convergence)."""
     seasons = {s: int((post["season"] == s).sum()) for s in SEASONS}
     out = {"status": "not_fitted", "reason": None, "n_obs": int(len(post)), "n_events": int(post["event_id"].nunique()),
@@ -379,9 +378,9 @@ def run_in_study(run):
         raise AnalysisNotApplicable(f"it needs at least {MIN_REAL_MONTHS} months with a measurement of the response, and the "
                                     f"study has {len(f.real)}")
     lags = np.arange(-a.sea.lags_before_months, a.max_lag_months + 1)
-    sea, info = sea_in_study(f.full, f.events, lags, a.sea.bootstrap, run.seed)
+    sea, info = sea_in_study(f.full, f.events, lags, a.sea.bootstrap, run.seed, a.alpha)
     sea["response_label"] = run.response.label
-    predictions, summary = mixed_in_study(post_event_in_study(f.full, f.events, a.max_lag_months), a.max_lag_months)
+    predictions, summary = mixed_in_study(post_event_in_study(f.full, f.events, a.max_lag_months), a.max_lag_months, a.alpha)
     summary["sea"] = info
     sea.to_csv(run.out / "sea_results.csv", index=False)
     files = ["sea_results.csv", "mixed_effects_summary.json"]
