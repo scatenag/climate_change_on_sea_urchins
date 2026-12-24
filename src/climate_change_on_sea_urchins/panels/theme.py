@@ -35,3 +35,29 @@ def show(fig: go.Figure, *, height: int = 320, title: str | None = None, key: st
 
 def color_of(variable: str) -> str:
     return VARIABLE_COLORS.get(variable, DEEP)
+
+
+# --- names and units of the series (the monthly heatwave metrics, the catalogue's unit strings) --------------------------
+SERIES_NAMES = {"mhw_peak_intensity": "Heatwave peak intensity", "mhw_days": "Heatwave days", "mhw_cum_intensity": "Heatwave cumulative intensity"}
+UNIT_TEXT = {"degC": "°C", "1": "", "0.001": "PSU", "mmol m-3": "mmol/m³"}
+
+
+def series_name(column: str, response_label: str) -> str:
+    """What a reader is shown for a column of the engine's files: the study's label for the response, a plain name for the
+    heatwave metrics, the catalogue's column name for a variable."""
+    if column == "response":
+        return response_label
+    if column == "response_trials":
+        return f"{response_label} (individual determinations)"
+    return SERIES_NAMES.get(column, column)
+
+
+def unit_text(unit: str | None) -> str:
+    return UNIT_TEXT.get(unit, unit or "") if unit is not None else ""
+
+
+def fmt_p(p) -> str:
+    """A p value as a reader sees it: '= 0.0123' (3 significant digits) or '< 0.001', 'not computed' when there is none."""
+    if p is None or p != p:
+        return "not computed"
+    return "< 0.001" if p < 0.001 else f"= {p:.3g}"
