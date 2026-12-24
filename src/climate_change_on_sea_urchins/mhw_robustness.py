@@ -168,13 +168,13 @@ def warm_season_ccf(df_full: pd.DataFrame, df_real: pd.DataFrame, *, months, max
 # ── 3. ML: all lags at once, out-of-sample ──────────────────────────────────
 
 def run_ml_battery(df_full: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    return ml_battery(df_full, max_lag=TAU_MAX, seed=RNG_SEED)
+    return ml_battery(df_full, max_lag=TAU_MAX, seed=RNG_SEED, n_repeats=100)
 
 
-def ml_battery(df_full: pd.DataFrame, *, max_lag: int, seed: int) -> tuple[pd.DataFrame, dict]:
+def ml_battery(df_full: pd.DataFrame, *, max_lag: int, seed: int, n_repeats: int) -> tuple[pd.DataFrame, dict]:
     """Gradient boosting scored out of sample (5 blocked splits) with and without the lagged heatwave features (peak
-    intensity and days, lags 0..max_lag), and the permutation importance of a random forest. The one implementation behind
-    run_ml_battery and the generic engine."""
+    intensity and days, lags 0..max_lag), and the permutation importance (n_repeats shuffles per feature) of a random
+    forest. The one implementation behind run_ml_battery and the generic engine."""
     d = df_full.sort_values("Datetime").reset_index(drop=True)
     feat = pd.DataFrame({"Datetime": d["Datetime"]})
     for lag in range(0, max_lag + 1):
@@ -210,7 +210,7 @@ def ml_battery(df_full: pd.DataFrame, *, max_lag: int, seed: int) -> tuple[pd.Da
 
     rf = RandomForestRegressor(n_estimators=500, max_depth=4, random_state=seed, min_samples_leaf=5)
     rf.fit(Xr[trend_cols + mhw_cols], yr)
-    pi = permutation_importance(rf, Xr[trend_cols + mhw_cols], yr, n_repeats=100,
+    pi = permutation_importance(rf, Xr[trend_cols + mhw_cols], yr, n_repeats=n_repeats,
                                  random_state=seed, scoring="r2")
     imp = pd.Series(pi.importances_mean, index=trend_cols + mhw_cols).sort_values(ascending=False)
     imp_df = imp.reset_index()
@@ -468,7 +468,8 @@ def run_in_study(run):
         arm.update(status="not_applicable", reason=(
             f"it needs at least {MIN_ML_MONTHS} measured months with every lagged heatwave value (0..{L}), and the study has {n_ml}"))
     else:
-        imp, ml = ml_battery(full, max_lag=L, seed=seed)
+        imp, ml = ml_battery(full, max_lag=L, seed=seed, n_repeats=opts.ml_permutation_repeats)
+        ml["permutation_repeats"] = opts.ml_permutation_repeats
         ml["blocks"] = len(ml["cv_r2_with_mhw"])
         ml["blocks_improved"] = int(sum(a > b for a, b in zip(ml["cv_r2_with_mhw"], ml["cv_r2_trend_only"])))
         ml["r2_change"] = ml["cv_r2_with_mhw_mean"] - ml["cv_r2_trend_only_mean"]

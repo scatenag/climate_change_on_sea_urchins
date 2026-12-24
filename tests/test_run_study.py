@@ -247,7 +247,10 @@ def test_progress_is_readable_at_every_step(study):
     spec, inputs, out = study
     run_study.run_study(spec, inputs, out, now=CLOCK, on_step=lambda name: seen.append((name, json.loads((out / "progress.json").read_text()))))
     names = [n for n, _ in seen]
-    ran = [run_study.ANALYSIS_STEP + s["id"] for s in json.loads((out / "analyses.json").read_text())["analyses"]
+    # the analyses the registry lets this study run: each has its step, whether it then ran or found the data too thin
+    from climate_change_on_sea_urchins import analyses
+    from climate_change_on_sea_urchins.study_spec import load_study
+    ran = [run_study.ANALYSIS_STEP + s["id"] for s in analyses.evaluate_study(load_study(spec), r_available=False)
            if s["id"] in run_study.RUNNERS and s["status"] == "runs"]
     assert ran, "no analysis of the engine ran: the test would not see their steps"
     assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", *ran, "write_results"]

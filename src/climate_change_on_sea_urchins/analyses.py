@@ -111,7 +111,8 @@ ANALYSES: tuple[Analysis, ...] = (
              ("robustness_ccm.csv", "robustness_ml_cv_r2.json", "robustness_ml_importance.csv", "robustness_severe_ccf.csv",
               "robustness_severe_ccf_note.json", "robustness_summer_temp.csv", "robustness_wavelet.json", "mhw_robustness_summary.json"),
              module="mhw_robustness", in_command=True,
-             note="its machine-learning models (gradient boosting, random forest) have settings fixed in the code"),
+             note="its machine-learning models (gradient boosting, random forest) have settings fixed in the code; it does not "
+                  "use the split date"),
     Analysis("cu_speciation", "Copper speciation: share of the decline that a change of pH can explain",
              Needs(variables=("ph", "salinity", "temperature"), split_date=True, contaminant="copper"),
              ("cu_speciation_decomposition.csv", "cu_speciation_summary.json"), module="cu_speciation",

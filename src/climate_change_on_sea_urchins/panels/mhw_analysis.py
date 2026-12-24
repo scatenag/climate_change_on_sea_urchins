@@ -1,0 +1,250 @@
+"""Panel of the heatwave -> variables lag analysis of the engine (mhw_analysis.run_in_study): the lag profile of one variable
+(month-to-month changes and levels), the lag map of every variable, Granger causality, and the ARDL cumulative effect. It
+mirrors the lag tab of the dashboard of the case without its exploratory sub-analyses (ADR-0025)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from . import theme
+
+SECTION = "Heatwaves and response"
+KEY = "mhw_analysis"
+STAR = "★"
+
+
+def read(out: Path) -> dict:
+    d = {"levels": pd.read_csv(out / "ccf_results.csv"), "diff": pd.read_csv(out / "ccf_results_diff.csv"),
+         "granger": json.loads((out / "granger_results.json").read_text()),
+         "summary": json.loads((out / "mhw_analysis_summary.json").read_text()),
+         "params": json.loads((out / "run.json").read_text())["parameters"],
+         "ardl": pd.read_csv(out / "ardl_response.csv") if (out / "ardl_response.csv").is_file() else None,
+         "context": pd.read_csv(out / "ccf.csv") if (out / "ccf.csv").is_file() else None}
+    return d
+
+
+def _fmt_p(p: float) -> str:
+    return f"{p:.2g}" if p >= 0.001 else f"{p:.1e}"
+
+
+def _worse(direction: str, r: float) -> str:
+    """Whether a positive association with heatwaves moves the response toward its adverse side."""
+    toward = (r < 0) if direction == "decrease" else (r > 0)
+    return "worse" if toward else "better"
+
+
+def headline(diff: pd.DataFrame, label: str, direction: str, alpha: float) -> str:
+    """How many lagged correlations on month-to-month changes pass the correction, and the strongest one."""
+    tested = diff[diff["p_value"].notna()]
+    sig = tested[tested["p_bh"] < alpha]
+    text = (f"{len(sig)} of {len(tested)} lagged correlations on month-to-month changes pass the Benjamini-Hochberg "
+            f"correction (within each variable, α = {alpha:g}).")
+    if sig.empty:
+        return text + " None of the variables moves with the heatwaves at any lag more than chance would allow."
+    best = sig.loc[sig["p_bh"].idxmin()]
+    text += (f" The strongest: {best['variable']} at a lag of {int(best['lag'])} month{'s' if best['lag'] != 1 else ''} "
+             f"(r = {best['spearman_r']:+.2f}, corrected p = {_fmt_p(best['p_bh'])})")
+    if best["variable"] == label:
+        text += f": a stronger heatwave goes with a {_worse(direction, best['spearman_r'])} {label} that many months later"
+    return text + "."
+
+
+def variable_sentence(rows: pd.DataFrame, variable: str, label: str, direction: str, alpha: float) -> str:
+    """The lag profile of one variable in a sentence: the lags that pass, or what the pairs could have detected."""
+    tested = rows[rows["p_value"].notna()]
+    if tested.empty:
+        return f"{variable}: no lag has enough pairs to be tested."
+    sig = tested[tested["p_bh"] < alpha]
+    if sig.empty:
+        n = int(tested["n"].median())
+        r_min = tested["min_detectable_r"].median()
+        return (f"{variable}: no lag passes the correction. With about {n} pairs per lag, only a correlation of about "
+                f"|r| ≥ {r_min:.2f} would be detected 80% of the time: a weaker link cannot be excluded.")
+    lags = ", ".join(str(int(x)) for x in sig["lag"])
+    best = sig.loc[sig["p_bh"].idxmin()]
+    text = (f"{variable}: lag{'s' if len(sig) > 1 else ''} {lags} pass{'' if len(sig) > 1 else 'es'} the correction; the "
+            f"strongest at {int(best['lag'])} months (r = {best['spearman_r']:+.2f}, corrected p = {_fmt_p(best['p_bh'])})")
+    if variable == label:
+        text += f", where a stronger heatwave goes with a {_worse(direction, best['spearman_r'])} {label}"
+    return text + "."
+
+
+def granger_table(granger: dict) -> pd.DataFrame:
+    rows = [{"variable": v, "lag": int(lag), "p_value": p, "p_bh": g["p_fdr"][lag]} for v, g in granger.items()
+            for lag, p in g["p"].items()]
+    return pd.DataFrame(rows, columns=["variable", "lag", "p_value", "p_bh"])
+
+
+def granger_sentence(granger: dict, states: dict, alpha: float) -> str:
+    t = granger_table(granger)
+    off = [v for v, s in states.items() if s["status"] != "runs"]
+    if t.empty:
+        return "Granger causality could not be tested on any variable (the reasons are in the table below)."
+    hits = []
+    for v, sub in t.groupby("variable", sort=False):
+        s = sub[sub["p_bh"] < alpha]
+        if not s.empty:
+            best = s.loc[s["p_bh"].idxmin()]
+            hits.append(f"{v} (lag {int(best['lag'])}, corrected p = {_fmt_p(best['p_bh'])})")
+    tested = t["variable"].nunique()
+    text = (f"Past heatwaves improve the prediction of {len(hits)} of {tested} variables tested after the correction"
+            + (": " + "; ".join(hits) + "." if hits else "."))
+    if off:
+        text += f" Not tested: {', '.join(off)}."
+    return text
+
+
+def ardl_sentence(ardl: pd.DataFrame, label: str, unit: str, direction: str) -> str:
+    last = ardl.dropna(subset=["cumul"]).iloc[-1]
+    lo, hi = last["cumul_ci_low"], last["cumul_ci_high"]
+    text = (f"Summed over lags 0–{int(last['lag'])}, 1 °C more of monthly peak heatwave intensity goes with a change of "
+            f"{last['cumul']:+.3g} {unit} in {label} (95% interval {lo:+.3g} to {hi:+.3g}, {int(last['n_obs'])} months)")
+    if lo <= 0 <= hi:
+        return text + "; the interval includes 0: no cumulative effect is shown."
+    return text + f"; the interval excludes 0, toward a {_worse(direction, last['cumul'])} {label}."
+
+
+def profile_figure(diff_rows: pd.DataFrame, level_rows: pd.DataFrame, alpha: float, context: pd.DataFrame | None) -> go.Figure:
+    sig = diff_rows["p_bh"] < alpha
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=diff_rows["lag"], y=diff_rows["spearman_r"], name="month-to-month changes",
+                         marker_color=np.where(sig, theme.HEAT, theme.SEA),
+                         text=np.where(sig, STAR, ""), textposition="outside",
+                         customdata=np.c_[diff_rows["n"], diff_rows["p_value"], diff_rows["p_bh"]],
+                         hovertemplate="lag %{x}: r = %{y:+.2f}<br>%{customdata[0]} pairs, p = %{customdata[1]:.3g}, "
+                                       "corrected p = %{customdata[2]:.3g}<extra></extra>"))
+    fig.add_trace(go.Scatter(x=level_rows["lag"], y=level_rows["spearman_r"], name="levels (descriptive)", mode="lines+markers",
+                             line=dict(color=theme.DEEP, dash="dot", width=1.5), marker=dict(symbol="diamond", size=7)))
+    rmin = diff_rows["min_detectable_r"]
+    if rmin.notna().any():
+        for sign in (1, -1):
+            fig.add_trace(go.Scatter(x=diff_rows["lag"], y=sign * rmin, mode="lines", line=dict(color=theme.NEUTRAL, dash="dash", width=1),
+                                     name="smallest detectable |r|", showlegend=sign == 1, hoverinfo="skip"))
+    if context is not None:
+        fig.add_trace(go.Scatter(x=context["lag"], y=context["spearman_r"], name="SST anomaly (context)", mode="lines",
+                                 line=dict(color=theme.HEAT_DARK, width=1, dash="longdash")))
+    fig.add_hline(y=0, line_color="#495057", line_width=0.8)
+    fig.update_xaxes(title_text="lag (months after the heatwave month)", dtick=1)
+    fig.update_yaxes(title_text="Spearman r")
+    return fig
+
+
+def heatmap_figure(diff: pd.DataFrame, alpha: float, value: str = "spearman_r", marks: str = "p_bh") -> go.Figure:
+    order = list(dict.fromkeys(diff["variable"]))
+    z = diff.pivot(index="variable", columns="lag", values=value).reindex(order)
+    p = diff.pivot(index="variable", columns="lag", values=marks).reindex(order)
+    text = np.where(p.to_numpy() < alpha, STAR, "")
+    lim = float(np.nanmax(np.abs(z.to_numpy()))) if np.isfinite(z.to_numpy()).any() else 1.0
+    fig = go.Figure(go.Heatmap(z=z.to_numpy(), x=[str(c) for c in z.columns], y=list(z.index), text=text, texttemplate="%{text}",
+                               textfont=dict(size=16, color="black"), colorscale="RdBu_r", zmid=0, zmin=-lim, zmax=lim,
+                               colorbar=dict(title="r"), hoverongaps=False,
+                               hovertemplate="%{y}, lag %{x}: r = %{z:+.2f}<extra></extra>"))
+    fig.update_xaxes(title_text="lag (months)")
+    fig.update_layout(hovermode="closest")
+    return fig
+
+
+def granger_figure(t: pd.DataFrame, alpha: float) -> go.Figure:
+    order = list(dict.fromkeys(t["variable"]))
+    z = -np.log10(t.pivot(index="variable", columns="lag", values="p_value").reindex(order))
+    p = t.pivot(index="variable", columns="lag", values="p_bh").reindex(order)
+    fig = go.Figure(go.Heatmap(z=z.to_numpy(), x=[str(c) for c in z.columns], y=list(z.index),
+                               text=np.where(p.to_numpy() < alpha, STAR, ""), texttemplate="%{text}",
+                               textfont=dict(size=16, color="black"), colorscale="YlOrRd", zmin=0,
+                               colorbar=dict(title="−log₁₀ p"),
+                               hovertemplate="%{y}, lags 1–%{x}: −log₁₀ p = %{z:.2f}<extra></extra>"))
+    fig.update_xaxes(title_text="number of past months in the test (lags)")
+    fig.update_layout(hovermode="closest")
+    return fig
+
+
+def ardl_figure(ardl: pd.DataFrame) -> go.Figure:
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=list(ardl["lag"]) + list(ardl["lag"][::-1]),
+                             y=list(ardl["cumul_ci_high"]) + list(ardl["cumul_ci_low"][::-1]), fill="toself",
+                             fillcolor="rgba(42,157,143,0.18)", line=dict(width=0), name="95% interval", hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=ardl["lag"], y=ardl["cumul"], mode="lines+markers", name="cumulative effect",
+                             line=dict(color=theme.RESPONSE, width=2.5)))
+    fig.add_trace(go.Bar(x=ardl["lag"], y=ardl["coef"], name="effect at each lag", marker_color=theme.SEA, opacity=0.6))
+    fig.add_hline(y=0, line_color="#495057", line_width=0.8)
+    fig.update_xaxes(title_text="lag (months)", dtick=1)
+    return fig
+
+
+def _download(frame: pd.DataFrame, name: str, key: str) -> None:
+    st.download_button(f"Download {name}", frame.to_csv(index=False).encode(), name, "text/csv", key=f"{KEY}_{key}")
+
+
+def render(out: Path, state: dict) -> None:
+    d = read(out)
+    s, params = d["summary"], d["params"]
+    label, unit, direction = params["response_label"], params["response_unit"], params["adverse_direction"]
+    alpha, L = s["alpha"], s["max_lag_months"]
+    st.write(f"**What this shows.** Do months with stronger marine heatwaves come before changes in {label} or in the "
+             f"environment, 0 to {L} months later? The heatwave measure is the {s['driver_label']} "
+             f"({s['events']} heatwaves; a value above 0 in {s['driver_nonzero_months']} of {s['driver_months']} months).")
+    st.info(headline(d["diff"], label, direction, alpha))
+
+    variables = list(dict.fromkeys(d["diff"]["variable"]))
+    choice = st.selectbox("Variable", variables, index=variables.index(label) if label in variables else 0, key=f"{KEY}_variable")
+    rows_d = d["diff"][d["diff"]["variable"] == choice]
+    rows_l = d["levels"][d["levels"]["variable"] == choice]
+    context = d["context"] if choice == label else None
+    theme.show(profile_figure(rows_d, rows_l, alpha, context), height=380,
+               title=f"Heatwave intensity (month t−k) and {choice} (month t)", key=f"{KEY}_profile")
+    st.write(variable_sentence(rows_d, choice, label, direction, alpha))
+    st.caption("How to read it: each bar is the rank correlation between the month-to-month change of the heatwave intensity "
+               "and the change of the variable k months later (for the response, only between two consecutive measured "
+               f"months). {STAR} and the warm colour mark the lags that pass the correction for the {len(rows_d)} lags tested; the "
+               "dashed grey lines are the smallest correlation the pairs available could detect. The diamonds are the same "
+               "correlation on the raw values: trend and season are shared, so it describes and does not test."
+               + (" The dark dashed line is the correlation of the monthly sea-surface temperature anomaly with the response, "
+                  "for context." if context is not None else ""))
+
+    theme.show(heatmap_figure(d["diff"], alpha), height=110 + 38 * len(variables),
+               title="Every variable at every lag (month-to-month changes)", key=f"{KEY}_heatmap")
+    st.caption(f"Red: heatwaves go with an increase k months later; blue: with a decrease. {STAR}: passes the correction "
+               "within its row. Empty cells had too few pairs to be tested.")
+
+    st.markdown("**Granger causality**: do past heatwaves help to predict a variable beyond its own past?")
+    gt = granger_table(d["granger"])
+    st.write(granger_sentence(d["granger"], s["granger"]["variables"], alpha))
+    if not gt.empty:
+        theme.show(granger_figure(gt, alpha), height=110 + 38 * gt["variable"].nunique(),
+                   title="Granger test, by variable and number of past months", key=f"{KEY}_granger")
+    st.caption("Each series is tested on its longest run of consecutive months with a value (nothing filled), on "
+               f"month-to-month changes; darker = smaller p; {STAR}: passes the correction within its row. Granger causality "
+               "is about prediction, not about mechanism: a shared driver can produce it.")
+
+    st.markdown(f"**Distributed-lag model (ARDL)**: the effect of heatwaves on {label}, lag by lag and summed.")
+    a = s["ardl"]
+    if d["ardl"] is not None:
+        theme.show(ardl_figure(d["ardl"]), height=340, title=f"Change in {label} ({unit}) per 1 °C of peak heatwave intensity",
+                   key=f"{KEY}_ardl")
+        st.write(ardl_sentence(d["ardl"], label, unit, direction))
+        st.caption(f"Fitted on {a['run_start']} to {a['run_end']} ({a['months']} consecutive measured months), with "
+                   f"{a['response_lags']} past values of {label} and robust (HC1) errors. Descriptive: the coefficients of "
+                   "neighbouring lags are correlated, so a single lag is not a finding on its own.")
+    else:
+        st.info(f"Not fitted: {a['reason']}.")
+
+    st.caption("Limits: on month-to-month changes the rate of false positives of this correlation runs 1 to 3 points above "
+               "the nominal level (autocorrelation left in the differences).")
+    with st.expander("Tables"):
+        st.dataframe(d["diff"], hide_index=True, use_container_width=True)
+        _download(d["diff"], "ccf_results_diff.csv", "dl_diff")
+        st.dataframe(d["levels"], hide_index=True, use_container_width=True)
+        _download(d["levels"], "ccf_results.csv", "dl_levels")
+        g = pd.DataFrame([{"variable": v, **{k: x.get(k) for k in ("status", "run_start", "run_end", "months", "reason")}}
+                          for v, x in s["granger"]["variables"].items()])
+        st.dataframe(g, hide_index=True, use_container_width=True)
+        if not gt.empty:
+            _download(gt, "granger_results.csv", "dl_granger")
+        if d["ardl"] is not None:
+            st.dataframe(d["ardl"], hide_index=True, use_container_width=True)
+            _download(d["ardl"], "ardl_response.csv", "dl_ardl")

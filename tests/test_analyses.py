@@ -338,9 +338,10 @@ def test_the_temperature_of_0_10_m_does_not_stand_in_for_the_sea_surface_tempera
 
 def test_the_notes_say_the_fixed_choices_the_review_found():
     notes = {a.id: a.note or "" for a in ANALYSES}
-    for analysis_id in ("mhw_analysis", "mhw_robustness", "forecast"):
-        assert "lags go to 12" in notes[analysis_id], analysis_id
-    assert "June to August" in notes["mhw_robustness"] and "fixed alkalinity" in notes["cu_speciation"]
+    assert "lags go to 12" in notes["forecast"]
+    for analysis_id in ("mhw_analysis", "mhw_robustness"):     # in the engine (M1.9, F1): the study's lags, the warm season derived
+        assert "lags go to 12" not in notes[analysis_id] and "June to August" not in notes[analysis_id], analysis_id
+    assert "fixed alkalinity" in notes["cu_speciation"]
     assert "ctrl_neg_rep1" in notes["negative_control"] and "ID column" in notes["changepoint"] and "ID column" in notes["period_split"]
 
 

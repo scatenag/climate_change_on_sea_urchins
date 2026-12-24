@@ -355,6 +355,9 @@ class MhwLagsSpec(BaseModel):
     wavelet_band_months: list[int] = Field(
         default=[2, 8], description="[shortest, longest] period, in months, of the wavelet coherence band; the shortest is "
         "at least 2 (a monthly series cannot show a shorter period).")
+    ml_permutation_repeats: int = Field(default=20, ge=5, le=200, description="Shuffles per feature of the permutation "
+                                        "importance of the random forest (the slowest step of the battery: about 1 s each on "
+                                        "20 years).")
     wavelet_surrogates: int = Field(default=999, ge=99, le=9999, description="Circular-shift surrogates of the wavelet "
                                     "significance; the smallest p it can give is 1/(surrogates+1).")
 
