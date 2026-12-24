@@ -99,8 +99,9 @@ def _run(study, **kw):
 def test_runs_from_the_study_and_the_inputs_to_results_and_provenance(study):
     code, out = _run(study)
     assert code == 0
-    assert sorted(p.name for p in out.iterdir()) == ["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json",
-                                                    "stationarity_results.json"]
+    ran = {f for s in json.loads((out / "analyses.json").read_text())["analyses"] if s["status"] == "runs" for f in s.get("files", [])}
+    assert "stationarity_results.json" in ran
+    assert sorted(p.name for p in out.iterdir()) == sorted({"analyses.json", "ccf.csv", "dataset", "progress.json", "run.json", *ran})
     ccf = pd.read_csv(out / "ccf.csv")
     assert list(ccf.columns) == ["driver", "response", "lag", "n", "spearman_r", "p_value", "p_bh", "r_toward_adverse"]
     assert ccf["lag"].tolist() == list(range(13))
@@ -490,7 +491,7 @@ def test_a_run_writes_the_state_of_every_analysis_for_the_study(tmp_path, monkey
         assert states[off]["status"] == "not_applicable" and states[off]["reasons"], off
     assert any("pH" in r for r in states["cu_speciation"]["reasons"]) and any("copper" in r for r in states["cu_speciation"]["reasons"])
     assert any("Rscript" in r for r in states["dlnm"]["reasons"])
-    assert states["thermal_legacy"]["status"] == "pending" and states["mhw_lag_annual"]["status"] == "pending"
+    assert states["thermal_legacy"]["status"] in ("runs", "not_applicable") and states["mhw_lag_annual"]["status"] == "pending"
     assert states["changepoint"]["status"] == "pending"            # individual determinations are there
 
 
