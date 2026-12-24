@@ -37,6 +37,7 @@ from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
 from sklearn.model_selection import TimeSeriesSplit
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import r2_score
+from statsmodels.stats.multitest import multipletests
 from .common import load_data, default_results_dir, TAU_MAX, RESPONSE_COL, IMPUTED_COL, SPLIT_DATE, default_response_spec
 from .mhw_analysis import compute_ccf, difference_series, compute_ccf_prewhitened, _mask_imputed
 
@@ -63,8 +64,14 @@ def _arima_not_applicable_reason(driver_monthly: pd.Series, label: str) -> str:
     )
 
 
-def run_severe_ccf(df_full: pd.DataFrame, events: pd.DataFrame, label: str) -> tuple[pd.DataFrame, dict]:
-    sev = events[events["category"].isin(["Severe", "Extreme"])].copy()
+SEVERE = ("Severe", "Extreme")       # Hobday et al. (2018) categories 3 and 4
+
+
+def with_severe_driver(df_full: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
+    """`df_full` with `mhw_severe_intensity`: the largest peak intensity of a Severe or Extreme event peaking in the month,
+    0 in a month of the catalogue without one, missing where the catalogue is (a month without heatwave metrics). The one
+    implementation behind the pipeline's run_severe_ccf and the generic engine."""
+    sev = events[events["category"].isin(list(SEVERE))].copy()
     sev["peak_month"] = pd.to_datetime(sev["peak_date"]).dt.to_period("M").dt.to_timestamp()
     sev_monthly = sev.groupby("peak_month")["intensity_max"].max().rename("mhw_severe_intensity")
 
@@ -73,6 +80,11 @@ def run_severe_ccf(df_full: pd.DataFrame, events: pd.DataFrame, label: str) -> t
     # 0 means "no severe event" only where the MHW catalogue exists: months
     # beyond the SST coverage stay missing (tests/test_mhw_missing_sst.py).
     df2.loc[df2["mhw_days"].isna(), "mhw_severe_intensity"] = np.nan
+    return df2
+
+
+def run_severe_ccf(df_full: pd.DataFrame, events: pd.DataFrame, label: str) -> tuple[pd.DataFrame, dict]:
+    df2 = with_severe_driver(df_full, events)
 
     driver, targets = "mhw_severe_intensity", [RESPONSE_COL]
     df_ccf = df2.copy()
@@ -108,37 +120,64 @@ def run_severe_ccf(df_full: pd.DataFrame, events: pd.DataFrame, label: str) -> t
 # ── 2. Direct summer temperature anomaly ────────────────────────────────────
 
 def run_summer_temp(df_full: pd.DataFrame, df_real: pd.DataFrame) -> pd.DataFrame:
+    return warm_season_ccf(df_full, df_real, months=(6, 7, 8), max_lag=TAU_MAX, full_season=False)
+
+
+def season_year(dates: pd.Series, months) -> pd.Series:
+    """The year of the central month of the season each date (a month of `months`, three consecutive months) belongs to:
+    for June-August the calendar year; for December-February the year of January."""
+    pos = dates.dt.month.map({m: i for i, m in enumerate(months)})
+    return pd.Series([(d - pd.DateOffset(months=int(k) - 1)).year for d, k in zip(dates, pos)], index=dates.index, dtype=int)
+
+
+def warm_season_ccf(df_full: pd.DataFrame, df_real: pd.DataFrame, *, months, max_lag: int, full_season: bool) -> pd.DataFrame:
+    """Spearman r between the detrended mean temperature of a season (three consecutive `months`; trend: centred 25-month
+    mean, at least 12 values) and the response `lag` months after the 15th of the season's central month, lags 0..max_lag, on
+    lags with at least 10 pairs. Each season gives at most one pair per lag, so n counts years. With `full_season` a season
+    with a month without temperature is left out. The one implementation behind run_summer_temp and the generic engine."""
     d = df_full.sort_values("Datetime").reset_index(drop=True).copy()
     d["temp_trend"] = d["Temperature"].rolling(window=25, center=True, min_periods=12).mean()
     d["temp_detrended"] = d["Temperature"] - d["temp_trend"]
-    jja = d[d["Datetime"].dt.month.isin([6, 7, 8])].groupby(
-        d["Datetime"].dt.year)["temp_detrended"].mean().rename("jja_temp_anom")
+    in_season = d[d["Datetime"].dt.month.isin(list(months))]
+    grouped = in_season.groupby(season_year(in_season["Datetime"], months))["temp_detrended"]
+    jja = grouped.mean().rename("jja_temp_anom")
+    if full_season:
+        jja = jja[grouped.count() == len(months)]
+    jja.index = jja.index.astype(int)
+    ref_month = months[1]
 
     rows = []
     for _, r in df_real.iterrows():
         dt = r["Datetime"]
-        for ref_year in [dt.year, dt.year - 1]:
-            ref_date = pd.Timestamp(f"{ref_year}-07-15")
+        for ref_year in range(dt.year, dt.year - max_lag // 12 - 2, -1):
+            ref_date = pd.Timestamp(year=ref_year, month=ref_month, day=15)
             lag_months = (dt.year - ref_date.year) * 12 + (dt.month - ref_date.month)
-            if 0 <= lag_months <= 12 and ref_year in jja.index:
+            if 0 <= lag_months <= max_lag and ref_year in jja.index:
                 rows.append({"lag": lag_months, RESPONSE_COL: r[RESPONSE_COL], "jja_anom": jja.loc[ref_year]})
-    lag_df = pd.DataFrame(rows)
+    lag_df = pd.DataFrame(rows, columns=["lag", RESPONSE_COL, "jja_anom"])
 
     out = []
-    for lag in range(13):
+    for lag in range(max_lag + 1):
         sub = lag_df[lag_df.lag == lag]
         if len(sub) >= 10:
             r, p = stats.spearmanr(sub["jja_anom"], sub[RESPONSE_COL])
             out.append(dict(lag=lag, n=len(sub), r=r, p=p))
-    return pd.DataFrame(out)
+    return pd.DataFrame(out, columns=["lag", "n", "r", "p"])
 
 
 # ── 3. ML: all lags at once, out-of-sample ──────────────────────────────────
 
 def run_ml_battery(df_full: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    return ml_battery(df_full, max_lag=TAU_MAX, seed=RNG_SEED)
+
+
+def ml_battery(df_full: pd.DataFrame, *, max_lag: int, seed: int) -> tuple[pd.DataFrame, dict]:
+    """Gradient boosting scored out of sample (5 blocked splits) with and without the lagged heatwave features (peak
+    intensity and days, lags 0..max_lag), and the permutation importance of a random forest. The one implementation behind
+    run_ml_battery and the generic engine."""
     d = df_full.sort_values("Datetime").reset_index(drop=True)
     feat = pd.DataFrame({"Datetime": d["Datetime"]})
-    for lag in range(0, TAU_MAX + 1):
+    for lag in range(0, max_lag + 1):
         feat[f"mhw_peak_lag{lag}"] = d["mhw_peak_intensity"].shift(lag)
         feat[f"mhw_days_lag{lag}"] = d["mhw_days"].shift(lag)
     feat["time_index"] = (d["Datetime"] - d["Datetime"].min()).dt.days / 365.25
@@ -161,7 +200,7 @@ def run_ml_battery(df_full: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         for train_idx, test_idx in tscv.split(X):
             if len(train_idx) < 20 or len(test_idx) < 5:
                 continue
-            m = GradientBoostingRegressor(n_estimators=100, max_depth=2, learning_rate=0.05, random_state=0)
+            m = GradientBoostingRegressor(n_estimators=100, max_depth=2, learning_rate=0.05, random_state=seed)
             m.fit(X.iloc[train_idx], y.iloc[train_idx])
             scores.append(r2_score(y.iloc[test_idx], m.predict(X.iloc[test_idx])))
         return scores
@@ -169,10 +208,10 @@ def run_ml_battery(df_full: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     s_trend = cv_r2(Xr[trend_cols], yr)
     s_full = cv_r2(Xr[trend_cols + mhw_cols], yr)
 
-    rf = RandomForestRegressor(n_estimators=500, max_depth=4, random_state=RNG_SEED, min_samples_leaf=5)
+    rf = RandomForestRegressor(n_estimators=500, max_depth=4, random_state=seed, min_samples_leaf=5)
     rf.fit(Xr[trend_cols + mhw_cols], yr)
     pi = permutation_importance(rf, Xr[trend_cols + mhw_cols], yr, n_repeats=100,
-                                 random_state=RNG_SEED, scoring="r2")
+                                 random_state=seed, scoring="r2")
     imp = pd.Series(pi.importances_mean, index=trend_cols + mhw_cols).sort_values(ascending=False)
     imp_df = imp.reset_index()
     imp_df.columns = ["feature", "permutation_importance"]
@@ -191,19 +230,25 @@ def run_ml_battery(df_full: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 # ── 4. Convergent Cross Mapping ──────────────────────────────────────────────
 
 def run_ccm(df_full: pd.DataFrame, label: str) -> pd.DataFrame:
-    import skccm as ccm
-    from skccm.utilities import train_test_split
-
     # Months beyond the SST coverage have no MHW metrics; they are the last
     # months of the record, so dropping them keeps the series contiguous.
     d = df_full[df_full["mhw_peak_intensity"].notna()]
+    return ccm_skill(d, label, E=3, tau=1)
+
+
+def ccm_skill(d: pd.DataFrame, label: str, *, E: int, tau: int) -> pd.DataFrame:
+    """Convergent cross mapping between the monthly peak heatwave intensity and the response of `d` (consecutive months, no
+    gap), standardised, embedded with E dimensions `tau` months apart, the last quarter held out; the skill in both
+    directions by library length. The one implementation behind run_ccm and the generic engine."""
+    import skccm as ccm
+    from skccm.utilities import train_test_split
+
     d = d.sort_values("Datetime").reset_index(drop=True)
     x = d["mhw_peak_intensity"].values.astype(float)
     y = d[RESPONSE_COL].values.astype(float)
     x = (x - x.mean()) / x.std()
     y = (y - y.mean()) / y.std()
 
-    E, tau = 3, 1
     X1 = ccm.Embed(x).embed_vectors_1d(tau, E)
     X2 = ccm.Embed(y).embed_vectors_1d(tau, E)
     x1tr, x1te, x2tr, x2te = train_test_split(X1, X2, percent=0.75)
@@ -227,11 +272,26 @@ def run_ccm(df_full: pd.DataFrame, label: str) -> pd.DataFrame:
 # ── 5. Wavelet coherence with surrogate significance ────────────────────────
 
 def run_wavelet_coherence(df_full: pd.DataFrame, n_surrogates: int = 100) -> dict:
-    import pycwt as wavelet
-
     # Months beyond the SST coverage have no MHW metrics; they are the last
     # months of the record, so dropping them keeps the series contiguous.
     d = df_full[df_full["mhw_peak_intensity"].notna()]
+    observed, null_stats = wavelet_coherence(d, n_surrogates=n_surrogates, band=(1, 8), seed=RNG_SEED)
+    p_value = float((null_stats >= observed).mean())
+
+    return dict(
+        band_months=[1, 8], observed_mean_coherence=observed,
+        null_mean=float(null_stats.mean()), null_sd=float(null_stats.std()),
+        n_surrogates=n_surrogates, p_value=p_value,
+    )
+
+
+def wavelet_coherence(d: pd.DataFrame, *, n_surrogates: int, band, seed: int) -> tuple[float, np.ndarray]:
+    """Mean Morlet wavelet coherence between the monthly peak heatwave intensity and the response of `d` (consecutive months,
+    no gap) over the periods of `band` (months), and the same mean for `n_surrogates` circular shifts of the response by at
+    least 12 months (the cross-relation destroyed, each series' own autocorrelation kept). The one implementation behind
+    run_wavelet_coherence and the generic engine."""
+    import pycwt as wavelet
+
     d = d.sort_values("Datetime").reset_index(drop=True)
     x = d["mhw_peak_intensity"].values.astype(float)
     y = d[RESPONSE_COL].values.astype(float)
@@ -240,10 +300,10 @@ def run_wavelet_coherence(df_full: pd.DataFrame, n_surrogates: int = 100) -> dic
 
     WCT, _aWCT, _coi, freq, _sig = wavelet.wct(x, y, 1, sig=False, wavelet="morlet")
     period = 1 / freq
-    band_mask = (period >= 1) & (period <= 8)
+    band_mask = (period >= band[0]) & (period <= band[1])
     observed = float(WCT[band_mask, :].mean())
 
-    rng = np.random.default_rng(RNG_SEED)
+    rng = np.random.default_rng(seed)
     n = len(y)
     null_stats = []
     for _ in range(n_surrogates):
@@ -251,14 +311,7 @@ def run_wavelet_coherence(df_full: pd.DataFrame, n_surrogates: int = 100) -> dic
         y_shift = np.roll(y, shift)
         WCT_s, *_ = wavelet.wct(x, y_shift, 1, sig=False, wavelet="morlet")
         null_stats.append(float(WCT_s[band_mask, :].mean()))
-    null_stats = np.array(null_stats)
-    p_value = float((null_stats >= observed).mean())
-
-    return dict(
-        band_months=[1, 8], observed_mean_coherence=observed,
-        null_mean=float(null_stats.mean()), null_sd=float(null_stats.std()),
-        n_surrogates=n_surrogates, p_value=p_value,
-    )
+    return observed, np.array(null_stats)
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -303,6 +356,171 @@ def run(response=None, results=None) -> None:
         print("⚠ 5/5 Wavelet coherence skipped (pycwt not installed)")
 
     print("✓ mhw_robustness complete")
+
+
+# ── The generic engine (M1.9, ADR-0025 family F1, PROVISIONAL) ────────────────
+
+MIN_SEVERE_EVENTS, MIN_SEVERE_MONTHS = 3, 3     # two events in two months produced tests above Bonferroni (ADR-0024)
+MIN_ML_MONTHS = 100                             # real months with every lagged feature: 5 blocks, >= 20 to train, >= 5 to test
+MIN_RUN_MONTHS = 96                             # consecutive real months for cross mapping and wavelet coherence
+MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+               "December")
+
+
+def warmest_months(full: pd.DataFrame, baseline: tuple[int, int]) -> list[int]:
+    """The three consecutive calendar months (December to February counts) with the highest mean monthly temperature over
+    the baseline years; the earliest window when two are equal."""
+    years = full["Datetime"].dt.year
+    clim = full[(years >= baseline[0]) & (years <= baseline[1])].groupby(full["Datetime"].dt.month)["Temperature"].mean()
+    clim = clim.reindex(range(1, 13))
+    windows = [[(start - 1 + k) % 12 + 1 for k in range(3)] for start in range(1, 13)]
+    means = [clim.loc[w].mean() for w in windows]
+    return windows[int(np.nanargmax(means))]
+
+
+def _bh(p: pd.Series) -> pd.Series:
+    out = pd.Series(np.nan, index=p.index)
+    ok = p.notna()
+    if ok.any():
+        out[ok] = multipletests(p[ok], method="fdr_bh")[1]
+    return out
+
+
+def run_in_study(run):
+    """The generic engine: five checks of the heatwave -> response relation from different angles, each run when the data of
+    the study can carry it and otherwise said not run with the reason (`mhw_robustness_summary.json`):
+
+    1. severe events only (Hobday categories Severe and Extreme): the monthly peak intensity of those events against the
+       response, first differences (consecutive real months, BH over the lags) and levels (descriptive); at least 3 such
+       events in 3 different months. The ARIMA pre-whitened arm is not performed (mhw_analysis.PREWHITENING_REASON);
+    2. warm season: the detrended mean temperature of the warm season (declared, or the three warmest months of the baseline
+       climatology) against the response 0..L months after the 15th of its central month; BH over the lags; n counts years;
+    3. machine learning: out-of-sample R2 with and without the lagged heatwave features (descriptive), at least
+       MIN_ML_MONTHS real months with every lag;
+    4. convergent cross mapping and 5. wavelet coherence (circular-shift surrogates) on the longest run of consecutive real
+       months, at least MIN_RUN_MONTHS; nothing filled.
+    The analysis is off when no check can run."""
+    from .mhw_analysis import ALPHA, PREWHITENING_REASON, ccf_at_lags, heatwave_minimums
+    from .run_study import consecutive_real_difference
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, longest_contiguous_run, min_detectable_r
+    f, L, opts = run.frames, run.spec.analysis.max_lag_months, run.spec.analysis.mhw_lags
+    label, sign, seed = run.response.label, run.adverse_sign, run.seed
+    full = f.full.sort_values("Datetime").reset_index(drop=True)
+    heatwave_minimums(full, f.events)
+    real_flag = ~full[IMPUTED_COL].astype(bool) & full[RESPONSE_COL].notna()
+    real = full[RESPONSE_COL].where(real_flag)
+    arms, writes = {}, {}
+
+    # 1. severe events
+    sev = f.events[f.events["category"].isin(list(SEVERE))] if not f.events.empty else f.events
+    sev_months = int(pd.to_datetime(sev["peak_date"]).dt.to_period("M").nunique()) if len(sev) else 0
+    arm = {"events": int(len(sev)), "months": sev_months,
+           "arima": {"status": "not_performed", "reason": PREWHITENING_REASON}}
+    if len(sev) < MIN_SEVERE_EVENTS or sev_months < MIN_SEVERE_MONTHS:
+        arm.update(status="not_applicable", reason=(
+            f"it needs at least {MIN_SEVERE_EVENTS} Severe or Extreme heatwaves in at least {MIN_SEVERE_MONTHS} different months, "
+            f"and the study has {len(sev)} in {sev_months}"))
+    else:
+        df2 = with_severe_driver(full, f.events)
+        lev = pd.DataFrame({"d": df2["mhw_severe_intensity"], RESPONSE_COL: real})
+        dif = pd.DataFrame({"d": df2["mhw_severe_intensity"].diff(),
+                            RESPONSE_COL: consecutive_real_difference(full, RESPONSE_COL, IMPUTED_COL)})
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            raw, diff = ccf_at_lags(lev, "d", [RESPONSE_COL], L), ccf_at_lags(dif, "d", [RESPONSE_COL], L)
+        table = pd.DataFrame({"lag": raw["lag"], "r_raw": raw["spearman_r"], "p_raw": raw["p_value"], "n_raw": raw["n"],
+                              "r_diff": diff["spearman_r"], "p_diff": diff["p_value"], "p_diff_bh": _bh(diff["p_value"]),
+                              "n_diff": diff["n"]})
+        table["r_diff_toward_adverse"] = sign * table["r_diff"]
+        table["min_detectable_r"] = [min_detectable_r(int(n)) if n >= 10 else np.nan for n in table["n_diff"]]
+        tests = int(table["p_diff"].notna().sum())
+        if tests == 0:
+            arm.update(status="not_applicable", reason="no lag has 10 pairs of consecutive measured months")
+        else:
+            arm.update(status="runs", tests=tests, significant_bh=int((table["p_diff_bh"] < ALPHA).sum()))
+            writes["robustness_severe_ccf.csv"] = table
+    arms["severe"] = arm
+
+    # 2. warm season
+    baseline = (run.spec.mhw_climatology.baseline_start_year, run.spec.mhw_climatology.baseline_end_year)
+    declared = opts.warm_season_months is not None
+    months = list(opts.warm_season_months) if declared else warmest_months(full, baseline)
+    arm = {"months": months, "months_basis": "declared in the study" if declared else
+           f"the three warmest months of the {baseline[0]}-{baseline[1]} climatology", "reference_day": f"15 {MONTH_NAMES[months[1] - 1]}"}
+    summer = warm_season_ccf(full, f.real, months=months, max_lag=L, full_season=True)
+    if summer.empty:
+        arm.update(status="not_applicable", reason="no lag has 10 years with a complete warm season and a measured response")
+    else:
+        summer["p_bh"] = _bh(summer["p"])
+        summer["r_toward_adverse"] = sign * summer["r"]
+        summer["min_detectable_r"] = [min_detectable_r(int(n)) for n in summer["n"]]
+        arm.update(status="runs", tests=int(len(summer)), significant_bh=int((summer["p_bh"] < ALPHA).sum()))
+        writes["robustness_summer_temp.csv"] = summer
+    arms["summer"] = arm
+
+    # 3. machine learning
+    usable = real_flag.copy()
+    for k in range(L + 1):
+        usable &= full["mhw_peak_intensity"].shift(k).notna() & full["mhw_days"].shift(k).notna()
+    n_ml = int(usable.sum())
+    arm = {"months": n_ml, "lags": L}
+    if n_ml < MIN_ML_MONTHS:
+        arm.update(status="not_applicable", reason=(
+            f"it needs at least {MIN_ML_MONTHS} measured months with every lagged heatwave value (0..{L}), and the study has {n_ml}"))
+    else:
+        imp, ml = ml_battery(full, max_lag=L, seed=seed)
+        ml["blocks"] = len(ml["cv_r2_with_mhw"])
+        ml["blocks_improved"] = int(sum(a > b for a, b in zip(ml["cv_r2_with_mhw"], ml["cv_r2_trend_only"])))
+        ml["r2_change"] = ml["cv_r2_with_mhw_mean"] - ml["cv_r2_trend_only_mean"]
+        arm.update(status="runs", **{k: ml[k] for k in ("blocks", "blocks_improved", "r2_change")})
+        writes["robustness_ml_importance.csv"] = imp
+        writes["robustness_ml_cv_r2.json"] = ml
+    arms["ml"] = arm
+
+    # 4-5. on the longest run of consecutive measured months
+    stretch = longest_contiguous_run(pd.DataFrame({"Datetime": full["Datetime"], "mhw_peak_intensity": full["mhw_peak_intensity"],
+                                                   RESPONSE_COL: real}), ["mhw_peak_intensity", RESPONSE_COL])
+    span = {"run_start": f"{stretch['Datetime'].iloc[0]:%Y-%m}" if len(stretch) else None,
+            "run_end": f"{stretch['Datetime'].iloc[-1]:%Y-%m}" if len(stretch) else None, "run_months": int(len(stretch))}
+    short = (f"the longest run of consecutive months with a measured response and a heatwave value is {len(stretch)} months, "
+             f"and it needs {MIN_RUN_MONTHS}")
+    E, tau = opts.ccm_embedding.E, opts.ccm_embedding.tau
+    arm = {**span, "E": E, "tau": tau}
+    if len(stretch) < MIN_RUN_MONTHS:
+        arm.update(status="not_applicable", reason=short)
+    else:
+        ccm_table = ccm_skill(stretch, label, E=E, tau=tau)
+        arm.update(status="runs")
+        writes["robustness_ccm.csv"] = ccm_table
+    arms["ccm"] = arm
+    band, n_sur = list(opts.wavelet_band_months), opts.wavelet_surrogates
+    arm = {**span, "band_months": band, "n_surrogates": n_sur}
+    if len(stretch) < MIN_RUN_MONTHS:
+        arm.update(status="not_applicable", reason=short)
+    else:
+        observed, null = wavelet_coherence(stretch, n_surrogates=n_sur, band=band, seed=seed)
+        exceed = int((null >= observed).sum())
+        wct = {"band_months": band, "observed_mean_coherence": observed, "null_mean": float(null.mean()),
+               "null_sd": float(null.std()), "n_surrogates": n_sur, "surrogates_at_or_above": exceed,
+               "p_value": (exceed + 1) / (n_sur + 1), "null_stats": [float(v) for v in null], **span}
+        arm.update(status="runs", tests=1, p_value=wct["p_value"])
+        writes["robustness_wavelet.json"] = wct
+    arms["wavelet"] = arm
+
+    if not writes:
+        raise AnalysisNotApplicable("none of its five checks can run on this study: " +
+                                    "; ".join(f"{k}: {a['reason']}" for k, a in arms.items()))
+    tests = sum(a.get("tests", 0) for a in arms.values() if a["status"] == "runs")
+    summary = {"max_lag_months": L, "alpha": ALPHA, "seed": seed, "arms": arms, "tests": tests}
+    writes["mhw_robustness_summary.json"] = summary
+    for name, obj in writes.items():
+        if isinstance(obj, pd.DataFrame):
+            obj.to_csv(run.out / name, index=False)
+        else:
+            (run.out / name).write_text(json.dumps(obj, indent=2))
+    off = [k for k, a in arms.items() if a["status"] != "runs"]
+    notes = [f"Not run for this study: {', '.join(off)} (the reasons are in the panel)."] if off else []
+    return AnalysisOutcome(files=list(writes), tests=tests, notes=notes)
 
 
 if __name__ == "__main__":

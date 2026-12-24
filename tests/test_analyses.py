@@ -54,8 +54,9 @@ def test_every_file_of_the_golden_master_belongs_to_exactly_one_analysis():
     claimed = [f for a in ANALYSES for f in a.outputs]
     assert len(claimed) == len(set(claimed)), "a file claimed by two analyses"
     reference = {p.name for p in REFERENCE.iterdir()}
-    own = {f for a in ANALYSES if a.module or a.id == "dlnm" for f in a.outputs}
+    own = {f for a in ANALYSES if a.module or a.id == "dlnm" for f in a.outputs} - analyses.ENGINE_ONLY_OUTPUTS
     assert own == reference, (sorted(own ^ reference))
+    assert not analyses.ENGINE_ONLY_OUTPUTS & reference
 
 
 def test_a_generic_output_is_not_a_file_of_livornos_results():

@@ -77,6 +77,8 @@ class Analysis:
     note: str | None = None
 
 
+# Files only the generic engine writes (a summary of what ran and why a part did not); never in Livorno's results.
+ENGINE_ONLY_OUTPUTS = frozenset({"mhw_analysis_summary.json", "mhw_robustness_summary.json"})
 NOTE_ID = "it orders the individual determinations on their date and an ID column, which the study format has no field for yet"
 NOTE_LAGS = "its lags go to 12, fixed in the code, not the study's maximum lag"
 
@@ -101,14 +103,15 @@ ANALYSES: tuple[Analysis, ...] = (
     Analysis("mhw_analysis", "Heatwave metric against each variable: lagged correlation, Granger causality, ARDL",
              Needs(heatwaves=True),
              ("ardl_response.csv", "ccf_results.csv", "ccf_results_diff.csv", "ccf_results_prewhitened.csv", "granger_results.json",
-              "prewhitening_diagnostics.json"), module="mhw_analysis",
-             note="it is applied to the variables the study provides; " + NOTE_LAGS),
+              "prewhitening_diagnostics.json", "mhw_analysis_summary.json"), module="mhw_analysis", in_command=True,
+             note="its heatwave metric is the monthly peak intensity above the threshold, fixed in the code"),
     Analysis("mhw_lag_extra", "Superposed epoch analysis and mixed-effects model on the heatwave events", Needs(heatwaves=True),
              ("mixed_effects_predictions.csv", "mixed_effects_summary.json", "sea_results.csv"), module="mhw_lag_extra"),
     Analysis("mhw_robustness", "Robustness battery for the heatwave to response lag", Needs(variables=("temperature",), heatwaves=True),
              ("robustness_ccm.csv", "robustness_ml_cv_r2.json", "robustness_ml_importance.csv", "robustness_severe_ccf.csv",
-              "robustness_severe_ccf_note.json", "robustness_summer_temp.csv", "robustness_wavelet.json"), module="mhw_robustness",
-             note=NOTE_LAGS + "; its summer is June to August (northern hemisphere); its severe-event arm reports how many events fall after the split date"),
+              "robustness_severe_ccf_note.json", "robustness_summer_temp.csv", "robustness_wavelet.json", "mhw_robustness_summary.json"),
+             module="mhw_robustness", in_command=True,
+             note="its machine-learning models (gradient boosting, random forest) have settings fixed in the code"),
     Analysis("cu_speciation", "Copper speciation: share of the decline that a change of pH can explain",
              Needs(variables=("ph", "salinity", "temperature"), split_date=True, contaminant="copper"),
              ("cu_speciation_decomposition.csv", "cu_speciation_summary.json"), module="cu_speciation",
