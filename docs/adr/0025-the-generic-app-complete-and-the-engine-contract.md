@@ -92,30 +92,45 @@ Scelte **PROVVISORIE** (M1-9-METODO §8, §9, §11, §14), da confermare:
 
 - **Bootstrap del QLR:** `analysis.breaks.bootstrap`, predefinito **999** (Livorno 3000, invariato). Misura: 3000 estrazioni
   costano ~22 s per una serie di 240 valori su questa macchina; 999 riduce a un terzo e la risoluzione del p resta 0.001.
-- **Soglia di significatività dei testi:** 0.05 fissa nel codice (`changepoint.ALPHA`), come nella pipeline; `analysis.alpha` non è
-  ancora un campo.
+- **Soglia di significatività:** `analysis.alpha` (il campo di F2, predefinito 0.05) in tutte e quattro le analisi, nei file e nei testi.
 - **Ordine a parità di data:** `responses[].source.tie_order` (`file_order` predefinito: data, poi riga del file; `none`: la sequenza
   delle singole prove e il QLR dei controlli non si eseguono se ci sono date ripetute, il trend dei controlli usa i ranghi della data).
 - **changepoint:** la parte mensile (mesi con una misura reale, accostati come nella pipeline; i mesi senza misura in mezzo sono
   contati e detti nel testo) gira sempre, anche con risposta aggregata; la sequenza delle prove solo per prova. Minimo 30 valori per
   serie, trim 0.15. Il registro non chiede più le singole prove.
 - **mhw_annual_changepoint:** un solo intervallo, gli anni completi (`study_frames.complete_years`, anno tranquillo 0); nel composito
-  un anno senza eventi non ha intensità massima e la media è sulle altre tre. Minimo 15 anni; Bonferroni su 2 riportato. Il campo
-  `analysis.annual.years` del metodo non è aggiunto qui (è condiviso con F4).
-- **regime_shift:** Pettitt descrittivo con BH sull'insieme; medie prima/dopo con la convenzione della rottura (l'ultimo valore prima
-  del cambiamento sta nella media «prima»: la pipeline di Livorno lo esclude, difetto da mettere in una issue). Serie annuali delle
-  ondate sugli anni completi (intensità massima solo negli anni con un evento); medie annuali delle variabili solo con 12 mesi. Indice:
-  PC1 delle anomalie destagionalizzate delle variabili presenti (≥ 2, ≥ 36 mesi completi), segno fissato dalla correlazione con il tempo,
-  nessun segno «di stress». Segnali precoci (Dakos et al. 2012): corsa contigua più lunga di mesi reali (≥ 60), detrend gaussiano con
-  banda 10% della corsa, finestra 50%, p da 1000 surrogati AR(1) (unilaterale: la salita), seme `analysis.seed`. Distanza fra le
-  rotture solo se entrambe significative. Minimi: 30 mesi reali, 10 anni completi; ogni parte spenta è detta con il suo conteggio.
+  un anno senza eventi non ha intensità massima e la media è sulle altre tre. Minimo 15 anni; Bonferroni su 2 riportato; gli anni
+  lasciati fuori (non coperti per intero dalla SST) sono detti nella didascalia. Il campo `analysis.annual.years` del metodo non è
+  aggiunto qui: è della PR di F4 (#97), non ancora fusa; quando entra, questa analisi deve rispettarlo.
+- **regime_shift:** Pettitt **descrittivo** (R5): non tiene conto dell'autocorrelazione, e la misura della revisione su serie AR(1)
+  senza rottura dà falsi positivi al 21% con φ = 0.3, al 39% con φ = 0.5, al 75% con φ = 0.7. Si scrive «la divisione dei ranghi più
+  marcata è dopo …, p = … (descrittivo)»; nessun numero grande, nessuna linea di rottura, nessun «significativo»; BH sull'insieme resta
+  nel file. Medie prima/dopo con la convenzione della rottura (l'ultimo valore prima del cambiamento sta nella media «prima»: la
+  pipeline di Livorno lo esclude, difetto da mettere in una issue). Serie annuali delle ondate sugli anni completi (intensità massima
+  solo negli anni con un evento); medie annuali delle variabili solo con 12 mesi. Indice: PC1 delle anomalie destagionalizzate delle
+  variabili presenti (≥ 2, ≥ 36 mesi completi), segno fissato dalla correlazione con il tempo, nessun segno «di stress». Segnali
+  precoci (Dakos et al. 2012): corsa contigua più lunga di mesi reali (≥ 60), detrend gaussiano, finestra 50%, p da 1000 surrogati
+  AR(1) (unilaterale: la salita), seme `analysis.seed`. **Banda del detrend:** quella di `ksmooth(kernel = "normal")` di R usata dal
+  pacchetto `earlywarnings` degli autori, 10% della corsa; i quartili del nucleo stanno a ±0.25 × banda, quindi la deviazione standard
+  è 0.3706506 × banda, e nessun peso oltre 4 deviazioni standard (`ksmooth.c`). La prima versione della PR usava il 10% come
+  deviazione standard, un detrend circa 2.7 volte più liscio. Minimi: 30 mesi reali, 10 anni completi; ogni parte spenta è detta con
+  il suo conteggio.
+- **Distanza fra le rotture:** non più da Pettitt. La calcola il pannello dai due test che tengono conto dell'autocorrelazione (QLR
+  della serie mensile della risposta in `changepoint_response.json`, QLR dei giorni di ondata all'anno in
+  `mhw_annual_changepoint.json`), solo se entrambi hanno girato e sono significativi, fra i primi anni del nuovo livello, dicendo
+  quale viene prima. Altrimenti la frase dice quale dei due non è significativo.
 - **negative_control:** qualsiasi numero di colonne (`control_columns`), valore della prova = media delle colonne presenti; etichetta e
   unità da `control_label`, `control_unit`; contrasto (Mann-Whitney e Levene con la mediana; le altre due varianti accanto) solo alla
-  `split_date` dichiarata e con ≥ 8 prove per lato; QLR per ogni trim di `analysis.breaks.negative_control_qlr_trims` (predefinito
-  [0.15]); replicati anomali (3 DS) solo con ≥ 3 colonne, sulle prove che le hanno tutte, indicati con la riga del file. «Nessun
-  cambiamento» solo con tutti i p ≥ 0.05 e accanto all'effetto minimo rilevabile. Minimi: 20 prove, QLR 30.
-- **Pannelli:** un numero grande o una linea di rottura solo per una rottura significativa (il difetto noto dei riquadri di Livorno
-  non si ripete); le frasi nascono dai valori.
+  `split_date` dichiarata e con ≥ 8 prove per lato, con `split_date_basis` (R11) nel file e nel testo: se la data è stata stimata dalla
+  risposta, il p è detto ottimistico. QLR per ogni trim di `analysis.breaks.negative_control_qlr_trims` (predefinito [0.15]);
+  replicati anomali (3 DS) solo con ≥ 3 colonne, sulle prove che le hanno tutte, indicati con la riga del file. Un p che non si può
+  calcolare (valori che non variano) è `null` nel file e «non calcolabile» nel testo, mai contato come p < α; un controllo con lo
+  stesso valore in ogni prova non ha QLR e non ha verdetto. «Nessun cambiamento» solo con tutti i test calcolati e tutti i p ≥ α,
+  accanto all'effetto minimo rilevabile. Minimi: 20 prove, QLR 30.
+- **Pannelli:** un numero grande o una linea di rottura solo per una rottura significativa di un test che tiene conto
+  dell'autocorrelazione (il difetto noto dei riquadri di Livorno non si ripete); la linea sta all'inizio del primo anno o del primo
+  mese del nuovo livello, nella risposta come nelle ondate; nelle tabelle dei valori il posto di una rottura non significativa resta
+  vuoto, come nelle frasi; le frasi nascono dai valori.
 
 ### Famiglia F2 (timeseries, correlations, period_split)
 
