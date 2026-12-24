@@ -11,6 +11,13 @@
           "minimum": 1,
           "title": "Max Lag Months",
           "type": "integer"
+        },
+        "seed": {
+          "default": 0,
+          "description": "The one seed of every random step of the analyses (bootstrap, surrogates, machine learning) of the generic engine.",
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
         }
       },
       "title": "AnalysisSpec",
