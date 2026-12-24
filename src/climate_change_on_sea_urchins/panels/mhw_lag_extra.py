@@ -16,7 +16,8 @@ from ..study_frames import adverse_sign
 from . import theme
 
 SECTION = "Heatwaves and response"
-TERMS = {"lag_post_end": "months after the event", "intensity_max": "peak intensity of the event",
+TERMS = {"lag_post_end": "months after the event (median intensity)",
+         "intensity_max": "peak intensity of the event (first month after)",
          "lag_post_end:intensity_max": "months after × intensity"}
 INTENSITY_COLORS = {10: "#f4a261", 50: theme.HEAT, 90: theme.HEAT_DARK}
 
@@ -42,7 +43,9 @@ def sea_sentence(sea: pd.DataFrame, info: dict, unit: str, sign: int, alpha: flo
                 f"{info['min_events_per_lag']} of them: nothing was tested.")
     sig = tested[tested["p_bh"] < alpha]
     pick = (sig if not sig.empty else tested).assign(gap=lambda d: (d["mean_response"] - d["null_mean"]).abs())
-    top = pick.sort_values(["p_bh", "gap"], ascending=[True, False]).iloc[0]
+    # among significant lags the strongest evidence; with none, the largest departure (what the sentence says)
+    top = (pick.sort_values(["p_bh", "gap"], ascending=[True, False]) if not sig.empty
+           else pick.sort_values("gap", ascending=False)).iloc[0]
     gap = float(top["mean_response"] - top["null_mean"])
     lag = int(top["lag"])
     way = "the adverse direction" if sign * gap > 0 else "the favourable direction"
@@ -64,12 +67,11 @@ def model_sentence(summary: dict, unit: str, sign: int) -> str:
     lag, inten = tests["lag_post_end"], tests["intensity_max"]
     way = "toward the adverse direction" if sign * lag["coef"] > 0 else "away from the adverse direction"
     return (f"{summary['n_obs']} measurements in the {_months(summary['max_lag_months'])} after {summary['n_events']} events. "
-            f"For an event of typical intensity, month after month the response moves {abs(lag['slope_at_median']):.3g}"
-            f"{_unit(unit)} per month "
-            f"{'toward the adverse direction' if sign * lag['slope_at_median'] > 0 else 'away from the adverse direction'}; "
-            f"the months-after term is {'significant' if lag['significant'] else 'not significant'} (Bonferroni p = "
-            f"{lag['p_bonferroni']:.3g}, its coefficient points {way}). Each °C more of peak intensity shifts the response by "
-            f"{inten['coef']:+.3g}{_unit(unit)} at the end of the event ({'significant' if inten['significant'] else 'not significant'}, "
+            f"For an event of median intensity ({summary['centring']['intensity_max']:.2f} °C), the response moves "
+            f"{abs(lag['coef']):.3g}{_unit(unit)} per month {way} "
+            f"({'significant' if lag['significant'] else 'not significant'}, Bonferroni p = {lag['p_bonferroni']:.3g}). "
+            f"In the first month after the event, each °C more of peak intensity shifts the response by "
+            f"{inten['coef']:+.3g}{_unit(unit)} ({'significant' if inten['significant'] else 'not significant'}, "
             f"Bonferroni p = {inten['p_bonferroni']:.3g}).")
 
 
@@ -139,8 +141,11 @@ def render(out: Path, state: dict) -> None:
                f"after the Benjamini-Hochberg correction over the {int(sea['tested'].sum())} lags tested; whiskers: 95% interval "
                f"of the mean; bars below: how many events have a measurement at each lag (a lag with fewer than "
                f"{info['min_events_per_lag']} is not tested, grey). The chance band comes from {info['bootstrap']} random draws "
-               f"(seed {info['seed']}) of the same calendar month in another year, one per event, so the seasonal cycle of the "
-               "response cannot pass for an effect.")
+               f"(seed {info['seed']}) of the same calendar months in another year, up to {info['null_window_years']} years "
+               "away, with one shift for all the events of a peak year, so the seasonal cycle of the response cannot pass for "
+               f"an effect ({info['null_draws_onto_event_years']:.0%} of the draws land in years that have heatwaves of their own"
+               + (f"; near the edge of the record, years {', '.join(map(str, info['null_edge_years']))} are shifted to one "
+                  "side only" if info["null_edge_years"] else "") + ").")
     st.caption(f"Limits: events close in time share the same measurements ({info['shared_measurements']} measurements count for "
                "more than one event), so the events are not independent; the composite describes, it is not a model of the "
                "response.")
@@ -161,7 +166,11 @@ def render(out: Path, state: dict) -> None:
                "intensity of the events, °C above the 90th-percentile threshold, not above the climatology), for an event of "
                f"median duration ({summary['duration_days_median']:.0f} days), averaged over the seasons as often as they occur "
                f"in the measurements ({weights}; northern-hemisphere meteorological seasons). Three terms are tested (months "
-               "after, intensity, their interaction), with Bonferroni over three; the others adjust the model and are not tested.")
+               "after, intensity, their interaction), with Bonferroni over three; the others adjust the model and are not tested. "
+               "In the model the intensity is measured from the events' median and the months from the first month after the "
+               "event, so its coefficients are the slope for a typical event and the effect of intensity in that first month."
+               + (f" {summary['shared_measurements']} measurements follow more than one event and enter the model once for each: "
+                  "the model treats them as separate observations." if summary.get("shared_measurements") else ""))
     with st.expander("Coefficients of the model"):
         t = coefficients(summary)
         st.dataframe(t.style.format({"coefficient": "{:.4g}", "standard error": "{:.3g}", "p": "{:.3g}",

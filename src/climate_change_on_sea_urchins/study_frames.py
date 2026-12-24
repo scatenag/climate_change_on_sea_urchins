@@ -133,6 +133,8 @@ def complete_years(mhw_annual: pd.DataFrame, sst_daily: pd.DataFrame) -> pd.Data
         return pd.DataFrame(columns=["year", *ANNUAL_COUNTS])
     grid = pd.DataFrame({"year": range(full[0], full[-1] + 1)})
     grid = grid[grid["year"].isin(full)]
+    if "year" not in mhw_annual.columns:      # a study without any event: an annual table without columns
+        mhw_annual = pd.DataFrame({"year": pd.Series(dtype=int), **{c: pd.Series(dtype=float) for c in ANNUAL_COUNTS}})
     table = mhw_annual.drop(columns=[c for c in ("sst_days", "days_in_year") if c in mhw_annual.columns])
     out = grid.merge(table, on="year", how="left")
     for c in ANNUAL_COUNTS:

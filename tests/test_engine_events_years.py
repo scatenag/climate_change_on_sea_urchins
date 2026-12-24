@@ -172,6 +172,31 @@ def test_an_effect_after_the_peaks_is_found_at_its_lags_and_said_in_the_adverse_
     assert "the favourable direction" in extra_panel.sea_sentence(sea.reset_index(), summary["sea"], "%", 1, 0.05)
 
 
+def _h0_run(rng, rep, slope):
+    """A record like the case's (2003-2026, about half the months measured), a seasonal response with a trend of `slope` sd a
+    year and no effect of the heatwaves, and summer heatwaves becoming more frequent (1 to 5 a year, several per summer)."""
+    months = pd.date_range("2003-01-01", "2026-06-01", freq="MS")
+    t = (months.year - 2003) + (months.month - 1) / 12
+    y = np.asarray(30 + 3 * np.sin(2 * np.pi * (months.month - 4) / 12) + slope * t + rng.normal(0, 1, len(months)), float)
+    y[rng.random(len(months)) < 0.45] = np.nan
+    full = pd.DataFrame({"Datetime": months, mhw_lag_extra.RESPONSE_COL: y, "response_imputed": False})
+    peaks = [pd.Timestamp(year=yy, month=int(rng.integers(6, 10)), day=int(rng.integers(1, 28)))
+             for yy in range(2003, 2026) for _ in range(rng.poisson(1 + 4 * (yy - 2003) / 22))]
+    sea, _ = mhw_lag_extra.sea_in_study(full, pd.DataFrame({"peak_date": peaks}), np.arange(-6, 13), 299, rep, 0.05)
+    return sea
+
+
+def test_the_null_keeps_its_size_with_clustered_events_and_a_trend():
+    # under no effect, with several events per summer (they share measurements) and a trend of the response while the events
+    # become more frequent, the share of runs with at least one lag significant after BH stays near alpha. The null of one
+    # draw per event, from any year of the record, gave 20% without the trend and 72% with it (PR #97 review)
+    rng = np.random.default_rng(7)
+    runs = [_h0_run(rng, rep, -0.1) for rep in range(40)]
+    assert np.mean([s["significant"].any() for s in runs]) <= 0.10
+    raw = np.concatenate([s.loc[s["tested"], "boot_p"].to_numpy() for s in runs])
+    assert (raw < 0.05).mean() <= 0.08                  # and the raw p of each lag, before the correction
+
+
 def test_the_same_seed_gives_the_same_null_and_another_seed_another(tmp_path, plain):
     again = _study(tmp_path, name="again")
     other = _study(tmp_path, analysis={"seed": 7}, name="other")
@@ -199,13 +224,35 @@ def _season(month):
 
 def test_a_model_with_no_variance_between_events_gives_no_coefficient_and_says_why(plain):
     # no level of its own after each event: the random intercept is estimated at 0 and its standard errors do not exist. Where
-    # the optimiser stops depends on the machine (here: on the boundary; on the CI runner: a singular matrix): either way the
-    # model gives no coefficient and says why
+    # the optimiser stops depends on the machine (on the boundary, or a singular matrix): the decision is taken on the estimate
+    # and both ways give the same fixed reason
     s = json.loads((plain / "mixed_effects_summary.json").read_text())
     assert s["status"] == "not_fitted"
-    assert s["reason"].startswith(("the variance between events is estimated at zero", "the model could not be fitted (LinAlgError"))
+    assert s["reason"] == mhw_lag_extra.REASON_DEGENERATE
     assert "params" not in s and not (plain / "mixed_effects_predictions.csv").exists()
     assert _states(plain)["mhw_lag_extra"]["tests"] == int(pd.read_csv(plain / "sea_results.csv")["tested"].sum())
+
+
+def test_a_degenerate_model_gives_the_same_fixed_reason_however_the_optimiser_stops(monkeypatch):
+    from types import SimpleNamespace
+    rng = np.random.default_rng(0)
+    post = pd.DataFrame([{"event_id": e, "month": 24000 + 12 * e + k, "lag_post_end": k, "response": float(rng.normal()),
+                          "intensity_max": 1.0 + e / 10, "duration_days": 10.0, "season": _season((7 + k) % 12 + 1),
+                          "time_index": e + k / 12} for e in range(12) for k in range(1, 13)])
+    finite = pd.Series(0.5, index=["Intercept", *mhw_lag_extra.TESTED_TERMS])
+    outcomes = {
+        "singular": lambda d: (_ for _ in ()).throw(np.linalg.LinAlgError("Singular matrix")),
+        "variance at zero, finite p": lambda d: SimpleNamespace(cov_re=np.array([[1e-9]]), scale=1.0, pvalues=finite,
+                                                               converged=True, params=finite, bse=finite),
+        "non-finite p": lambda d: SimpleNamespace(cov_re=np.array([[0.5]]), scale=1.0, pvalues=finite.replace(0.5, np.nan),
+                                                  converged=True, params=finite, bse=finite)}
+    for name, fake in outcomes.items():
+        monkeypatch.setattr(mhw_lag_extra, "_fit", fake)
+        pred, s = mhw_lag_extra.mixed_in_study(post, 12, 0.05)
+        assert pred is None and s["status"] == "not_fitted" and s["reason"] == mhw_lag_extra.REASON_DEGENERATE, name
+    monkeypatch.setattr(mhw_lag_extra, "_fit", lambda d: (_ for _ in ()).throw(ValueError("raw text of the exception")))
+    _, s = mhw_lag_extra.mixed_in_study(post, 12, 0.05)
+    assert s["reason"] == "the model could not be fitted with these data"
 
 
 def test_the_model_is_fitted_on_the_measurements_after_each_event_and_its_predictions_follow_the_coefficients(grouped):
@@ -220,26 +267,46 @@ def test_the_model_is_fitted_on_the_measurements_after_each_event_and_its_predic
             if (y, m) in real:
                 d = pd.Timestamp(year=y, month=m, day=1)
                 rows.append({"event_id": i, "lag_post_end": k, "response": real[(y, m)], "intensity_max": ev["intensity_max"],
-                             "duration_days": ev["duration_days"], "season": _season(m), "time_index": (d - t0).days / 365.25})
+                             "duration_days": ev["duration_days"], "season": _season(m), "time_index": (d - t0).days / 365.25,
+                             "month": (y, m)})
     post = pd.DataFrame(rows)
-    fit = smf.mixedlm("response ~ lag_post_end * intensity_max + duration_days + C(season) + time_index", post,
-                      groups=post["event_id"]).fit(reml=True)
+    intens = np.percentile(post.drop_duplicates("event_id")["intensity_max"], [10, 50, 90])
+    # the tested terms are the quantities shown: intensity from the events' median, months from the first month after
+    centred = post.assign(intensity_max=post["intensity_max"] - intens[1], lag_post_end=post["lag_post_end"] - 1)
+    fit = smf.mixedlm("response ~ lag_post_end * intensity_max + duration_days + C(season) + time_index", centred,
+                      groups=centred["event_id"]).fit(reml=True)
     s = json.loads((plain / "mixed_effects_summary.json").read_text())
     assert s["status"] == "fitted" and s["n_obs"] == len(post) and s["n_events"] == post["event_id"].nunique()
+    assert s["centring"] == {"intensity_max": pytest.approx(intens[1]), "lag_post_end": 1}
+    shared = int((post["month"].value_counts() > 1).sum())
+    assert shared > 0 and s["shared_measurements"] == shared
+    assert any(n.startswith(f"mixed-effects model: {shared} measurements enter after more than one event")
+               for n in _states(plain)["mhw_lag_extra"]["notes"])
     for k, v in fit.params.items():
         assert s["params"][k] == pytest.approx(v, rel=1e-6, abs=1e-8), k
     for t in s["tests"]:
         assert t["p_bonferroni"] == pytest.approx(min(1.0, 3 * fit.pvalues[t["term"]]))
     pred = pd.read_csv(plain / "mixed_effects_predictions.csv")
-    intens = np.percentile(post.drop_duplicates("event_id")["intensity_max"], [10, 50, 90])
     assert sorted(pred["intensity_max"].unique()) == pytest.approx(sorted(intens))
     w = post["season"].value_counts(normalize=True)
     season = sum(w.get(x, 0) * fit.params.get(f"C(season)[T.{x}]", 0.0) for x in ("Winter", "Spring", "Summer", "Autumn"))
     p = fit.params
     row = pred[(pred["intensity_percentile"] == 90) & (pred["lag_post_end"] == 4)].iloc[0]
-    expected = (p["Intercept"] + p["lag_post_end"] * 4 + p["intensity_max"] * intens[2] + p["lag_post_end:intensity_max"] * 4 * intens[2]
+    di = intens[2] - intens[1]
+    expected = (p["Intercept"] + p["lag_post_end"] * 3 + p["intensity_max"] * di + p["lag_post_end:intensity_max"] * 3 * di
                 + p["duration_days"] * post["duration_days"].median() + p["time_index"] * post["time_index"].median() + season)
     assert row["predicted_response"] == pytest.approx(expected, rel=1e-6)
+    # the same model, uncentred: the same curves (centring changes what the coefficients are, not the fit)
+    raw = smf.mixedlm("response ~ lag_post_end * intensity_max + duration_days + C(season) + time_index", post,
+                      groups=post["event_id"]).fit(reml=True)
+    q = raw.params
+    assert expected == pytest.approx(q["Intercept"] + q["lag_post_end"] * 4 + q["intensity_max"] * intens[2]
+                                     + q["lag_post_end:intensity_max"] * 4 * intens[2] + q["duration_days"] * post["duration_days"].median()
+                                     + q["time_index"] * post["time_index"].median()
+                                     + sum(w.get(x, 0) * q.get(f"C(season)[T.{x}]", 0.0) for x in ("Winter", "Spring", "Summer", "Autumn")),
+                                     rel=1e-4)
+    # the tested months-after coefficient is the slope at the median intensity of the uncentred model
+    assert p["lag_post_end"] == pytest.approx(q["lag_post_end"] + q["lag_post_end:intensity_max"] * intens[1], rel=1e-4, abs=1e-6)
 
 
 def test_a_model_without_measurements_in_a_season_is_not_fitted_and_says_why(tmp_path):
@@ -383,20 +450,23 @@ def test_the_new_fields_have_their_defaults_and_are_validated(tmp_path):
 # --- the panels ---------------------------------------------------------------------------------------------------------
 
 def test_the_model_sentence_comes_from_the_values():
-    s = {"status": "fitted", "n_obs": 120, "n_events": 14, "max_lag_months": 12,
-         "tests": [{"term": "lag_post_end", "coef": 0.2, "p_bonferroni": 0.01, "significant": True, "slope_at_median": -0.5},
+    s = {"status": "fitted", "n_obs": 120, "n_events": 14, "max_lag_months": 12, "centring": {"intensity_max": 1.234, "lag_post_end": 1},
+         "tests": [{"term": "lag_post_end", "coef": -0.5, "p_bonferroni": 0.01, "significant": True},
                    {"term": "intensity_max", "coef": -1.25, "p_bonferroni": 0.6, "significant": False},
                    {"term": "lag_post_end:intensity_max", "coef": 0.0, "p_bonferroni": 1.0, "significant": False}]}
     text = extra_panel.model_sentence(s, "%", -1)
     assert text.startswith("120 measurements in the 12 months after 14 events.")
-    assert "moves 0.5 % per month toward the adverse direction" in text and "significant (Bonferroni p = 0.01" in text
-    assert "shifts the response by -1.25 % at the end of the event (not significant, Bonferroni p = 0.6)" in text
+    assert "For an event of median intensity (1.23 °C), the response moves 0.5 % per month toward the adverse direction" in text
+    assert "(significant, Bonferroni p = 0.01)" in text
+    assert ("In the first month after the event, each °C more of peak intensity shifts the response by -1.25 % "
+            "(not significant, Bonferroni p = 0.6)") in text
     assert "moves 0.5 % per month away from the adverse direction" in extra_panel.model_sentence(s, "%", 1)
 
 
 def test_the_composite_sentence_says_when_nothing_is_significant_and_when_nothing_is_tested():
-    sea = pd.DataFrame({"lag": [-1, 0, 1], "n": [8, 9, 3], "mean_response": [10.0, 9.0, 8.0], "null_mean": [10.0, 10.0, 10.0],
-                        "p_bh": [0.9, 0.3, np.nan], "tested": [True, True, False]})
+    # the lowest p (lag -1) is not the largest departure (lag 0): the sentence names the departure it describes
+    sea = pd.DataFrame({"lag": [-1, 0, 1], "n": [8, 9, 3], "mean_response": [9.9, 9.0, 8.0], "null_mean": [10.0, 10.0, 10.0],
+                        "p_bh": [0.2, 0.3, np.nan], "tested": [True, True, False]})
     info = {"events_used": 12, "min_events_per_lag": 5}
     text = extra_panel.sea_sentence(sea, info, "1", -1, 0.05)
     assert text.startswith("12 heatwave events; 0 of 2 lags tested differ from chance after the correction for 2 tests")
@@ -438,6 +508,38 @@ def test_the_panels_render_from_the_files_of_a_real_run(grouped):
     assert annual_panel.sentence(json.loads((plain / "mhw_lag_annual_summary.json").read_text())) in shown
     assert "Strongest pair" in [m.label for m in at.metric] or json.loads((plain / "mhw_lag_annual_summary.json").read_text())["best_signal"] is None
     assert panels.panel("mhw_lag_extra").SECTION == panels.panel("mhw_lag_annual").SECTION == "Heatwaves and response"
+
+
+def test_the_exploratory_warning_is_shown_only_for_an_exploratory_verdict(tmp_path, grouped):
+    import shutil
+    from streamlit.testing.v1 import AppTest
+    out = tmp_path / "out"
+    shutil.copytree(grouped, out)
+    path = out / "mhw_lag_annual_summary.json"
+    s = json.loads(path.read_text())
+    if s["best_signal"] is None:
+        s["best_signal"] = {"predictor": "event_count", "lag_years": 0, "n": 14, "rho_detrended_spearman": -0.2,
+                            "rho_detrended": -0.2, "p_detrended": 0.5, "p_detrended_fdr": 0.9, "min_detectable_r": 0.6}
+        s["robustness"] = {"jackknife_frac_below_alpha": 0.0}
+    script = (f"from pathlib import Path\nfrom climate_change_on_sea_urchins import panels\n"
+              f"panels.panel('mhw_lag_annual').render(Path({str(out)!r}), {{}})\n")
+    shown = {}
+    for verdict, p, fdr in (("no_signal_beyond_trend", 0.4, 0.9), ("exploratory_suggestive", 0.01, 0.4)):
+        s["best_signal"].update(p_detrended_spearman=p, p_detrended=p, p_detrended_fdr_bh=fdr, p_detrended_fdr=fdr)
+        s["verdict"] = verdict
+        path.write_text(json.dumps(s))
+        at = AppTest.from_string(script, default_timeout=60).run()
+        assert not at.exception, [e.value for e in at.exception]
+        shown[verdict] = [w.value for w in at.warning]
+    assert not any(w.startswith("Exploratory") for w in shown["no_signal_beyond_trend"])
+    assert any(w.startswith("Exploratory") for w in shown["exploratory_suggestive"])
+
+
+def test_the_annual_table_of_a_study_without_events_has_its_complete_years_with_zero_events():
+    days = pd.date_range("2001-01-01", "2003-12-31", freq="D")
+    out = study_frames.complete_years(pd.DataFrame(), pd.DataFrame({"Datetime": days, "Temperature": 20.0}))
+    assert out["year"].tolist() == [2001, 2002, 2003]
+    assert (out[list(study_frames.ANNUAL_COUNTS)] == 0).all().all()
 
 
 def test_the_two_analyses_run_in_seconds_on_twenty_years(tmp_path, plain):

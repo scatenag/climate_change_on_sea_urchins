@@ -127,7 +127,7 @@ def render(out: Path, state: dict) -> None:
                  help=f"share of the refits without one year still below p = {alpha:g}")
         d.metric("Survives the correction?", "yes" if best["p_detrended_fdr_bh"] < alpha else "no",
                  help=f"Benjamini-Hochberg over {summary['tests']} tests: p = {best['p_detrended_fdr_bh']:.3g}")
-        if best["p_detrended_fdr_bh"] >= alpha:
+        if summary["verdict"] == "exploratory_suggestive":
             st.warning("Exploratory: the strongest of many pairs, picked on the same data. A hypothesis to test, not a result.")
     if grid.empty:
         return

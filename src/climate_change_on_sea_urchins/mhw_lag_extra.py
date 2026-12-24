@@ -205,10 +205,12 @@ def _predicted(params, lag, inten, duration, time_index, season_effect) -> float
 # ── C. The generic engine (M1.9; choices of M1-9-METODO §6, PROVISIONAL) ─────
 #
 # Same composite, null p and model as above, with three changes for any study: a measurement is matched to the calendar
-# month (lag 0 = the month of the peak, never the next one), the null draws the same calendar month of another year for each
-# peak (a seasonal response and summer heatwaves cannot pass for an effect), and the lags are corrected (Benjamini-Hochberg).
-# The model's predicted curves are for the 10th, 50th and 90th percentile of the events' intensity, averaged over the seasons
-# as often as they occur in the measurements; a model that does not converge gives no coefficient.
+# month (lag 0 = the month of the peak, never the next one), the null draws the same calendar months of a nearby year, one
+# shift per peak year (a seasonal response and summer heatwaves cannot pass for an effect; see _null_shifts), and the lags are
+# corrected (Benjamini-Hochberg). The model is fitted with the intensity centred at the events' median and the lag at the
+# first month after the event, so its tested terms are the quantities the panel shows. Its predicted curves are for the 10th,
+# 50th and 90th percentile of the events' intensity, averaged over the seasons as often as they occur in the measurements; a
+# model that does not converge, or whose variance between events is zero, gives no coefficient.
 
 MIN_EVENTS = 10
 MIN_REAL_MONTHS = 30
@@ -218,6 +220,10 @@ MIN_PER_SEASON = 5
 SEASONS = ("Winter", "Spring", "Summer", "Autumn")
 INTENSITY_PERCENTILES = (10, 50, 90)
 TESTED_TERMS = ("lag_post_end", "intensity_max", "lag_post_end:intensity_max")
+NULL_WINDOW_YEARS = 5         # measured on simulations (PR #97): ±3 too liberal without a trend, ±5 near the nominal size
+MIN_VARIANCE_RATIO = 1e-4     # variance between events / residual variance below which it is taken as zero
+REASON_DEGENERATE = ("the variance between events is estimated at zero, or the data cannot separate the terms of the model: "
+                     "its standard errors cannot be computed")
 
 
 def _month_number(dates) -> np.ndarray:
@@ -263,31 +269,68 @@ def sea_in_study(full: pd.DataFrame, events: pd.DataFrame, lags: np.ndarray, n_b
     composite = _composite(pd.DataFrame({"lag": np.tile(lags, len(peaks)), RESPONSE_COL: values.ravel()}))
 
     rng = np.random.default_rng(seed)
-    draws = np.empty((n_boot, len(peaks)), dtype=int)
-    for e, p in enumerate(peaks):         # the same calendar month in another year, within the measured record
-        same = np.arange(first + (int(p) - first) % 12, last + 1, 12)
-        draws[:, e] = rng.choice(same[same != p], size=n_boot)
+    shifts, edge_years = _null_shifts(peaks // 12, first // 12, last // 12, n_boot, rng)
+    draws = peaks[None, :] + 12 * shifts                       # the same calendar month, another year, the year's events together
     null = _at(axis, base, draws[:, :, None] + lags[None, None, :])
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         boot_means = np.nanmean(null, axis=1)
         _against_null(composite, boot_means)
         composite["null_mean"] = np.nanmean(boot_means, axis=0)
+        composite["boot_p"] = _p_plus_one(composite["mean_response"].to_numpy(float), boot_means)
     composite["tested"] = (composite["n"] >= MIN_EVENTS_PER_LAG) & composite["boot_p"].notna()
     composite.loc[~composite["tested"], "boot_p"] = np.nan
-    composite["boot_p"] = composite["boot_p"].clip(upper=1.0)
     composite["p_bh"] = np.nan
     if composite["tested"].any():
         composite.loc[composite["tested"], "p_bh"] = multipletests(composite.loc[composite["tested"], "boot_p"], method="fdr_bh")[1]
     composite["significant"] = composite["p_bh"] < alpha
     matched = (peaks[:, None] + lags[None, :])[~np.isnan(values)]
     months, counts = np.unique(matched, return_counts=True)
+    peak_years = set((peaks // 12).tolist())
+    onto_events = float(np.isin(draws // 12, list(peak_years)).mean())
     info = {"events": int(len(events)), "events_used": int(len(peaks)), "lags": [int(x) for x in lags], "bootstrap": int(n_boot),
             "seed": int(seed), "min_events_per_lag": MIN_EVENTS_PER_LAG, "matching": "calendar month of the peak + lag",
-            "null": "the same calendar month of another year, one per event, within the measured record",
+            "null": (f"the same calendar months shifted to another year, up to {NULL_WINDOW_YEARS} years away, the same shift for "
+                     "every event of a peak year, the shifts balanced around the year where the record allows it"),
+            "null_window_years": NULL_WINDOW_YEARS, "null_edge_years": edge_years,
+            "null_draws_onto_event_years": onto_events,
             "correction": "Benjamini-Hochberg over the lags tested", "shared_measurements": int((counts > 1).sum()),
             "lags_tested": int(composite["tested"].sum())}
     return composite, info
+
+
+def _null_shifts(peak_years: np.ndarray, first_year: int, last_year: int, n_boot: int, rng) -> tuple[np.ndarray, list[int]]:
+    """Shifts in years (draws × events) for the seasonal null: one draw per peak YEAR, so that the events of one summer, which
+    share measurements in the composite, move together; the shift within ±NULL_WINDOW_YEARS, 0 excluded (another year) and,
+    where the record allows it, from a set balanced around the year (s and -s both inside), so that a trend of the response or
+    of the events' frequency does not move the null. A year near an edge of the record without a balanced shift uses the
+    one-sided ones within the window (or any other year of the record): the years where that happened are returned."""
+    years = np.unique(peak_years)
+    by_year = np.empty((n_boot, len(years)), dtype=int)
+    edge = []
+    for j, y in enumerate(years):
+        inside = [s for s in range(-NULL_WINDOW_YEARS, NULL_WINDOW_YEARS + 1) if s and first_year <= y + s <= last_year]
+        balanced = [s for s in inside if first_year <= y - s <= last_year]
+        if balanced:
+            choice = balanced
+        else:
+            edge.append(int(y))
+            choice = inside or [s for s in range(first_year - y, last_year - y + 1) if s]
+        by_year[:, j] = rng.choice(choice, size=n_boot)
+    return by_year[:, np.searchsorted(years, peak_years)], edge
+
+
+def _p_plus_one(observed: np.ndarray, boot_means: np.ndarray) -> np.ndarray:
+    """Two-sided p of each lag against its null draws, (k + 1) / (B + 1) on each side so that it is never 0, at most 1."""
+    out = np.full(len(observed), np.nan)
+    for j, obs in enumerate(observed):
+        null = boot_means[:, j]
+        null = null[~np.isnan(null)]
+        if np.isnan(obs) or not len(null):
+            continue
+        k = min((null <= obs).sum(), (null >= obs).sum())
+        out[j] = min(1.0, 2 * (k + 1) / (len(null) + 1))
+    return out
 
 
 def post_event_in_study(full: pd.DataFrame, events: pd.DataFrame, max_lag: int) -> pd.DataFrame:
@@ -314,7 +357,8 @@ def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.D
     """The mixed-effects model of one study, or the reason it is not fitted (too few data, no convergence)."""
     seasons = {s: int((post["season"] == s).sum()) for s in SEASONS}
     out = {"status": "not_fitted", "reason": None, "n_obs": int(len(post)), "n_events": int(post["event_id"].nunique()),
-           "max_lag_months": int(max_lag), "seasons": seasons, "alpha": alpha, "formula": FORMULA.replace(RESPONSE_COL, "response")}
+           "max_lag_months": int(max_lag), "seasons": seasons, "alpha": alpha, "formula": FORMULA.replace(RESPONSE_COL, "response"),
+           "shared_measurements": int((post["month"].value_counts() > 1).sum()) if len(post) else 0}
     short = [s for s, n in seasons.items() if n < MIN_PER_SEASON]
     if out["n_events"] < MIN_EVENTS:
         out["reason"] = f"it needs at least {MIN_EVENTS} events with a measurement after them, and the study has {out['n_events']}"
@@ -325,42 +369,45 @@ def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.D
                          + ", ".join(f"{s.lower()} has {seasons[s]}" for s in short))
     if out["reason"]:
         return None, out
+    intensities = post.drop_duplicates("event_id")["intensity_max"].to_numpy(float)
+    grid = [(p, float(np.percentile(intensities, p))) for p in INTENSITY_PERCENTILES]
+    median = grid[1][1]
+    # centred, so that the tested terms are the quantities shown: the monthly change at the median intensity, and the effect of
+    # intensity in the first month after the event
+    centred = post.assign(intensity_max=post["intensity_max"] - median, lag_post_end=post["lag_post_end"] - 1)
+    out["centring"] = {"intensity_max": median, "lag_post_end": 1}
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            fit = _fit(post)
-    except (np.linalg.LinAlgError, ValueError) as e:
-        out["reason"] = f"the model could not be fitted ({type(e).__name__}: {e})"
+            fit = _fit(centred)
+    except np.linalg.LinAlgError:
+        out["reason"] = REASON_DEGENERATE
         return None, out
+    except ValueError:
+        out["reason"] = "the model could not be fitted with these data"
+        return None, out
+    ratio = float(np.asarray(fit.cov_re).ravel()[0]) / float(fit.scale) if float(fit.scale) > 0 else 0.0
     pvalues = {k: float(v) for k, v in fit.pvalues.items()}
+    if ratio < MIN_VARIANCE_RATIO or any(not np.isfinite(pvalues.get(t, np.nan)) for t in TESTED_TERMS):
+        out["reason"] = REASON_DEGENERATE      # decided on the estimate, the same text whichever way the optimiser stopped
+        return None, out
     if not fit.converged:
         out["reason"] = "the fit did not converge, so its coefficients are not reported"
         return None, out
-    if any(not np.isfinite(pvalues.get(t, np.nan)) for t in TESTED_TERMS):
-        out["reason"] = ("the variance between events is estimated at zero (the fit is on the edge of what the model allows), "
-                         "so the standard errors of the tested terms cannot be computed"
-                         if float(np.asarray(fit.cov_re).ravel()[0]) <= 1e-10 else
-                         "the standard errors of the tested terms could not be computed")
-        return None, out
     params = {k: float(v) for k, v in fit.params.items()}
-    intensities = post.drop_duplicates("event_id")["intensity_max"].to_numpy(float)
-    grid = [(p, float(np.percentile(intensities, p))) for p in INTENSITY_PERCENTILES]
     weights = {s: n / len(post) for s, n in seasons.items()}
     season_effect = sum(w * params.get(f"C(season)[T.{s}]", 0.0) for s, w in weights.items())
     duration, time_index = float(post["duration_days"].median()), float(post["time_index"].median())
-    median = grid[1][1]
     tests = []
     for term in TESTED_TERMS:
         p_bonf = min(1.0, pvalues[term] * len(TESTED_TERMS))
         t = {"term": term, "coef": params[term], "p": pvalues[term], "p_bonferroni": p_bonf, "significant": bool(p_bonf < alpha)}
-        if term == "lag_post_end":
-            t["slope_at_median"] = params[term] + params["lag_post_end:intensity_max"] * median
         tests.append(t)
     rows = [{"lag_post_end": lag, "intensity_percentile": pct, "intensity_max": inten,
-             "predicted_response": _predicted(params, lag, inten, duration, time_index, season_effect)}
+             "predicted_response": _predicted(params, lag - 1, inten - median, duration, time_index, season_effect)}
             for pct, inten in grid for lag in range(1, max_lag + 1)]
     out.update(status="fitted", converged=True, params=params, pvalues=pvalues,
-               bse={k: float(v) for k, v in fit.bse.items()}, tests=tests,
+               bse={k: float(v) for k, v in fit.bse.items()}, tests=tests, variance_ratio=ratio,
                intensity_grid=[{"percentile": p, "intensity_max": v} for p, v in grid], season_weights=weights,
                duration_days_median=duration, time_index_median=time_index)
     return pd.DataFrame(rows), out
@@ -397,6 +444,9 @@ def run_in_study(run):
                      "(events close in time are not independent)")
     if predictions is None:
         notes.append(f"mixed-effects model not fitted: {summary['reason']}")
+    elif summary["shared_measurements"]:
+        notes.append(f"mixed-effects model: {summary['shared_measurements']} measurements enter after more than one event "
+                     "(the model treats them as separate observations)")
     tests = info["lags_tested"] + (len(TESTED_TERMS) if predictions is not None else 0)
     return AnalysisOutcome(files=files, tests=tests, notes=notes)
 

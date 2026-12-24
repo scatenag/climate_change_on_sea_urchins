@@ -57,10 +57,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - The engine runs the family F4, events and years (M1.9, ADR-0025, choices PROVISIONAL): `mhw_lag_extra` (superposed epoch analysis
-  around the heatwave peaks, matched to the calendar month, against a null of the same calendar month in other years, lags corrected
-  with Benjamini-Hochberg; mixed-effects model of the months after each event, three tested terms with Bonferroni, predicted curves at
-  the 10th/50th/90th percentile of the events' intensity averaged over the seasons, no coefficient when the fit does not converge or is
-  on the boundary) and `mhw_lag_annual` (annual metrics of the complete years against the annual response of the years with enough
+  around the heatwave peaks, matched to the calendar month, against a null of the same calendar months in a nearby year, one shift per
+  peak year within ±5 years and balanced around it, its size measured on simulations without effect; lags corrected with
+  Benjamini-Hochberg; mixed-effects model of the months after each event, intensity centred at the events' median and months at the
+  first month after, three tested terms with Bonferroni, predicted curves at the 10th/50th/90th percentile of the events' intensity
+  averaged over the seasons, measurements shared by events counted, no coefficient when the fit does not converge or the variance
+  between events is zero, with one fixed reason on every machine) and `mhw_lag_annual` (annual metrics of the complete years against the annual response of the years with enough
   measured months, lags 0..k years by the year, the strongest cell searched only in the study's adverse direction, said when there is
   none). New optional fields `analysis.sea` (`lags_before_months` 6, `bootstrap` 999) and `analysis.annual` (`years`,
   `min_response_months` 6, `max_lag_years` 3). Panels in "Heatwaves and response" with the charts of the case's dashboard (composite
