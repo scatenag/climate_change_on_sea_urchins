@@ -257,6 +257,9 @@ class ResponseSpec(BaseModel):
     aggregation: ResponseAggregationSpec | None = None
     imputation: ImputationSpec | None = None
     contaminant: ContaminantSpec | None = None
+    assay_water: Literal["site_natural_seawater", "other_natural_seawater", "artificial_seawater"] | None = Field(
+        default=None, description="The water the assays were run in. The copper speciation of the generic engine runs only "
+        "with natural seawater of the site (the pH of the site is then the pH of the assays); absent: not declared.")
 
     @field_validator("split_date")
     @classmethod
@@ -335,6 +338,57 @@ class MhwClimatologySpec(BaseModel):
     baseline_end_year: int
 
 
+class ThermalThresholdMMM(BaseModel):
+    """The threshold of the thermal dose from the site's own SST: the maximum of the monthly-mean climatology of the
+    baseline years (MMM, as for the Degree Heating Weeks) plus an offset. A threshold of the site, not of the species."""
+    model_config = ConfigDict(extra="forbid")
+    method: Literal["climatology_mmm"]
+    offset_degC: float = Field(default=0.0, ge=-5, le=5, description="Added to the MMM.")
+
+
+class ThermalThresholdDeclared(BaseModel):
+    """A threshold the study declares (for example a physiological threshold of the species), with its source."""
+    model_config = ConfigDict(extra="forbid")
+    method: Literal["declared"]
+    value_degC: float = Field(..., ge=-2, le=40)
+    source: str = Field(..., min_length=1, max_length=300,
+                        description="Where the value comes from (a reference): text shown with the results, never interpreted.")
+
+
+class ThermalDoseSpec(BaseModel):
+    """Choices of the cumulative thermal dose (thermal_legacy in the generic engine, M1-9-METODO §13, PROVISIONAL)."""
+    model_config = ConfigDict(extra="forbid")
+    threshold: Annotated[ThermalThresholdMMM | ThermalThresholdDeclared, Field(discriminator="method")] = Field(
+        default_factory=lambda: ThermalThresholdMMM(method="climatology_mmm"),
+        description="Default: the MMM of the baseline (climatology_mmm, offset 0).")
+    windows_months: list[int] = Field(default=[12, 24, 36], min_length=1, max_length=10,
+                                      description="Trailing windows (months) the dose is summed over; two tests each.")
+    min_window_coverage: float = Field(default=1.0, ge=0.5, le=1.0, description="Share of a window's days the daily SST "
+                                       "must cover; below it the dose of that month is missing.")
+    sensitivity_offsets_degC: list[float] = Field(default=[-2.0, -1.0, 0.0, 1.0, 2.0], min_length=1, max_length=11,
+                                                  description="Thresholds around the chosen one, at every window (descriptive).")
+    ols_covariance: Literal["HAC", "nonrobust"] = Field(default="HAC", description="Standard errors of the partial OLS: "
+                                                        "HAC (Newey-West) or ordinary.")
+
+    @field_validator("windows_months")
+    @classmethod
+    def _windows(cls, v: list[int]) -> list[int]:
+        if any(w < 1 or w > 120 for w in v):
+            raise ValueError("windows_months must be between 1 and 120 months")
+        if len(set(v)) != len(v):
+            raise ValueError("windows_months lists a window more than once")
+        return sorted(v)
+
+    @field_validator("sensitivity_offsets_degC")
+    @classmethod
+    def _offsets(cls, v: list[float]) -> list[float]:
+        if any(abs(o) > 5 for o in v):
+            raise ValueError("sensitivity_offsets_degC must be between -5 and 5")
+        if len(set(v)) != len(v):
+            raise ValueError("sensitivity_offsets_degC lists an offset more than once")
+        return sorted(v)
+
+
 class AnalysisSpec(BaseModel):
     """Choices of the lagged-correlation analysis that were constants in the code (invariant 6)."""
     model_config = ConfigDict(extra="forbid")
@@ -342,6 +396,8 @@ class AnalysisSpec(BaseModel):
                                 "number of tests declared in the results comes from it.")
     seed: int = Field(default=0, ge=0, description="The one seed of every random step of the analyses (bootstrap, "
                       "surrogates, machine learning) of the generic engine.")
+    thermal_dose: ThermalDoseSpec = Field(default_factory=ThermalDoseSpec, description="The cumulative thermal dose "
+                                          "(generic engine).")
 
 
 class StudySpec(BaseModel):

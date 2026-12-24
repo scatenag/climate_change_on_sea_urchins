@@ -18,6 +18,10 @@
           "minimum": 0,
           "title": "Seed",
           "type": "integer"
+        },
+        "thermal_dose": {
+          "$ref": "#/$defs/ThermalDoseSpec",
+          "description": "The cumulative thermal dose (generic engine)."
         }
       },
       "title": "AnalysisSpec",
@@ -459,6 +463,24 @@
             }
           ],
           "default": null
+        },
+        "assay_water": {
+          "anyOf": [
+            {
+              "enum": [
+                "site_natural_seawater",
+                "other_natural_seawater",
+                "artificial_seawater"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The water the assays were run in. The copper speciation of the generic engine runs only with natural seawater of the site (the pH of the site is then the pH of the assays); absent: not declared.",
+          "title": "Assay Water"
         }
       },
       "required": [
@@ -529,6 +551,138 @@
         "missing_months"
       ],
       "title": "TemperatureCovariateSpec",
+      "type": "object"
+    },
+    "ThermalDoseSpec": {
+      "additionalProperties": false,
+      "description": "Choices of the cumulative thermal dose (thermal_legacy in the generic engine, M1-9-METODO \u00a713, PROVISIONAL).",
+      "properties": {
+        "threshold": {
+          "description": "Default: the MMM of the baseline (climatology_mmm, offset 0).",
+          "discriminator": {
+            "mapping": {
+              "climatology_mmm": "#/$defs/ThermalThresholdMMM",
+              "declared": "#/$defs/ThermalThresholdDeclared"
+            },
+            "propertyName": "method"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ThermalThresholdMMM"
+            },
+            {
+              "$ref": "#/$defs/ThermalThresholdDeclared"
+            }
+          ],
+          "title": "Threshold"
+        },
+        "windows_months": {
+          "default": [
+            12,
+            24,
+            36
+          ],
+          "description": "Trailing windows (months) the dose is summed over; two tests each.",
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Windows Months",
+          "type": "array"
+        },
+        "min_window_coverage": {
+          "default": 1.0,
+          "description": "Share of a window's days the daily SST must cover; below it the dose of that month is missing.",
+          "maximum": 1.0,
+          "minimum": 0.5,
+          "title": "Min Window Coverage",
+          "type": "number"
+        },
+        "sensitivity_offsets_degC": {
+          "default": [
+            -2.0,
+            -1.0,
+            0.0,
+            1.0,
+            2.0
+          ],
+          "description": "Thresholds around the chosen one, at every window (descriptive).",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 11,
+          "minItems": 1,
+          "title": "Sensitivity Offsets Degc",
+          "type": "array"
+        },
+        "ols_covariance": {
+          "default": "HAC",
+          "description": "Standard errors of the partial OLS: HAC (Newey-West) or ordinary.",
+          "enum": [
+            "HAC",
+            "nonrobust"
+          ],
+          "title": "Ols Covariance",
+          "type": "string"
+        }
+      },
+      "title": "ThermalDoseSpec",
+      "type": "object"
+    },
+    "ThermalThresholdDeclared": {
+      "additionalProperties": false,
+      "description": "A threshold the study declares (for example a physiological threshold of the species), with its source.",
+      "properties": {
+        "method": {
+          "const": "declared",
+          "title": "Method",
+          "type": "string"
+        },
+        "value_degC": {
+          "maximum": 40,
+          "minimum": -2,
+          "title": "Value Degc",
+          "type": "number"
+        },
+        "source": {
+          "description": "Where the value comes from (a reference): text shown with the results, never interpreted.",
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "value_degC",
+        "source"
+      ],
+      "title": "ThermalThresholdDeclared",
+      "type": "object"
+    },
+    "ThermalThresholdMMM": {
+      "additionalProperties": false,
+      "description": "The threshold of the thermal dose from the site's own SST: the maximum of the monthly-mean climatology of the\nbaseline years (MMM, as for the Degree Heating Weeks) plus an offset. A threshold of the site, not of the species.",
+      "properties": {
+        "method": {
+          "const": "climatology_mmm",
+          "title": "Method",
+          "type": "string"
+        },
+        "offset_degC": {
+          "default": 0.0,
+          "description": "Added to the MMM.",
+          "maximum": 5,
+          "minimum": -5,
+          "title": "Offset Degc",
+          "type": "number"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "ThermalThresholdMMM",
       "type": "object"
     },
     "VariableSpec": {
