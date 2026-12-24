@@ -11,7 +11,11 @@ into an error message (every message goes through the masking of `download`). Th
 them in a file, is never used. The local variables that hold them are deleted as soon as the call returns. The download
 runs in the callback, in this process and in the script thread of the session, and does not hold the global lock (it
 lasts tens of seconds); the short numeric work of the view (heatwave detection) takes the lock for its own duration only,
-once per download."""
+once per download.
+
+The map (M1.14). A click on it writes the clicked latitude and longitude into the two coordinate fields, in the map's own
+callback, before the fields are drawn; the fields stay, so the user can correct them, and a point outside the product is
+refused by the same validation as a typed one. The map's state holds the last click only: it never sees the credentials."""
 from __future__ import annotations
 
 import dataclasses
@@ -22,8 +26,10 @@ import shutil
 import time
 from dataclasses import dataclass
 
+import folium
 import pandas as pd
 import streamlit as st
+from streamlit_folium import st_folium
 
 from . import RERUN_LOCK, analyses, baseline, catalog, dataset_builder, download, step_run
 from .study_spec import AnalysisSpec, SiteSpec
@@ -33,6 +39,7 @@ EXTRA_MODULES = ("copernicusmarine", "xarray", "h5netcdf", "h5py")
 BBOX_DELTA = 0.1                    # degrees around the site: the temperature is the mean over the sea cells of this box
 USER_KEY, PW_KEY = "s1_user", "s1_pw"
 VARIABLES_KEY = "s1_variables"
+MAP_KEY = "s1_map"
 VARIABLES_LABEL = "Monthly variables to download with the temperature (optional)"
 _DECIMAL = re.compile(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)", re.ASCII)
 _YEAR = re.compile(r"\d{4}", re.ASCII)
@@ -152,6 +159,54 @@ def parse_inputs(lat, lon, name, base_start, base_end, first_year, coverage) -> 
         return None, errors, warnings
     site = SiteSpec(id="site", lat=values["latitude"], lon=values["longitude"], name=name, bbox_delta=BBOX_DELTA)
     return SiteInputs(site, (int(base_start), int(base_end)), year), errors, warnings
+
+
+def clicked_coordinates(value) -> tuple[str, str] | None:
+    """The (latitude, longitude) text of the map's last click, as the coordinate fields take it, or None without a click."""
+    click = (value or {}).get("last_clicked")
+    if not click:
+        return None
+    return f"{click['lat']:.4f}", f"{click['lng']:.4f}"
+
+
+def apply_click(state, value) -> None:
+    """Write the map's last click into the two coordinate fields of `state`, and nothing else."""
+    coordinates = clicked_coordinates(value)
+    if coordinates is not None:
+        state["s1_lat"], state["s1_lon"] = coordinates
+
+
+def _on_map_click() -> None:
+    apply_click(st.session_state, st.session_state.get(MAP_KEY))
+
+
+def _point(lat, lon) -> tuple[float, float] | None:
+    """The point the coordinate fields hold, if both are valid numbers (the domain is checked by `parse_inputs`)."""
+    try:
+        return parse_coordinate(lat, "latitude", -90, 90), parse_coordinate(lon, "longitude", -180, 180)
+    except InputError:
+        return None
+
+
+def _site_map(variable) -> None:
+    """The map to click: the product's domain, and the chosen point with the box whose sea cells are averaged."""
+    d = variable.domain
+    fig = folium.Map(location=[(d.lat_min + d.lat_max) / 2, (d.lon_min + d.lon_max) / 2], zoom_start=5)
+    folium.Rectangle([[d.lat_min, d.lon_min], [d.lat_max, d.lon_max]], color="#555555", weight=2, dash_array="6",
+                     interactive=False).add_to(fig)
+    chosen = folium.FeatureGroup(name="site")
+    point = _point(st.session_state.get("s1_lat"), st.session_state.get("s1_lon"))
+    if point is not None:
+        lat, lon = point
+        folium.Marker([lat, lon]).add_to(chosen)
+        folium.Rectangle([[lat - BBOX_DELTA, lon - BBOX_DELTA], [lat + BBOX_DELTA, lon + BBOX_DELTA]], color="#d62728", weight=2,
+                         interactive=False).add_to(chosen)
+    st_folium(fig, key=MAP_KEY, feature_group_to_add=chosen, returned_objects=["last_clicked"], on_change=_on_map_click,
+              height=450, use_container_width=True, wrap_longitude=True)
+    st.caption(f"Click on the sea to choose the site, or type its coordinates below. The dashed rectangle is the domain of the "
+               f"product: a point outside it is refused, and so is, inside it, a point on land or in a sea the product does not "
+               f"cover (the Black Sea, for example). The red square is the box of {BBOX_DELTA} degrees around the site whose "
+               f"sea cells are averaged.")
 
 
 # ── the download ─────────────────────────────────────────────────────────────────────────────────
@@ -339,6 +394,7 @@ def render(ctx) -> None:
         st.info(suggestion.note)
     variable = catalog.get(CATALOG_ID)
 
+    _site_map(variable)
     lat = st.text_input("Latitude (degrees north)", key="s1_lat", placeholder="e.g. 43.43")
     lon = st.text_input("Longitude (degrees east)", key="s1_lon", placeholder="e.g. 10.40")
     name = st.text_input("Name of the site", key="s1_name")
@@ -365,8 +421,6 @@ def render(ctx) -> None:
         inputs = dataclasses.replace(inputs, variables=chosen_variables(chosen))
     for w in warnings:
         st.warning(w)
-    if inputs is not None:
-        st.map(pd.DataFrame({"lat": [inputs.site.lat], "lon": [inputs.site.lon]}), zoom=6)
 
     with st.form("s1_credentials", clear_on_submit=True):
         st.text_input("Copernicus username", key=USER_KEY)
