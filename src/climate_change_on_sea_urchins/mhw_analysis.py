@@ -496,21 +496,38 @@ def heatwave_minimums(full: pd.DataFrame, events: pd.DataFrame) -> dict:
     return {"events": int(len(events)), "driver_months": months, "driver_nonzero_months": nonzero}
 
 
-def _lag_table(raw: pd.DataFrame, response_label: str, adverse_sign: int, *, bh: bool) -> pd.DataFrame:
-    """The engine's columns on a ccf_at_lags table: the response under its label, BH within each variable (when the family
-    is inferential), the smallest detectable |r| for the pairs of each lag, r in the adverse direction for the response."""
+TEMPERATURE = "Temperature"     # the dataset's monthly mean of the daily SST the heatwaves are detected from
+TEMPERATURE_REASON = ("left out: it is the monthly mean of the same daily sea-surface temperature the heatwaves are detected "
+                      "from, so its correlation with the heatwave intensity is circular")
+
+
+def _bh(p: pd.Series) -> pd.Series:
+    out = pd.Series(np.nan, index=p.index)
+    ok = p.notna()
+    if ok.any():
+        out[ok] = multipletests(p[ok], method="fdr_bh")[1]
+    return out
+
+
+def _lag_table(raw: pd.DataFrame, adverse_sign: int, *, bh: bool) -> pd.DataFrame:
+    """The engine's columns on a ccf_at_lags table (variables by their id; the response is `response`): BH within each
+    variable and BH over every test of the table together (when the family is inferential), the smallest detectable |r| for
+    the pairs of each lag, r in the adverse direction for the response."""
     from .study_frames import min_detectable_r
     out = raw.copy()
-    out["variable"] = out["variable"].replace({RESPONSE_COL: response_label})
     if bh:
         out["p_bh"] = np.nan
         for _, idx in out.groupby("variable", sort=False).groups.items():
-            ok = out.loc[idx, "p_value"].notna()
-            if ok.any():
-                out.loc[ok[ok].index, "p_bh"] = multipletests(out.loc[ok[ok].index, "p_value"], method="fdr_bh")[1]
+            out.loc[idx, "p_bh"] = _bh(out.loc[idx, "p_value"])
+        out["p_bh_all"] = _bh(out["p_value"])
     out["min_detectable_r"] = [min_detectable_r(int(n)) if n >= MIN_PAIRS else np.nan for n in out["n"]]
-    out["r_toward_adverse"] = np.where(out["variable"] == response_label, adverse_sign * out["spearman_r"], np.nan)
+    out["r_toward_adverse"] = np.where(out["variable"] == RESPONSE_COL, adverse_sign * out["spearman_r"], np.nan)
     return out
+
+
+def _untested_reason(n: int) -> str:
+    return (f"fewer than {MIN_PAIRS} pairs ({n})" if n < MIN_PAIRS else
+            f"{n} pairs, but one of the two series has the same value in all of them: no rank correlation")
 
 
 def _span(run_frame: pd.DataFrame) -> dict:
@@ -536,31 +553,37 @@ def run_in_study(run):
     from .run_study import consecutive_real_difference
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome, longest_contiguous_run
     f, L = run.frames, run.spec.analysis.max_lag_months
-    label, sign = run.response.label, run.adverse_sign
+    sign = run.adverse_sign
     full = f.full.sort_values("Datetime").reset_index(drop=True)
     counts = heatwave_minimums(full, f.events)
     real = full[RESPONSE_COL].where(~full[IMPUTED_COL].astype(bool))
-    targets = [*f.variables, RESPONSE_COL]
+    variables = [c for c in f.variables if c != TEMPERATURE]
+    targets = [*variables, RESPONSE_COL]
+    excluded = [{"variable": TEMPERATURE, "reason": TEMPERATURE_REASON}] if TEMPERATURE in f.variables else []
 
-    levels = full[["Datetime", DRIVER, *f.variables]].copy()
+    levels = full[["Datetime", DRIVER, *variables]].copy()
     levels[RESPONSE_COL] = real
     diff = levels[["Datetime"]].copy()
-    for c in (DRIVER, *f.variables):
+    for c in (DRIVER, *variables):
         diff[c] = full[c].diff()          # rows are consecutive months: a difference across a missing month is missing
     diff[RESPONSE_COL] = consecutive_real_difference(full, RESPONSE_COL, IMPUTED_COL)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        ccf_lev = _lag_table(ccf_at_lags(levels, DRIVER, targets, L), label, sign, bh=False)
-        ccf_dif = _lag_table(ccf_at_lags(diff, DRIVER, targets, L), label, sign, bh=True)
+        ccf_lev = _lag_table(ccf_at_lags(levels, DRIVER, targets, L), sign, bh=False)
+        ccf_dif = _lag_table(ccf_at_lags(diff, DRIVER, targets, L), sign, bh=True)
     if ccf_dif["p_value"].notna().sum() == 0:
         raise AnalysisNotApplicable(f"no lag has {MIN_PAIRS} pairs of consecutive months for any variable")
-    not_performed = [{"family": "first differences", "variable": r.variable, "lag": int(r.lag), "n": int(r.n),
-                      "reason": f"fewer than {MIN_PAIRS} pairs ({int(r.n)})"} for r in ccf_dif[ccf_dif["p_value"].isna()].itertuples()]
+    not_performed = [{"family": f"first differences: {r.variable}", "lag": int(r.lag), "n": int(r.n), "reason": _untested_reason(int(r.n))}
+                     for r in ccf_dif[ccf_dif["p_value"].isna()].itertuples()]
+    families = [{"id": f"first differences: {v}", "inferential": True, "correction": "Benjamini-Hochberg within the family",
+                 "declared": L + 1, "performed": int(sub["p_value"].notna().sum()),
+                 "significant": int((sub["p_bh"] < ALPHA).sum())} for v, sub in ccf_dif.groupby("variable", sort=False)]
+    families += [{"id": f"levels: {v}", "inferential": False, "correction": None, "declared": 0, "performed": 0,
+                  "reason": "descriptive: trend and season are shared"} for v in targets]
 
     granger, granger_state = {}, {}
     min_granger = max(3 * L, 2 * L + 31)
     for target in targets:
-        name = label if target == RESPONSE_COL else target
         frame = pd.DataFrame({"Datetime": full["Datetime"], "x": full[DRIVER], "y": real if target == RESPONSE_COL else full[target]})
         stretch = longest_contiguous_run(frame, ["x", "y"])
         state = _span(stretch)
@@ -572,11 +595,17 @@ def run_in_study(run):
             data = pd.concat([stretch["y"].diff(), stretch["x"].diff()], axis=1).dropna()
             data.columns = ["y", "x"]
             try:
-                granger[name] = granger_pvalues(data, L)
+                granger[target] = granger_pvalues(data, L)
                 state.update(status="runs")
             except Exception as e:          # said on the page, never dropped
                 state.update(status="failed", reason=f"{type(e).__name__}: {e}")
-        granger_state[name] = state
+        granger_state[target] = state
+        g = granger.get(target)
+        families.append({"id": f"Granger: {target}", "inferential": True, "correction": "Benjamini-Hochberg within the family",
+                         "declared": L, "performed": len(g["p"]) if g else 0,
+                         "significant": sum(p < ALPHA for p in g["p_fdr"].values()) if g else 0})
+        if not g:
+            not_performed.append({"family": f"Granger: {target}", "lag": None, "n": state["months"], "reason": state["reason"]})
 
     ardl_state = {"response_lags": run.spec.analysis.mhw_lags.ardl_response_lags, "exog_lags": L}
     min_ardl = 5 * (L + 5)
@@ -607,15 +636,19 @@ def run_in_study(run):
     performed_granger = sum(len(g["p"]) for g in granger.values())
     summary = {
         "driver": DRIVER, "driver_label": DRIVER_LABEL, "max_lag_months": L, "alpha": ALPHA, "min_pairs": MIN_PAIRS, **counts,
+        "excluded": excluded,
         "ccf_levels": {"inferential": False, "reason": "levels share trend and seasonal cycle: their p values are not a test of "
                                                         "a lagged effect"},
-        "ccf_diff": {"inferential": True, "correction": "Benjamini-Hochberg within each variable",
-                     "pairs": "consecutive months; for the response both months measured", "tests": performed_ccf},
+        "ccf_diff": {"inferential": True, "correction": "Benjamini-Hochberg within each variable, and over all its tests together",
+                     "pairs": "consecutive months; for the response both months measured", "tests": performed_ccf,
+                     "significant_within": int((ccf_dif["p_bh"] < ALPHA).sum()),
+                     "significant_all": int((ccf_dif["p_bh_all"] < ALPHA).sum())},
         "prewhitening": {"status": "not_performed", "reason": PREWHITENING_REASON},
         "granger": {"min_months": min_granger, "correction": "Benjamini-Hochberg within each variable", "tests": performed_granger,
                     "variables": granger_state},
         "ardl": {"min_months": min_ardl, **ardl_state},
-        "tests": {"performed": performed_ccf + performed_granger, "not_performed": not_performed},
+        "tests": {"declared": len(targets) * (2 * L + 1), "performed": performed_ccf + performed_granger,
+                  "not_performed": not_performed, "families": families},
     }
     ccf_lev.to_csv(run.out / "ccf_results.csv", index=False)
     ccf_dif.to_csv(run.out / "ccf_results_diff.csv", index=False)
@@ -627,8 +660,11 @@ def run_in_study(run):
     (run.out / "mhw_analysis_summary.json").write_text(json.dumps(summary, indent=2))
     files.append("mhw_analysis_summary.json")
     notes = ["ARIMA pre-whitened correlation: " + PREWHITENING_REASON + "."]
-    if not_performed:
-        notes.append(f"{len(not_performed)} lag(s) of the first differences not tested: fewer than {MIN_PAIRS} pairs.")
+    if excluded:
+        notes.append("The monthly temperature is " + TEMPERATURE_REASON + ".")
+    untested = sum(1 for x in not_performed if x["family"].startswith("first differences"))
+    if untested:
+        notes.append(f"{untested} lag(s) of the first differences not tested (the reasons are in the summary file).")
     return AnalysisOutcome(files=files, tests=summary["tests"]["performed"], notes=notes)
 
 
