@@ -373,6 +373,24 @@ def test_the_speciation_sentence_and_the_attribution_come_from_the_values():
     assert att.loc["literature factor", "explained by the pH (points)"] == pytest.approx(30 * 0.132)
     assert att.loc["literature factor", "not explained (points)"] == pytest.approx(30 * (1 - 0.132))
     assert att.loc["carbonate model", "p (Bonferroni over 2)"] == 2e-5
+    assert cu_panel.split_text({"split_date_basis": "estimated_from_this_series"}).endswith("the p values are optimistic.")
+    assert cu_panel.split_text({"split_date_basis": "external"}).startswith("The split date is external")
+    assert cu_panel.split_text({"split_date_basis": None}).startswith("The study does not say how")
+
+
+def test_the_alpha_of_the_study_decides_the_decline_and_the_windows(tmp_path):
+    # a modest decline: below 0.05, not below 0.001
+    weak = lambda m, s: 40 - 1.6 * (m >= pd.Timestamp(SPLIT)) + np.random.default_rng(4).normal(0, 3, len(m))
+    out = _run(_write(tmp_path / "a", response=weak))
+    p = json.loads((out / "cu_speciation_summary.json").read_text())["nominal_decline_mannwhitney_p"]
+    assert 0.001 < p < 0.05
+    spec, inputs, out2 = _write(tmp_path / "b", response=weak)
+    d = yaml.safe_load(spec.read_text())
+    d.setdefault("analysis", {})["alpha"] = 0.001
+    spec.write_text(yaml.safe_dump(d, sort_keys=False))
+    out2 = _run((spec, inputs, out2))
+    assert _states(out2)["cu_speciation"]["status"] == "not_applicable" and "not below 0.001" in _states(out2)["cu_speciation"]["reasons"][0]
+    assert json.loads((out2 / "thermal_legacy_summary.json").read_text())["alpha"] == 0.001
 
 
 def test_the_panels_of_the_family_render_from_the_files_of_a_real_run(tmp_path):

@@ -213,7 +213,6 @@ CONCENTRATION_UNITS = frozenset({"ng/L", "ug/L", "mg/L", "g/L", "nmol/L", "umol/
                                  "ug/kg", "mg/kg"})
 AMBIGUOUS_UNITS = frozenset({"ppb", "ppm", "ppt"})
 MIN_MONTHS_PER_SIDE = 12
-ALPHA = 0.05
 WATER = {"other_natural_seawater": "natural seawater from elsewhere", "artificial_seawater": "artificial seawater"}
 
 
@@ -259,7 +258,7 @@ def run_in_study(run):
     of the site could explain through the speciation of copper, with Livorno's decomposition (`decompose`). It runs only
     under the conditions of `conditions`, with at least MIN_MONTHS_PER_SIDE measured months with pH, temperature and
     salinity on each side of the split date, and only when the response declines: the mean falls after the split date
-    and a one-sided Mann-Whitney (before > after) has p < ALPHA. Otherwise there is no decline to share out, and the
+    and a one-sided Mann-Whitney (before > after) has p below the study's `analysis.alpha`. Otherwise there is no decline to share out, and the
     analysis is off with the reason. Three tests: that one and the two on the corrected series (Bonferroni over 2)."""
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome
     response = run.response
@@ -275,9 +274,10 @@ def run_in_study(run):
     pre, post = d.loc[d["Datetime"] < split, "response"], d.loc[d["Datetime"] >= split, "response"]
     decline = float(_decline_pct(pre, post))
     p_decline = float(stats.mannwhitneyu(pre, post, alternative="greater")[1])
-    if not (decline > 0 and p_decline < ALPHA):
+    alpha = run.spec.analysis.alpha
+    if not (decline > 0 and p_decline < alpha):
         raise AnalysisNotApplicable(f"the response does not decline after the split date (mean change {-decline:+.1f}%, "
-                                    f"one-sided Mann-Whitney p = {p_decline:.3g}, not below {ALPHA}): there is no decline "
+                                    f"one-sided Mann-Whitney p = {p_decline:.3g}, not below {alpha:g}): there is no decline "
                                     "to share out between the pH and the rest")
     out, summary = decompose(d, split, "response", response.label)
     before = out["Datetime"] < split
@@ -286,7 +286,7 @@ def run_in_study(run):
         "means_before_after": {k: [float(out.loc[before, c].mean()), float(out.loc[~before, c].mean())]
                                for k, c in (("nominal", label), ("carbonate", f"{label}_bio"), ("literature", f"{label}_bio_lit"))},
         "response_unit": response.unit, "adverse_direction": response.adverse_direction, "assay_water": response.assay_water,
-        "split_date": response.split_date, "alpha": ALPHA,
+        "split_date": response.split_date, "split_date_basis": response.split_date_basis, "alpha": alpha,
         "nominal_decline_mannwhitney_p": p_decline,
         "biological_residual_mannwhitney_p_bonferroni": min(1.0, 2 * summary["biological_residual_mannwhitney_p"]),
         "biological_residual_mannwhitney_p_literature_bonferroni": min(1.0, 2 * summary["biological_residual_mannwhitney_p_literature"]),

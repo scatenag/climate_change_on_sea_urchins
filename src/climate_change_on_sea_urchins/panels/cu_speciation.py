@@ -142,5 +142,14 @@ def render(out: Path, state: dict) -> None:
                f"assays in natural seawater of the site, as the study declares; the pH is that of the model cell nearest the "
                f"site, not measured in the assays; alkalinity {s['alkalinity']}. Measured months {s['first_month']} to "
                f"{s['last_month']}: {s['n_pre']} before and {s['n_post']} after the split date. The p values compare "
-               "autocorrelated months on the two sides of a date: read them as descriptive, and as optimistic if the date "
-               "was chosen from this same series.")
+               "autocorrelated months on the two sides of a date: read them as descriptive. " + split_text(s))
+
+
+def split_text(s: dict) -> str:
+    """What the declared basis of the split date means for the p values."""
+    basis = s.get("split_date_basis")
+    if basis == "estimated_from_this_series":
+        return "The split date was estimated from this same series: the p values are optimistic."
+    if basis == "external":
+        return "The split date is external to these data (an event known beforehand)."
+    return "The study does not say how the split date was chosen: if it was estimated from this same series, the p values are optimistic."

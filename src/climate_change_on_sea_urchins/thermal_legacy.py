@@ -345,7 +345,6 @@ def run_threshold_sensitivity(*, results, window=None, thresholds=THRESHOLD_SENS
 
 MIN_ASSAYS = 30          # assays with the window covered: OLS with 3 parameters and a detrended Spearman need this many
 MIN_YEARS_ABOVE = 2      # distinct years with a day above the threshold: otherwise the dose is 0 almost everywhere
-ALPHA = 0.05
 
 
 def climatology_mmm(sst, baseline):
@@ -432,7 +431,8 @@ def run_in_study(run):
         raise AnalysisNotApplicable("no window can be tested: " + "; ".join(f"{w['window_months']} months: {w['reason']}" for w in not_tested))
 
     res = pd.DataFrame(rows)
-    robust, suggestive, not_surviving, verdict = classify(res, sign, ALPHA)
+    alpha = run.spec.analysis.alpha
+    robust, suggestive, not_surviving, verdict = classify(res, sign, alpha)
 
     sens_rows = []
     for win, ok in covered.items():
@@ -449,7 +449,7 @@ def run_in_study(run):
         tab = pd.DataFrame(part)
         tested = tab["detrended_p"].notna()
         if tested.any():
-            sub = sensitivity_survival(tab.loc[tested].copy(), sign, ALPHA)
+            sub = sensitivity_survival(tab.loc[tested].copy(), sign, alpha)
             tab = tab.join(sub[["p_bonferroni", "partial_p_bonferroni", "bonferroni_survives"]])
         else:
             tab = tab.assign(p_bonferroni=np.nan, partial_p_bonferroni=np.nan, bonferroni_survives=False)
@@ -467,7 +467,7 @@ def run_in_study(run):
         "threshold_C": thr, "threshold": threshold_doc,
         "windows_months": list(cfg.windows_months), "windows_tested": [int(r["window_months"]) for r in rows],
         "windows_not_tested": not_tested,
-        "min_window_coverage": cfg.min_window_coverage, "ols_covariance": cfg.ols_covariance, "alpha": ALPHA,
+        "min_window_coverage": cfg.min_window_coverage, "ols_covariance": cfg.ols_covariance, "alpha": alpha,
         "years_above_threshold": above, "n_assays": int(len(real)),
         "verdict": verdict, "windows_robust": robust, "windows_suggestive_rank_only": suggestive,
         "windows_not_surviving": not_surviving,

@@ -260,6 +260,10 @@ class ResponseSpec(BaseModel):
     assay_water: Literal["site_natural_seawater", "other_natural_seawater", "artificial_seawater"] | None = Field(
         default=None, description="The water the assays were run in. The copper speciation of the generic engine runs only "
         "with natural seawater of the site (the pH of the site is then the pH of the assays); absent: not declared.")
+    split_date_basis: Literal["estimated_from_this_series", "external"] | None = Field(
+        default=None, description="How the split date was chosen: estimated from this same series (the before/after p values "
+        "are then optimistic, because the date was chosen where the two sides differ most) or external to these data (an event "
+        "known beforehand). Absent: the outputs say it is not declared.")
 
     @field_validator("split_date")
     @classmethod
@@ -389,8 +393,16 @@ class ThermalDoseSpec(BaseModel):
         return sorted(v)
 
 
+class CorrelationsSpec(BaseModel):
+    """Choices of the correlations between trend components (generic engine, M1.9; PROVISIONAL, ADR-0025)."""
+    model_config = ConfigDict(extra="forbid")
+    response_presmoothing_months: int | None = Field(
+        default=None, ge=2, le=36, description="A centred moving average of this many months applied to the response before its "
+        "decomposition; absent: none (the trend of the decomposition is already a 2x12 moving average).")
+
+
 class AnalysisSpec(BaseModel):
-    """Choices of the lagged-correlation analysis that were constants in the code (invariant 6)."""
+    """Choices of the analyses that were constants in the code (invariant 6)."""
     model_config = ConfigDict(extra="forbid")
     max_lag_months: int = Field(default=12, ge=1, le=60, description="Lags 0..max_lag_months are tested; the "
                                 "number of tests declared in the results comes from it.")
@@ -398,6 +410,12 @@ class AnalysisSpec(BaseModel):
                       "surrogates, machine learning) of the generic engine.")
     thermal_dose: ThermalDoseSpec = Field(default_factory=ThermalDoseSpec, description="The cumulative thermal dose "
                                           "(generic engine).")
+    alpha: float = Field(default=0.05, ge=0.001, le=0.1, description="The significance level the texts and verdicts of the "
+                         "generic engine use.")
+    decomposition: Literal["additive", "multiplicative"] = Field(
+        default="additive", description="The model of the seasonal decomposition (period 12 months) of the generic engine. "
+        "Multiplicative only for series whose values are all above 0.")
+    correlations: CorrelationsSpec = Field(default_factory=CorrelationsSpec)
 
 
 class StudySpec(BaseModel):

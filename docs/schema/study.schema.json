@@ -2,7 +2,7 @@
   "$defs": {
     "AnalysisSpec": {
       "additionalProperties": false,
-      "description": "Choices of the lagged-correlation analysis that were constants in the code (invariant 6).",
+      "description": "Choices of the analyses that were constants in the code (invariant 6).",
       "properties": {
         "max_lag_months": {
           "default": 12,
@@ -22,6 +22,27 @@
         "thermal_dose": {
           "$ref": "#/$defs/ThermalDoseSpec",
           "description": "The cumulative thermal dose (generic engine)."
+        },
+        "alpha": {
+          "default": 0.05,
+          "description": "The significance level the texts and verdicts of the generic engine use.",
+          "maximum": 0.1,
+          "minimum": 0.001,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "decomposition": {
+          "default": "additive",
+          "description": "The model of the seasonal decomposition (period 12 months) of the generic engine. Multiplicative only for series whose values are all above 0.",
+          "enum": [
+            "additive",
+            "multiplicative"
+          ],
+          "title": "Decomposition",
+          "type": "string"
+        },
+        "correlations": {
+          "$ref": "#/$defs/CorrelationsSpec"
         }
       },
       "title": "AnalysisSpec",
@@ -52,6 +73,29 @@
         "name"
       ],
       "title": "ContaminantSpec",
+      "type": "object"
+    },
+    "CorrelationsSpec": {
+      "additionalProperties": false,
+      "description": "Choices of the correlations between trend components (generic engine, M1.9; PROVISIONAL, ADR-0025).",
+      "properties": {
+        "response_presmoothing_months": {
+          "anyOf": [
+            {
+              "maximum": 36,
+              "minimum": 2,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A centred moving average of this many months applied to the response before its decomposition; absent: none (the trend of the decomposition is already a 2x12 moving average).",
+          "title": "Response Presmoothing Months"
+        }
+      },
+      "title": "CorrelationsSpec",
       "type": "object"
     },
     "EnvironmentRef": {
@@ -481,6 +525,23 @@
           "default": null,
           "description": "The water the assays were run in. The copper speciation of the generic engine runs only with natural seawater of the site (the pH of the site is then the pH of the assays); absent: not declared.",
           "title": "Assay Water"
+        },
+        "split_date_basis": {
+          "anyOf": [
+            {
+              "enum": [
+                "estimated_from_this_series",
+                "external"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the split date was chosen: estimated from this same series (the before/after p values are then optimistic, because the date was chosen where the two sides differ most) or external to these data (an event known beforehand). Absent: the outputs say it is not declared.",
+          "title": "Split Date Basis"
         }
       },
       "required": [
