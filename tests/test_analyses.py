@@ -41,8 +41,13 @@ def test_every_analysis_module_of_the_pipeline_has_an_entry_and_nothing_else_has
 def test_ids_are_unique_and_there_is_one_generic_analysis_the_command_runs_and_one_that_needs_r():
     ids = [a.id for a in ANALYSES]
     assert len(ids) == len(set(ids))
-    assert [a.id for a in ANALYSES if a.in_command] == ["ccf_sst_anomaly"]
     assert [a.id for a in ANALYSES if a.needs.r] == ["dlnm"]
+
+
+def test_the_analyses_the_registry_says_the_command_runs_are_exactly_those_it_has_a_runner_for():
+    from climate_change_on_sea_urchins import run_study
+    assert {a.id for a in ANALYSES if a.in_command} == {"ccf_sst_anomaly"} | set(run_study.RUNNERS)
+    assert all(analyses.get(i).module == i for i in run_study.RUNNERS)
 
 
 def test_every_file_of_the_golden_master_belongs_to_exactly_one_analysis():
@@ -96,10 +101,11 @@ def test_the_variables_are_the_five_of_livornos_environment_and_come_from_the_ca
 
 # --- what a study is told -----------------------------------------------------------------------------------
 
-def test_with_everything_available_only_the_generic_analysis_runs_and_the_others_are_pending_not_on():
+def test_with_everything_available_the_analyses_of_the_command_run_and_the_others_are_pending_not_on():
     states = evaluate(**EVERYTHING)
-    assert [s["id"] for s in states if s["status"] == "runs"] == ["ccf_sst_anomaly"]
-    assert all(s["status"] == "pending" and s["reasons"] == [analyses.PENDING_REASON] for s in states if s["id"] != "ccf_sst_anomaly")
+    in_command = [a.id for a in ANALYSES if a.in_command]
+    assert [s["id"] for s in states if s["status"] == "runs"] == in_command
+    assert all(s["status"] == "pending" and s["reasons"] == [analyses.PENDING_REASON] for s in states if s["id"] not in in_command)
     assert [s["id"] for s in states] == [a.id for a in ANALYSES]
 
 

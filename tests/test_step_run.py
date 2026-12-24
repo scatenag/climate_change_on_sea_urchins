@@ -489,7 +489,7 @@ def test_the_result_page_lists_the_analyses_that_are_off_with_the_same_reasons_a
     assert table["analysis"].tolist() == [a["label"] for a in doc]                  # the order of the registry
     off = [a for a in doc if a["status"] == "not_applicable"]
     assert off and any("pH" in " ".join(a["reasons"]) for a in off)            # a study with the SST only has no pH
-    assert "Other analyses" in _shown(at)
+    assert "All the analyses of this tool" in _shown(at)
 
 
 def test_the_page_says_that_an_analysis_that_is_off_wrote_nothing_and_one_that_is_possible_is_not_yet_run(after_step1):
@@ -500,7 +500,7 @@ def test_the_page_says_that_an_analysis_that_is_off_wrote_nothing_and_one_that_i
 
 
 def test_the_states_are_the_same_words_in_the_table_and_in_the_function():
-    assert step_run.STATE_WORDS == {"runs": "ran", "pending": "possible, not run", "not_applicable": "off"}
+    assert step_run.STATE_WORDS == {"runs": "ran", "pending": "possible, not run", "not_applicable": "off", "failed": "failed"}
     table = step_run.analyses_table([{"id": "x", "label": "L", "status": "not_applicable", "reasons": ["a", "b"], "note": "n", "outputs": []}])
     assert table.iloc[0].to_dict() == {"analysis": "L", "state": step_run.STATE_WORDS["not_applicable"], "why": "a; b", "note": "n"}
     assert step_run.analyses_table([{"id": "x", "label": "L", "status": "runs", "reasons": [], "note": None, "outputs": []}]).iloc[0]["note"] == ""

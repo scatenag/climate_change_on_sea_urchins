@@ -1,0 +1,92 @@
+# 0025 — L'app generica completa come quella del caso, e il contratto del motore
+
+**Decisioni del proprietario del 24/12/2026.** Rivede ADR-0023 per le quattro analisi che restavano fuori dal motore. Il contratto
+tecnico del motore (sotto, «Come») è una scelta di realizzazione, **PROVVISORIA** come ogni scelta di metodo che le singole PR
+faranno per generalizzare le analisi: si segnano nelle PR e in questo ADR, e il proprietario le conferma dopo.
+
+## Contesto
+
+Il proprietario ha provato l'app generica con dati sintetici: funziona, ma mostra solo la correlazione ritardata. L'obiettivo
+diventa un'app generica completa come quella del caso dei ricci, con tutti i grafici e le analisi disponibili, facile da usare per
+un biologo (presentazione, tutorial, grafica curata), e la scelta del sito con un clic sulla mappa.
+
+## Decisioni del 24/12
+
+- **Tutte le analisi nel motore generico.** Entrano le dodici di ADR-0023 e anche le quattro che ne restavano fuori: dose termica,
+  controllo negativo, forecast e DLNM. Ciascuna con le scelte che oggi il codice fissa per Livorno rese **dichiarate nello studio**
+  (con un valore predefinito documentato), **ricavate dai dati**, o con l'analisi **spenta con il motivo** quando i dati non la
+  reggono. Le scelte le propone un sottoagente metodologo e sono PROVVISORIE fino alla conferma del proprietario. Il DLNM richiede R
+  sul server dell'app: si fa per ultimo.
+- **Fuori i test esplorativi della sola dashboard del caso** (ritardo fisso di 2 mesi, terzili dose-risposta, correlazioni
+  stagionali, estate→autunno: `compute_mhw_deep`). Restano nell'app del lavoro; la decisione A del 2/10 (MILESTONE-M1 §7) vale.
+- **Livorno in coda.** Il passaggio di Livorno nel motore (Hobday, coppie reali, #84 e #85, l'aggiornamento unico del golden
+  master approvato sui numeri, ADR-0019 e ADR-0024) si fa dopo tutto il resto. Fino ad allora la pipeline di Livorno resta com'è,
+  e ogni PR del motore ha deriva zero sul golden master: le funzioni comuni non cambiano i numeri di Livorno.
+- **Mappa.** Dipendenze nuove approvate: `folium` e `streamlit-folium` (M1.14).
+- **L'app deve essere attraente e facile per un biologo**: grafica curata e coerente, spiegazioni in linguaggio semplice,
+  presentazione e tutorial. Un passo dedicato all'esperienza d'uso chiude il lavoro; ogni pannello nasce già con lo stile comune.
+
+## Come (contratto del motore, PROVVISORIO)
+
+- **Che cosa riceve un'analisi.** `study_frames.frames_from_dataset` dà le stesse colonne di `common.load_data` dal dataset dello
+  studio: la tabella mensile (temperatura, variabili del catalogo, risposta, marca dei mesi riempiti, metriche mensili delle ondate),
+  i soli mesi misurati, il catalogo delle ondate, le tabelle mensile e annuale, la SST giornaliera. Due differenze volute dal
+  caricatore di Livorno: la risposta si riempie solo come lo studio dichiara, e le metriche di un mese senza temperatura restano
+  mancanti, mai 0. La temperatura 0–10 m resta nel dataset e fuori dalle variabili analizzate (ADR-0022).
+- **Un'analisi del motore** è una funzione `run_in_study(run)` del suo modulo, elencata in `run_study.RUNNERS`: scrive i propri file
+  (solo quelli che il registro le attribuisce) e restituisce i file, i test eseguiti e le note. Se i dati dello studio non la
+  reggono solleva `AnalysisNotApplicable` con il motivo. La funzione di Livorno (`run`) resta e i numeri di Livorno non cambiano.
+- **Stati.** Oltre a `runs`, `pending` e `not_applicable` (ADR-0020), il comando scrive `failed` con l'errore quando un'analisi
+  fallisce: le altre continuano, i file di quella fallita si tolgono, la pagina lo mostra accanto all'analisi. Ogni analisi ha il suo
+  passo nel file di avanzamento. I file di un'esecuzione precedente di ogni analisi si tolgono a ogni avvio.
+- **Pannelli.** Un modulo per analisi in `panels/`, con la sezione e una funzione che disegna dai file; le sezioni seguono le schede
+  della dashboard del caso (Dati, Serie temporali, Ondate di calore, Ondate e risposta, Prima/dopo, Correlazioni, Stazionarietà,
+  Cambio di regime, Previsione). Le frasi nascono dai valori; uno stile Plotly comune (`panels/theme.py`).
+- **Guardia.** Il controllo statico che nulla sul percorso del comando legga lo stato di Livorno segue anche le funzioni elencate in
+  una tabella di modulo (`RUNNERS`, anche annotata o con nomi importati), un test verifica a runtime che ogni esecutore sia sul
+  percorso esaminato, e le colonne fisse di Livorno (`ENV_COLS`, `ALL_COLS`, `MHW_COLS`) sono vietate. Il confronto fra due processi
+  con studi caricati diversi copre i file di ogni analisi eseguita.
+- **Avanzamento.** I passi delle analisi si conoscono solo dopo il dataset: la barra di avanzamento può arretrare di un passo quando
+  si aggiungono (accettato). Il passo di un'analisi spenta o fallita è «done»: il suo stato sta in `analyses.json`.
+- **Dataset.** Il dataset scrive anche `daily.csv` (SST giornaliera, climatologia e soglia lisciate, giorni di ondata) per il grafico
+  giornaliero delle ondate.
+
+## Le scelte di metodo (PROVVISORIE, 24/12)
+
+Le proposte del metodologo, analisi per analisi, sono in [`../roadmap/M1-9-METODO.md`](../roadmap/M1-9-METODO.md): che cosa è del
+caso oggi (con i rimandi al codice), la versione generica (campo dichiarato con il suo valore predefinito, regola dai dati, o
+analisi spenta), i minimi, i test con la loro correzione, il pannello, i rischi. Le regole comuni (§0.2 di quel documento) valgono
+per tutte le famiglie: il verso avverso dichiarato (nessuna analisi assume che più basso sia peggio); niente riempimenti non
+dichiarati, con la corsa contigua più lunga di mesi reali dove un metodo vuole una serie continua; test raggruppati in famiglie con
+la correzione BH; test descrittivi distinti da quelli inferenziali; stagione calda ricavata dalla climatologia; anni completi, con
+0 per un anno completo senza ondate; un solo seme (`analysis.seed`); l'effetto minimo rilevabile accanto a ogni correlazione. Le
+regole messe a disposizione da questa PR (`study_frames.py`): verso avverso, corsa contigua (la usa la stazionarietà), anni completi
+(li usa il pannello delle ondate; un anno tranquillo fra due con eventi non ha intensità, anche se `to_annual` della pipeline vi scrive
+0), effetto minimo rilevabile e seme (`analysis.seed`), che usano le famiglie.
+
+**Stazionarietà nel motore (PROVVISORIA, M1-9-METODO §4).** Ogni serie (variabili, risposta sui soli mesi misurati, le tre metriche
+mensili delle ondate) si prova sulla sua corsa più lunga di mesi consecutivi con un valore, con almeno 48 mesi; il periodo usato è
+nel file e nella tabella. Una serie costante non si prova; un KPSS che non si calcola dà «incerta» e un test solo; più di metà degli
+zeri è detta. Soglia 0.05 come nella pipeline (nessun campo nuovo). Il motore di Livorno (`stationarity.run`) non cambia.
+
+Il proprietario ha detto il 24/12 che le domande tecniche le decidono i sottoagenti; queste sette, che il metodologo indicava come
+domande al proprietario, sono adottate come proposte e **da confermare**:
+
+1. **Soglia della dose termica:** se lo studio non ne dichiara una, il massimo della climatologia mensile della baseline (MMM, come
+   per i Degree Heating Weeks), detta soglia del sito e non della specie; una soglia dichiarata la sostituisce.
+2. **Forecast spento** se lo studio non lo chiede; quando è chiesto, scenari dichiarati dall'utente più persistenza e continuazione
+   del trend, con una verifica di abilità. Non riproduce il metodo di Livorno: è un'eccezione dichiarata alla regola «stesse funzioni
+   con i parametri di Livorno».
+3. **Quota del pH nella speciazione** riportata solo con un calo della risposta (nel verso avverso) e Mann-Whitney p < 0.05.
+4. **Prewhitening ARIMA non eseguito** nel motore generico fino a V3.1 (ADR-0000 voce 10, issue #9).
+5. **Anni tranquilli a 0** nella tabella annuale, solo nel motore generico (Livorno invariato fino al suo passaggio).
+6. **DLNM nel motore** (già deciso il 24/12): gradi di libertà 3×3, ritardo massimo dello studio, spento senza R o senza i
+   pacchetti `dlnm` e `mgcv`.
+7. Altre scelte nuove, ciascuna nella PR della sua famiglia: nullo stagionale della SEA, abbinamento per mese di calendario, segnali
+   precoci con surrogati, errori HAC nella regressione della dose, Sen e Mann-Kendall modificato in `timeseries`, gradi di libertà
+   efficaci in `correlations`.
+
+## Conseguenze
+
+MILESTONE-M1 §6: la classificazione di ADR-0023 resta come storia; M1.9 copre ora sedici analisi, per famiglie. Le stime della
+milestone non sono rifatte qui. Ogni PR di famiglia aggiunge a questo ADR, o a uno suo, le scelte che fa, marcate PROVVISORIE.
