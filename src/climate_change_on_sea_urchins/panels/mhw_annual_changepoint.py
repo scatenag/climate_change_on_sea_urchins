@@ -50,6 +50,29 @@ def figure(v: dict) -> go.Figure:
     return fig
 
 
+PLACE = ("break_year", "ci90_lo_year", "ci90_hi_year")
+
+
+def values_row(v: dict) -> dict:
+    """The row of the table of test values; the place of a break that is not significant is left empty, as in the sentence."""
+    row = {k: v[k] for k in ("metric", "year_range", "n", "phi", "F_max", *PLACE, "bootstrap_p", "p_bonferroni", "B", "seed", "trim")}
+    if not v["significant"]:
+        row.update({k: None for k in PLACE})
+    return row
+
+
+def years_caption(res: dict) -> str:
+    """Which years the series has, from the file: every year the daily SST covers in full, and the ones left out."""
+    lo, hi = res["years"]
+    left = res["years_left_out"]
+    text = (f"How to read it: every year from {lo} to {hi} that the daily sea-surface temperature covers in full; a year "
+            "without a heatwave counts 0.")
+    if left:
+        text += (f" Left out, because the temperature does not cover them in full: {', '.join(map(str, left))} "
+                 f"({len(left)} year{'s' if len(left) > 1 else ''}).")
+    return text
+
+
 def render(out: Path, state: dict) -> None:
     res = json.loads((out / "mhw_annual_changepoint.json").read_text())
     lo, hi = res["years"]
@@ -58,15 +81,13 @@ def render(out: Path, state: dict) -> None:
     for v in res["variants"]:
         st.write(summary(v))
         theme.show(figure(v), height=290, title=f"{NAMES[v['metric']].capitalize()}, {lo}–{hi}", key=f"mhw_annual_changepoint_{v['metric']}")
-    st.caption("How to read it: every year the daily sea-surface temperature covers in full, a year without a heatwave counts 0. "
-               "When a break is significant, the dashed line marks its place, the band the 90% interval and the thick lines the "
+    st.caption(years_caption(res) + " When a break is significant, the dashed line marks the start of the first year of the new level, the band the 90% interval and the thick lines the "
                "means on each side. The composite averages the yearly z-scores of the number of events, the days, the highest "
                "intensity and the cumulative intensity (a year without an event has no intensity: its mean is over the other "
                "three). With a fixed climatology and a warming sea, heatwave days grow year after year: a test for one step can "
                "split a steady trend in two, so a break here can be a trend read as a step.")
     with st.expander("Test values"):
-        t = pd.DataFrame([{k: v[k] for k in ("metric", "year_range", "n", "phi", "F_max", "break_year", "bootstrap_p", "p_bonferroni",
-                                              "ci90_lo_year", "ci90_hi_year", "B", "seed", "trim")} for v in res["variants"]])
+        t = pd.DataFrame([values_row(v) for v in res["variants"]])
         st.dataframe(t, hide_index=True, use_container_width=True)
         st.download_button("Download (CSV)", t.to_csv(index=False).encode(), "mhw_annual_changepoint.csv", "text/csv",
                            key="mhw_annual_changepoint_download")

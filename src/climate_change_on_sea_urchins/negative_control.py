@@ -247,6 +247,18 @@ def run(B=DEFAULT_B, seed=DEFAULT_SEED, results=None):
 MIN_TRIALS = 20         # trials with a control below which the analysis is off
 MIN_PER_SIDE = 8        # trials on each side of the split date for the contrast
 MIN_QLR = 30            # trials for the QLR change-point test
+# what the contrast's p values are, by `split_date_basis` (R11 of M1-9-METODO): a date chosen on the data makes them optimistic
+BASIS_TEXT = {
+    "estimated_from_this_series": "the split date was estimated from the response itself, so a p value at that date is "
+                                  "optimistic: the date was chosen on the data",
+    "external": "the split date is external to these data (an event known beforehand)",
+    None: "the study does not say how the split date was chosen",
+}
+
+
+def _finite(x):
+    """A p value or a statistic as written: None when it cannot be computed (a test on values that do not vary gives NaN)."""
+    return float(x) if np.isfinite(x) else None
 
 
 def run_in_study(run):
@@ -258,9 +270,11 @@ def run_in_study(run):
     the order; the contrast (Mann-Whitney and Levene with the median as centre; the other two centres reported as secondary)
     only at the split date the study declares, with at least MIN_PER_SIDE trials per side; QLR/AR(1) for each trim of
     `analysis.breaks.negative_control_qlr_trims`, with at least MIN_QLR trials. Replicates far from the others of their
-    trial (3 SD of all readings) are looked for only with at least three columns, on the trials that have them all."""
-    from .changepoint import ALPHA
+    trial (3 SD of all readings) are looked for only with at least three columns, on the trials that have them all.
+    A p value that cannot be computed (values that do not vary) is written as null, never as a number; with a control that
+    has the same value in every trial the QLR test is not run. The contrast carries `split_date_basis` (R11)."""
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome, min_detectable_r
+    alpha = run.spec.analysis.alpha
     response = run.response
     src = response.source
     cols = list(src.control_columns or [])
@@ -275,11 +289,12 @@ def run_in_study(run):
     tied = int(ctrl["Datetime"].duplicated(keep=False).sum())
     ordered = not (tied and src.tie_order == "none")
     position = np.arange(len(ctrl)) if ordered else stats.rankdata(ctrl["Datetime"])
+    constant = ctrl["ctrl_mean"].nunique() < 2
     rho, p_trend = stats.spearmanr(position, ctrl["ctrl_mean"])
     tests, not_performed = 1, []
-    trend = {"spearman_rho": float(rho), "spearman_p": float(p_trend), "n": int(len(ctrl)),
+    trend = {"spearman_rho": _finite(rho), "spearman_p": _finite(p_trend), "n": int(len(ctrl)),
              "against": "order of the determinations" if ordered else "date (tied dates share a rank)",
-             "min_detectable_r": min_detectable_r(len(ctrl), ALPHA)}
+             "min_detectable_r": min_detectable_r(len(ctrl), alpha)}
 
     contrast = None
     if response.split_date is None:
@@ -292,11 +307,16 @@ def run_in_study(run):
                                  f"from it, fewer than {MIN_PER_SIDE} on a side")
         else:
             contrast = _pre_post_contrast(ctrl, split)
-            contrast["levene_center"] = "median"
+            contrast["mannwhitney_p"] = _finite(contrast["mannwhitney_p"])
+            contrast["levene_p"] = {c: _finite(p) for c, p in contrast["levene_p"].items()}
+            contrast.update(levene_center="median", split_date_basis=response.split_date_basis,
+                            basis_text=BASIS_TEXT[response.split_date_basis])
             tests += 2
 
     changepoints = []
-    if not ordered:
+    if constant:
+        not_performed.append(f"change point: the control has the same value in all {len(ctrl)} determinations")
+    elif not ordered:
         not_performed.append(f"change point: {tied} determinations share their date and the study declares no order for "
                              "them (tie_order: none)")
     elif len(ctrl) < MIN_QLR:
@@ -304,7 +324,7 @@ def run_in_study(run):
     else:
         for trim in run.spec.analysis.breaks.negative_control_qlr_trims:
             cp = _changepoint_at(ctrl, trim, run.spec.analysis.breaks.bootstrap, run.seed)
-            cp["significant"] = bool(cp["p_value"] < ALPHA)
+            cp["significant"] = bool(cp["p_value"] < alpha)
             changepoints.append(cp)
         tests += len(changepoints)
 
@@ -320,7 +340,7 @@ def run_in_study(run):
 
     summary = {
         "control_label": src.control_label or "negative control", "control_unit": src.control_unit,
-        "control_columns": cols, "alpha": ALPHA,
+        "control_columns": cols, "alpha": alpha, "constant": bool(constant),
         "n_determinations": n_total, "n_with_control": int(len(ctrl)), "n_tied_dates": tied,
         "ordering": "date, then line of the file" if ordered else "date only (tie_order: none)",
         "split_date": response.split_date,

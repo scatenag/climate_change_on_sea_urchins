@@ -17,33 +17,47 @@ def _u(unit: str | None) -> str:
     return f" {unit}" if unit else ""
 
 
+def _p(p: float | None) -> str:
+    return "not computable" if p is None else f"{p:.2g}"
+
+
 def summary(res: dict) -> str:
-    """The sentence of the panel, from the values. "No change detected" only when every test performed has p at or above the
-    level, and then with the smallest correlation the trend test could see."""
+    """The sentence of the panel, from the values. "No change detected" only when every test performed could be computed and
+    has p at or above the level, and then with the smallest correlation the trend test could see. A p that could not be
+    computed (null in the file) is said, and never counted as below the level."""
     alpha, unit, label = res["alpha"], res["control_unit"], res["control_label"]
     t = res["trend"]
-    parts = [f"{res['n_with_control']} of {res['n_determinations']} determinations have the {label}.",
-             f"Trend along the {t['against']}: ρ = {t['spearman_rho']:+.2f} (p = {t['spearman_p']:.2g})."]
-    ps = [t["spearman_p"]]
+    parts = [f"{res['n_with_control']} of {res['n_determinations']} determinations have the {label}."]
+    if res.get("constant"):
+        parts.append(f"It has the same value, {res['series']['mean'][0]:.3g}{_u(unit)}, in every one of them.")
+    rho = "not computable" if t["spearman_rho"] is None else f"{t['spearman_rho']:+.2f}"
+    parts.append(f"Trend along the {t['against']}: ρ = {rho} (p = {_p(t['spearman_p'])}).")
+    ps = [("the trend", t["spearman_p"])]
     c = res["contrast"]
     if c is not None:
         parts.append(f"Before / after {c['split_date']}: mean {c['mean_pre']:.3g}{_u(unit)} → {c['mean_post']:.3g}{_u(unit)} "
-                     f"(Mann-Whitney p = {c['mannwhitney_p']:.2g}; spread, Levene p = {c['levene_p']['median']:.2g}).")
-        ps += [c["mannwhitney_p"], c["levene_p"]["median"]]
+                     f"(Mann-Whitney p = {_p(c['mannwhitney_p'])}; spread, Levene p = {_p(c['levene_p']['median'])}); "
+                     f"{c['basis_text']}.")
+        ps += [("the level before / after", c["mannwhitney_p"]), ("the spread before / after", c["levene_p"]["median"])]
     for cp in res["changepoints"]:
-        ps.append(cp["p_value"])
+        ps.append((f"the change point (trim {cp['trim']:g})", cp["p_value"]))
         if cp["significant"]:
             parts.append(f"Change point (trim {cp['trim']:g}): from {cp['break_date']}, mean {cp['mean_pre']:.3g} → "
                          f"{cp['mean_post']:.3g}{_u(unit)} (p = {cp['p_value']:.2g}).")
         else:
-            parts.append(f"Change point (trim {cp['trim']:g}): none significant (p = {cp['p_value']:.2g}).")
-    if all(p >= alpha for p in ps):
+            parts.append(f"Change point (trim {cp['trim']:g}): none significant (p = {_p(cp['p_value'])}).")
+    computed = [p for _, p in ps if p is not None]
+    missing = [name for name, p in ps if p is None]
+    if any(p < alpha for p in computed):
+        parts.append(f"At least one test has p < {alpha:g}: the control moved, and part of a change of the response could come "
+                     "from the method rather than from the organisms.")
+    elif missing:
+        parts.append(f"No test that could be computed has p < {alpha:g}, but {', '.join(missing)} could not be computed: the "
+                     "values do not vary enough, and no conclusion on the stability of the control is drawn.")
+    else:
         r = t["min_detectable_r"]
         parts.append(f"No change detected at {alpha:g}. With {t['n']} determinations the trend test sees a correlation of about "
                      f"|ρ| ≥ {r:.2f} four times in five: a smaller drift can pass unnoticed, so this is no proof of stability.")
-    else:
-        parts.append(f"At least one test has p < {alpha:g}: the control moved, and part of a change of the response could come "
-                     "from the method rather than from the organisms.")
     return " ".join(parts)
 
 
@@ -74,16 +88,21 @@ def figure(res: dict) -> go.Figure:
 
 
 def tests_table(res: dict) -> pd.DataFrame:
-    rows = [{"test": "trend (Spearman)", "p": res["trend"]["spearman_p"], "value": f"ρ = {res['trend']['spearman_rho']:+.3f}"}]
+    """One row per test; a p that could not be computed stays empty (shown as "not computable"), and the place of a change
+    point that is not significant is not given."""
+    rho = res["trend"]["spearman_rho"]
+    rows = [{"test": "trend (Spearman)", "p": res["trend"]["spearman_p"], "value": "ρ not computable" if rho is None else f"ρ = {rho:+.3f}"}]
     c = res["contrast"]
     if c is not None:
+        lev = c["levene_p"]
         rows += [{"test": f"before/after {c['split_date']}: level (Mann-Whitney)", "p": c["mannwhitney_p"],
                   "value": f"{c['mean_pre']:.3g} → {c['mean_post']:.3g} (n {c['n_pre']} / {c['n_post']})"},
-                 {"test": f"before/after {c['split_date']}: spread (Levene, median)", "p": c["levene_p"]["median"],
-                  "value": f"mean-centred p {c['levene_p']['mean']:.3g}, trimmed p {c['levene_p']['trimmed']:.3g}"}]
+                 {"test": f"before/after {c['split_date']}: spread (Levene, median)", "p": lev["median"],
+                  "value": f"mean-centred p {_p(lev['mean'])}, trimmed p {_p(lev['trimmed'])}"}]
     for cp in res["changepoints"]:
+        where = f"from {cp['break_date']}, " if cp["significant"] else "no significant split, "
         rows.append({"test": f"change point, QLR (trim {cp['trim']:g})", "p": cp["p_value"],
-                     "value": f"best split {cp['break_date']}, φ = {cp['phi']:.2f}, B = {cp['B']}"})
+                     "value": f"{where}φ = {cp['phi']:.2f}, B = {cp['B']}"})
     return pd.DataFrame(rows)
 
 
@@ -98,7 +117,7 @@ def render(out: Path, state: dict) -> None:
                f"{res['ordering']}. The dotted orange line is the split date the study declares; a dashed red line, a significant "
                "change point. Determinations with a control may not be a random subset: a test is usually kept only when its "
                "control passes a validity criterion.")
-    st.dataframe(tests_table(res).style.format({"p": "{:.3g}"}), hide_index=True, use_container_width=True)
+    st.dataframe(tests_table(res).style.format({"p": "{:.3g}"}, na_rep="not computable"), hide_index=True, use_container_width=True)
     for why in res["not_performed"]:
         st.caption(f"Not performed: {why}.")
     out_flags = res["replicate_outliers"]

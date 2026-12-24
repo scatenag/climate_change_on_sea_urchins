@@ -1,6 +1,8 @@
-"""Panel of the regime shift: Pettitt breaks of the response, of the annual heatwave series and of each variable, the
-environmental index (PC1) and the early-warning signals (`regime_shift_summary.json`, `regime_shift_changepoints.csv`,
-`regime_shift_stress_index.csv`). The charts of the "Regime shift" tab of the dashboard of the case, section 3."""
+"""Panel of the regime shift: the largest rank split (Pettitt, descriptive) of the response, of the annual heatwave series and
+of each variable, the environmental index (PC1) and the early-warning signals (`regime_shift_summary.json`,
+`regime_shift_changepoints.csv`, `regime_shift_stress_index.csv`). The charts of the "Regime shift" tab of the dashboard of
+the case, section 3. The breaks drawn and the distance between them come from the tests that allow for autocorrelation
+(`changepoint_response.json`, `mhw_annual_changepoint.json`), when they ran and are significant."""
 from __future__ import annotations
 
 import json
@@ -17,55 +19,92 @@ SECTION = "Regime shift"
 INDEX = "#6a4c93"
 
 
-def significant_metrics(summary: dict) -> list[tuple[str, str]]:
-    """The numbers shown big: only breaks that are significant, a distance only when both are, and the share of the index
-    (not a test). A break that is not significant is never a metric."""
-    alpha, out = summary["alpha"], []
-    r, h = summary["response_regime_shift"], summary["mhw_exposure_break"]
-    if r is not None and r["p_value"] < alpha:
-        out.append((f"Break in {summary['response_label']}", r["break"][:7]))
-    if h is not None and h["p_value"] < alpha:
-        out.append(("Break in heatwave days", str(h["break"])))
-    if summary["exposure_precedes_response_years"] is not None:
-        out.append(("Years between the breaks", f"{summary['exposure_precedes_response_years']:+d}"))
+def qlr_breaks(out: Path) -> tuple[dict | None, dict | None]:
+    """The QLR test of the monthly response and that of the heatwave days per year, when their analyses ran."""
+    response = heat = None
+    if (out / "changepoint_response.json").is_file():
+        part = json.loads((out / "changepoint_response.json").read_text())["monthly_series"]
+        response = None if "not_performed" in part else part
+    if (out / "mhw_annual_changepoint.json").is_file():
+        variants = json.loads((out / "mhw_annual_changepoint.json").read_text())["variants"]
+        heat = next((v for v in variants if v["metric"] == "total_mhw_days_only"), None)
+    return response, heat
+
+
+def break_distance(response: dict | None, heat: dict | None) -> int | None:
+    """Years from the heatwave break to the break of the response (positive: the heatwaves changed first), each the first
+    year of the new level; only when both tests ran and both breaks are significant."""
+    if response is None or heat is None or not (response["significant"] and heat["significant"]):
+        return None
+    return int(response["break_date"][:4]) - int(heat["break_year"])
+
+
+def distance_sentence(response: dict | None, heat: dict | None, label: str) -> str | None:
+    """What the two tests that allow for autocorrelation say about the order of the breaks, from their values."""
+    if response is None or heat is None:
+        return None
+    d = break_distance(response, heat)
+    if d is None:
+        which = [name for name, part in ((f"the {label}", response), ("the heatwave days", heat)) if not part["significant"]]
+        return f"No distance between the breaks is given: the change-point test finds no significant break in {' nor in '.join(which)}."
+    when = (f"Heatwave days per year changed level from {heat['break_year']}, the {label} from {response['break_date'][:7]} "
+            "(change-point tests that allow for autocorrelation): ")
+    if d > 0:
+        order = f"the heatwave break comes first, {d} yr before."
+    elif d < 0:
+        order = f"the break of the {label} comes first, {-d} yr before."
+    else:
+        order = "both fall in the same year."
+    return when + order + " Nearness in time is not a test of cause."
+
+
+def headline_metrics(summary: dict, distance: int | None) -> list[tuple[str, str]]:
+    """The numbers shown big: the distance between two significant breaks of the tests that allow for autocorrelation, and
+    the share of the index (not a test). A Pettitt split is descriptive and is never a metric."""
+    out = []
+    if distance is not None:
+        first = "heatwaves first" if distance > 0 else (f"{summary['response_label']} first" if distance < 0 else "same year")
+        out.append(("Years between the breaks", f"{abs(distance)} ({first})" if distance else first))
     if summary["multifactorial_stress_index"] is not None:
         out.append(("Environment in one index (PC1)", f"{summary['multifactorial_stress_index']['pc1_variance_explained'] * 100:.0f}%"))
     return out
 
 
-def breaks_sentence(table: pd.DataFrame, alpha: float) -> str:
-    """How many series show a break, from the table."""
-    if table.empty:
-        return "No series could be tested for a break."
-    sig = table[table["p_value"] < alpha]
-    if sig.empty:
-        return f"None of the {len(table)} series tested shows a break with p < {alpha:g}."
-    names = ", ".join(f"{series} (after {str(brk)[:7]})" for series, brk in zip(sig["series"], sig["break"]))
-    return (f"{len(sig)} of the {len(table)} series tested show a break with p < {alpha:g}: {names}. "
-            f"After the Benjamini-Hochberg correction over all of them, {int((table['p_bh'] < alpha).sum())} remain.")
+def breaks_sentence(table: pd.DataFrame) -> str:
+    """Where each variable split most, from the table: Pettitt is descriptive, so nothing is called significant."""
+    env = table[table["kind"] == "environment"]
+    if env.empty:
+        return "No variable could be split."
+    splits = ", ".join(f"{series} after {str(brk)[:7]} (p = {p:.2g})" for series, brk, p in zip(env["series"], env["break"], env["p_value"]))
+    return (f"Largest rank split of each variable: {splits}. Descriptive: the Pettitt test treats consecutive years as "
+            "independent, which they are not, so these p values are too small.")
 
 
-def exposure_figure(summary: dict) -> go.Figure | None:
-    """Heatwave days per year (bars) and the yearly mean of the response (line), with the significant breaks."""
-    heat = summary["annual_heatwaves"].get("heatwave days per year")
+def _month_x(date: str) -> float:
+    """A month on the yearly axis, where year Y spans Y - 0.5 to Y + 0.5: the start of the month."""
+    return int(date[:4]) - 0.5 + (int(date[5:7]) - 1) / 12
+
+
+def exposure_figure(summary: dict, response: dict | None = None, heat: dict | None = None) -> go.Figure | None:
+    """Heatwave days per year (bars) and the yearly mean of the response (line), with the breaks of the tests that allow for
+    autocorrelation when significant, each at the start of the first year or month of the new level."""
+    days = summary["annual_heatwaves"].get("heatwave days per year")
     resp = pd.DataFrame(summary["response_monthly"])
-    if heat is None and resp.empty:
+    if days is None and resp.empty:
         return None
     fig = make_subplots(specs=[[{"secondary_y": True}]])
-    if heat is not None:
-        fig.add_trace(go.Bar(x=heat["years"], y=heat["values"], name="heatwave days per year", marker_color=theme.HEAT, opacity=0.45),
+    if days is not None:
+        fig.add_trace(go.Bar(x=days["years"], y=days["values"], name="heatwave days per year", marker_color=theme.HEAT, opacity=0.45),
                       secondary_y=False)
     if not resp.empty:
         yearly = resp.assign(year=pd.to_datetime(resp["dates"]).dt.year).groupby("year")["values"].mean()
         fig.add_trace(go.Scatter(x=yearly.index, y=yearly.values, mode="lines+markers", name=f"{summary['response_label']} (yearly mean)",
                                  line=dict(color=theme.RESPONSE, width=2)), secondary_y=True)
-    alpha = summary["alpha"]
-    h, r = summary["mhw_exposure_break"], summary["response_regime_shift"]
-    if h is not None and h["p_value"] < alpha:
-        fig.add_shape(type="line", xref="x", yref="paper", x0=int(h["break"]) + 0.5, x1=int(h["break"]) + 0.5, y0=0, y1=1,
-                      line=dict(color=theme.HEAT_DARK, width=2, dash="dash"))
-    if r is not None and r["p_value"] < alpha:
-        x = int(r["break"][:4]) + (int(r["break"][5:7]) - 0.5) / 12 - 0.5
+    if heat is not None and heat["significant"]:
+        x = int(heat["break_year"]) - 0.5
+        fig.add_shape(type="line", xref="x", yref="paper", x0=x, x1=x, y0=0, y1=1, line=dict(color=theme.HEAT_DARK, width=2, dash="dash"))
+    if response is not None and response["significant"]:
+        x = _month_x(response["break_date"])
         fig.add_shape(type="line", xref="x", yref="paper", x0=x, x1=x, y0=0, y1=1, line=dict(color=theme.DEEP, width=2, dash="dash"))
     fig.update_yaxes(title_text="heatwave days", secondary_y=False)
     fig.update_yaxes(title_text=summary["response_label"], secondary_y=True, showgrid=False)
@@ -90,18 +129,14 @@ def loadings_figure(loadings: dict) -> go.Figure:
                             marker_color=[theme.color_of(n) for n in names])).update_xaxes(title_text="weight in the index")
 
 
-def environment_figure(annual: dict, table: pd.DataFrame, alpha: float) -> go.Figure:
+def environment_figure(annual: dict) -> go.Figure:
+    """The yearly means of each variable; no break is drawn, since the only test of them here is descriptive."""
     names = list(annual)
     fig = make_subplots(rows=len(names), cols=1, shared_xaxes=True, vertical_spacing=0.06, subplot_titles=names)
     for i, name in enumerate(names, start=1):
         a = annual[name]
         fig.add_trace(go.Scatter(x=a["years"], y=a["values"], mode="lines+markers", name=name, showlegend=False,
                                  line=dict(color=theme.color_of(name), width=1.8)), row=i, col=1)
-        row = table[(table["kind"] == "environment") & (table["series"] == name)]
-        if not row.empty and row["p_value"].iloc[0] < alpha:
-            x = int(row["break"].iloc[0]) + 0.5
-            fig.add_shape(type="line", x0=x, x1=x, y0=0, y1=1, xref=f"x{i if i > 1 else ''}", yref=f"y{i if i > 1 else ''} domain",
-                          line=dict(color=theme.BAD, width=2, dash="dash"))
     return fig
 
 
@@ -119,22 +154,28 @@ def render(out: Path, state: dict) -> None:
     summary = json.loads((out / "regime_shift_summary.json").read_text())
     table = pd.read_csv(out / "regime_shift_changepoints.csv", dtype={"break": str, "first_after": str})
     stress = pd.read_csv(out / "regime_shift_stress_index.csv", parse_dates=["Datetime"])
-    alpha, label = summary["alpha"], summary["response_label"]
+    label = summary["response_label"]
     st.markdown(f"*What this shows:* whether the {label} and its environment changed state, and when; an index that sums up "
                 "how the environment moved; and whether the response showed the signs that often come before a tipping point.")
-    metrics = significant_metrics(summary)
+    response, heat = qlr_breaks(out)
+    metrics = headline_metrics(summary, break_distance(response, heat))
     if metrics:
         for c, (name, value) in zip(st.columns(len(metrics)), metrics):
             c.metric(name, value)
+    distance = distance_sentence(response, heat, label)
+    if distance:
+        st.markdown(distance)
     st.markdown(summary["verdict"])
 
-    fig = exposure_figure(summary)
+    fig = exposure_figure(summary, response, heat)
     if fig is not None:
         theme.show(fig, height=340, title="Heatwave exposure and the response, year by year", key="regime_shift_exposure")
         st.caption("How to read it: bars, heatwave days per complete year (a year without a heatwave is 0); line, the yearly "
-                   f"mean of the months with a measurement of the {label}. Dashed lines mark only the breaks that are significant "
-                   "(heatwaves in dark red, response in blue). Two breaks close in time do not show that one caused the other; and "
-                   "with a fixed climatology a warming sea produces more heatwave days, so a break here can be a trend read as a step.")
+                   f"mean of the months with a measurement of the {label}. A dashed line marks a break only when the change-point "
+                   "test that allows for autocorrelation finds it significant (heatwaves in dark red, response in blue), at the "
+                   "start of the first year or month of the new level. Two breaks close in time do not show that one caused the "
+                   "other; and with a fixed climatology a warming sea produces more heatwave days, so a break here can be a trend "
+                   "read as a step.")
 
     if summary["multifactorial_stress_index"] is not None:
         ix = summary["multifactorial_stress_index"]
@@ -151,14 +192,14 @@ def render(out: Path, state: dict) -> None:
                    "assumed to be a stress: what is good or bad for the organism is not decided here.")
 
     if summary["annual_environment"]:
-        st.markdown("**Breaks of each variable**")
-        st.write(breaks_sentence(table, alpha))
+        st.markdown("**Where each variable split most**")
+        st.write(breaks_sentence(table))
         n = len(summary["annual_environment"])
-        theme.show(environment_figure(summary["annual_environment"], table, alpha), height=120 + 140 * n,
+        theme.show(environment_figure(summary["annual_environment"]), height=120 + 140 * n,
                    title="Yearly means (years with all 12 months)", key="regime_shift_environment")
-        st.caption("How to read it: a dashed red line marks a Pettitt break with p below the significance level, placed after "
-                   "the last year before the change. The Pettitt test treats the years as independent, which they are not: its p "
-                   "values describe, they do not prove.")
+        st.caption("How to read it: the yearly mean of each variable, over the years that have all 12 months. The split named "
+                   "above is where the values before and after differ most in rank; it describes the series and is not drawn as "
+                   "a break, because the test behind it does not allow for one year resembling the next.")
 
     ews = summary["early_warning_signals"]
     if ews is not None:
@@ -171,8 +212,8 @@ def render(out: Path, state: dict) -> None:
                    f"the slow trend; each p is the share of {ews['surrogates']} random series with the same memory that rise as much. "
                    "Not detecting them does not exclude a change of state; detecting them does not prove one is coming.")
 
-    with st.expander("All the break tests"):
-        shown = table.rename(columns={"break": "last value before the change", "first_after": "first value after"})
+    with st.expander("All the rank splits (Pettitt, descriptive)"):
+        shown = table.rename(columns={"break": "last value before the split", "first_after": "first value after"})
         st.dataframe(shown.style.format({"p_value": "{:.3g}", "p_bh": "{:.3g}", "mean_before": "{:.3g}", "mean_after": "{:.3g}"}, na_rep="—"),
                      hide_index=True, use_container_width=True)
         st.download_button("Download (CSV)", table.to_csv(index=False).encode(), "regime_shift_changepoints.csv", "text/csv",

@@ -39,6 +39,17 @@ def ordinal_note(part: dict) -> str:
     return f"The {part['n']} determinations all have different dates: their order is that of time."
 
 
+PLACE = ("break_date", "ci90_lo_date", "ci90_hi_date")
+
+
+def values_row(name: str, part: dict) -> dict:
+    """The row of the table of test values; the place of a break that is not significant is left empty, as in the sentence."""
+    row = {"sequence": name, **{k: part.get(k) for k in ("n", "phi", "F_max", "p_value", *PLACE, "B", "seed", "trim")}}
+    if not part["significant"]:
+        row.update({k: None for k in PLACE})
+    return row
+
+
 def figure(part: dict, label: str, unit: str | None, *, markers_only: bool = False) -> go.Figure:
     dates = pd.to_datetime(part["dates"])
     fig = go.Figure(go.Scatter(x=dates, y=part["values"], mode="markers" if markers_only else "lines+markers", name=label,
@@ -68,12 +79,12 @@ def render(out: Path, state: dict) -> None:
             c1, c2, c3 = st.columns(3)
             c1.metric("Break", f"{monthly['last_before_date'][:7]} → {monthly['break_date'][:7]}")
             c2.metric("Bootstrap p", f"{monthly['p_value']:.3g}")
-            c3.metric("Mean before → after", f"{monthly['mean_before']:.3g} → {monthly['mean_after']:.3g}")
+            c3.metric("Mean before → after", f"{monthly['mean_before']:.3g} → {monthly['mean_after']:.3g}{_unit(unit)}")
         st.write(summary(monthly, label, unit, direction))
         theme.show(figure(monthly, label, unit), height=330, title=f"{label}, months with a measurement", key="changepoint_monthly")
         gaps = monthly.get("months_without_measurement", 0)
         st.caption("How to read it: the points are the monthly values; when the break is significant, the dashed line marks the "
-                   "first value after it, the shaded band the 90% interval of its position and the thick lines the means on each "
+                   "first value of the new level, the shaded band the 90% interval of its position and the thick lines the means on each "
                    f"side. The test removes the month-to-month memory first (lag-1 coefficient φ = {monthly['phi']:.2f}). "
                    + (f"{gaps} months between the first and the last have no measurement: φ is between successive measurements, "
                       "not between calendar months. " if gaps else "")
@@ -85,8 +96,8 @@ def render(out: Path, state: dict) -> None:
         st.write(summary(ordinal, label, unit, direction))
         st.caption(ordinal_note(ordinal))
         theme.show(figure(ordinal, label, unit, markers_only=True), height=280, key="changepoint_ordinal")
-    rows = [{"sequence": name, **{k: part.get(k) for k in ("n", "phi", "F_max", "p_value", "break_date", "ci90_lo_date", "ci90_hi_date", "B", "seed", "trim")}}
-            for name, part in (("monthly (primary)", monthly), ("determinations (secondary)", ordinal)) if "not_performed" not in part]
+    rows = [values_row(name, part) for name, part in (("monthly (primary)", monthly), ("determinations (secondary)", ordinal))
+            if "not_performed" not in part]
     if rows:
         with st.expander("Test values"):
             t = pd.DataFrame(rows)

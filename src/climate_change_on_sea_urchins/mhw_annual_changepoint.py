@@ -132,8 +132,8 @@ def run_in_study(run):
     days), instead of the pipeline's fixed ranges. The same two metrics, neither primary; a Bonferroni p over the two is
     reported next to each. In the composite a year without an event has no maximum intensity: its mean is over the three
     other descriptors. Bootstrap draws from `analysis.breaks.bootstrap`, seed from `analysis.seed`."""
-    from .changepoint import ALPHA
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    alpha = run.spec.analysis.alpha
     ann = annual_table(run.frames).set_index("year")
     if len(ann) < MIN_YEARS:
         raise AnalysisNotApplicable(f"it needs at least {MIN_YEARS} years fully covered by the daily sea-surface temperature, "
@@ -147,7 +147,7 @@ def run_in_study(run):
     for metric in METRICS:
         series = _composite_zscore(ann, lo, hi) if metric == METRICS[0] else ann.loc[lo:hi, "total_mhw_days"]
         v = _variant(series, metric, label, B, seed)
-        v.update(p_bonferroni=min(1.0, 2 * v["bootstrap_p"]), alpha=ALPHA, significant=bool(v["bootstrap_p"] < ALPHA),
+        v.update(p_bonferroni=min(1.0, 2 * v["bootstrap_p"]), alpha=alpha, significant=bool(v["bootstrap_p"] < alpha),
                  years=[int(y) for y in series.index], values=[float(x) for x in series.values])
         variants.append(v)
     missing = sorted(set(range(lo, hi + 1)) - set(int(y) for y in ann.index))

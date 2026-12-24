@@ -296,19 +296,18 @@ def run(B=DEFAULT_B, seed=DEFAULT_SEED, results=None, window=None):
 # --- the generic engine (M1.9, family F3; choices PROVISIONAL in ADR-0025) ---------------------------------------------
 
 MIN_N = 30          # below this a series is not tested: with trim 0.15 fewer than ~20 candidate positions are left
-ALPHA = 0.05        # the level the texts of the engine use to call a break significant
 
 
-def dated_part(dates, values, B, seed, adverse_sign):
+def dated_part(dates, values, B, seed, adverse_sign, alpha):
     """The QLR/AR(1) test of one dated sequence (in its order), with what a reader needs next to it: the last observation
     before the break, the means on each side, whether the change goes toward the declared adverse direction, and the
-    sequence itself (for the chart)."""
+    sequence itself (for the chart). Significant: p below the study's `analysis.alpha`."""
     dates = pd.to_datetime(pd.Series(dates)).reset_index(drop=True)
     values = np.asarray(values, float)
     res = _apply_to_dated_series(dates, values, B, seed)
     k = res["break_index"]
     pre, post = values[:k], values[k:]
-    return {**res, "trim": TRIM, "alpha": ALPHA, "significant": bool(res["p_value"] < ALPHA),
+    return {**res, "trim": TRIM, "alpha": alpha, "significant": bool(res["p_value"] < alpha),
             "last_before_date": dates.iloc[k - 1].date().isoformat(),
             "mean_before": float(pre.mean()), "mean_after": float(post.mean()),
             "toward_adverse": bool(np.sign(post.mean() - pre.mean()) == adverse_sign),
@@ -333,13 +332,14 @@ def run_in_study(run):
     The bootstrap draws come from `analysis.breaks.bootstrap`, the seed from `analysis.seed`; the trim is 0.15."""
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome
     response, B, seed, sign = run.response, run.spec.analysis.breaks.bootstrap, run.seed, run.adverse_sign
+    alpha = run.spec.analysis.alpha
     real = run.frames.real.sort_values("Datetime")
     real = real[real["response"].notna()]
     src = response.source
     monthly = ordinal = None
     reasons = {}
     if len(real) >= MIN_N:
-        monthly = dated_part(real["Datetime"], real["response"], B, seed, sign)
+        monthly = dated_part(real["Datetime"], real["response"], B, seed, sign, alpha)
         monthly["months_without_measurement"] = _months_between(real["Datetime"])
     else:
         reasons["monthly_series"] = f"the response has {len(real)} months with a measurement, fewer than {MIN_N}"
@@ -355,7 +355,7 @@ def run_in_study(run):
             reasons["ordinal_sequence"] = (f"{tied} determinations share their date with another one and the study declares "
                                            "no order for them (tie_order: none)")
         else:
-            ordinal = dated_part(obs["Datetime"], obs["value"], B, seed, sign)
+            ordinal = dated_part(obs["Datetime"], obs["value"], B, seed, sign, alpha)
             ordinal.update(ordering="date, then line of the file", n_tied=tied, temporal_resolution=src.temporal_resolution)
     if monthly is None and ordinal is None:
         raise AnalysisNotApplicable("; ".join(reasons.values()))

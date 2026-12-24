@@ -251,6 +251,11 @@ EWS_MIN_MONTHS = 60             # consecutive real months for the early-warning 
 EWS_WINDOW_FRACTION = 0.5       # rolling window, share of the run (Dakos et al. 2012, PLoS ONE 7:e41010)
 EWS_BANDWIDTH_FRACTION = 0.1    # Gaussian detrending bandwidth, share of the run (ibid.)
 EWS_SURROGATES = 1000           # AR(1) surrogates for the significance of the trends (ibid.)
+# The bandwidth of Dakos et al. (their `earlywarnings` package) is that of R's ksmooth(kernel = "normal"), whose quartiles
+# are at ±0.25 × bandwidth: the standard deviation of the kernel is 0.3706506 × bandwidth, and ksmooth gives no weight
+# beyond 4 standard deviations (R, src/library/stats/src/ksmooth.c).
+KSMOOTH_SD_PER_BANDWIDTH = 0.3706506
+KSMOOTH_CUTOFF_SD = 4.0
 HEAT_SERIES = (("total_mhw_days", "heatwave days per year"), ("cum_intensity_sum", "cumulative intensity per year"),
                ("max_intensity", "highest intensity of the year"))
 
@@ -267,8 +272,11 @@ def _pettitt_row(kind, name, labels, values):
 
 
 def _gaussian_trend(x, bandwidth):
+    """The trend of R's ksmooth(kernel = "normal", bandwidth) at every point of an evenly spaced series."""
+    sd = KSMOOTH_SD_PER_BANDWIDTH * bandwidth
     t = np.arange(len(x))
-    w = np.exp(-0.5 * ((t[:, None] - t[None, :]) / bandwidth) ** 2)
+    d = np.abs(t[:, None] - t[None, :])
+    w = np.where(d < KSMOOTH_CUTOFF_SD * sd, np.exp(-0.5 * (d / sd) ** 2), 0.0)
     return (w @ x) / w.sum(axis=1)
 
 
@@ -284,7 +292,8 @@ def _rolling_indicators(z, window):
 
 
 def early_warning(values, seed, n_surrogates=EWS_SURROGATES):
-    """Rolling variance and lag-1 autocorrelation on a continuous series, after a Gaussian detrending; the trend of each is a
+    """Rolling variance and lag-1 autocorrelation on a continuous series, after a Gaussian detrending (the kernel of R's
+    ksmooth with a bandwidth of EWS_BANDWIDTH_FRACTION of the series, as in Dakos et al. 2012); the trend of each is a
     Kendall tau against time, and its p is the share of AR(1) surrogates (same length, lag-1 coefficient and variance as the
     residuals) whose tau is at least as high: one-sided, a rise is what a critical slowing down predicts (Dakos et al. 2012).
     The p of the Kendall test itself is not used: the windows overlap."""
@@ -312,29 +321,21 @@ def early_warning(values, seed, n_surrogates=EWS_SURROGATES):
             "variance": [float(v) for v in var], "ar1": [float(a) for a in ar1]}
 
 
-def _verdict(label, response, heat, distance, index, ews, alpha):
-    """The text of the panel, from the values only."""
+DESCRIPTIVE = "descriptive: the Pettitt test treats neighbouring values as independent, so its p is too small"
+
+
+def _verdict(label, response, heat, index, ews, alpha):
+    """The text of the panel, from the values only. Pettitt is descriptive (R5): its split is described, never called
+    significant; the tests of a break that allow for autocorrelation are those of `changepoint` and `mhw_annual_changepoint`."""
     parts = []
     if response is not None:
-        sig = response["p_value"] < alpha
         after = f", first month after {response['first_after'][:7]}" if response["first_after"] else ""
-        parts.append(f"Pettitt break in {label}: last month before the change {response['break'][:7]}{after} "
-                     f"(p={response['p_value']:.2g}, {'significant' if sig else 'not significant'} at {alpha:g}; the test does "
-                     "not allow for autocorrelation, see the QLR test of the response).")
+        parts.append(f"Largest rank split of the {label}: after {response['break'][:7]}{after} (Pettitt p = "
+                     f"{response['p_value']:.2g}, {DESCRIPTIVE}).")
     if heat is not None:
-        sig = heat["p_value"] < alpha
         after = f", first year after {heat['first_after']}" if heat["first_after"] else ""
-        parts.append(f"Heatwave days per year: last year before the change {heat['break']}{after} "
-                     f"(p={heat['p_value']:.2g}, {'significant' if sig else 'not significant'} at {alpha:g}).")
-    if response is not None and heat is not None:
-        if distance is None:
-            parts.append("No distance between the two breaks is reported: at least one is not significant.")
-        elif distance > 0:
-            parts.append(f"The heatwave break comes {distance} yr before the break in {label}; nearness in time is not a test.")
-        elif distance < 0:
-            parts.append(f"The heatwave break comes {-distance} yr after the break in {label}; nearness in time is not a test.")
-        else:
-            parts.append("Both breaks fall in the same year; nearness in time is not a test.")
+        parts.append(f"Largest rank split of the heatwave days per year: after {heat['break']}{after} (Pettitt p = "
+                     f"{heat['p_value']:.2g}, descriptive).")
     if index is not None:
         parts.append(f"The environmental index (PC1) carries {index['pc1_variance_explained'] * 100:.0f}% of the variance of the "
                      f"deseasonalised anomalies of {', '.join(index['variables'])}.")
@@ -355,13 +356,14 @@ def run_in_study(run):
     intensity only in years with an event) and on the annual mean of each variable of the study (years with all 12 months).
     The index is PC1 of the deseasonalised anomalies of the study's variables (at least two), with its sign set by its
     correlation with time: no variable is given a "stress" sign. The early-warning indicators are computed on the longest run
-    of consecutive real months (EWS_MIN_MONTHS at least) with surrogates seeded by `analysis.seed`. A distance between the
-    response and heatwave breaks is given only when both are significant."""
+    of consecutive real months (EWS_MIN_MONTHS at least) with surrogates seeded by `analysis.seed`. No distance between
+    breaks is computed here: a Pettitt split is not a significant break (R5); the panel gives the distance between the
+    breaks of the tests that allow for autocorrelation, when both are significant."""
     from statsmodels.stats.multitest import multipletests
 
     from .mhw_annual_changepoint import annual_table
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome, longest_contiguous_run
-    f, label, alpha = run.frames, run.response.label, ALPHA
+    f, label, alpha = run.frames, run.response.label, run.spec.analysis.alpha
     rows, not_performed = [], []
     real = f.real.sort_values("Datetime")
     response = heat = None
@@ -434,18 +436,15 @@ def run_in_study(run):
     stress = idx if index is not None else pd.DataFrame(columns=["Datetime", "stress_pc1"])
     stress.to_csv(run.out / "regime_shift_stress_index.csv", index=False)
 
-    distance = None
-    if response is not None and heat is not None and response["p_value"] < alpha and heat["p_value"] < alpha:
-        distance = int(response["break"][:4]) - int(heat["break"])
     summary = {
-        "response_label": label, "alpha": alpha,
-        "response_regime_shift": response, "mhw_exposure_break": heat, "exposure_precedes_response_years": distance,
+        "response_label": label, "alpha": alpha, "pettitt": DESCRIPTIVE,
+        "response_regime_shift": response, "mhw_exposure_break": heat,
         "multifactorial_stress_index": index, "early_warning_signals": ews,
         "critical_slowing_down_detected": None if ews is None else ews["critical_slowing_down_detected"],
         "response_monthly": {"dates": [d.date().isoformat() for d in real["Datetime"]], "values": [float(v) for v in real[RESPONSE_COL]]},
         "annual_heatwaves": annual_heat, "annual_environment": annual_env,
         "not_performed": not_performed,
-        "verdict": _verdict(label, response, heat, distance, index, ews, alpha),
+        "verdict": _verdict(label, response, heat, index, ews, alpha),
     }
     (run.out / "regime_shift_summary.json").write_text(json.dumps(summary, indent=2))
     return AnalysisOutcome(files=["regime_shift_changepoints.csv", "regime_shift_stress_index.csv", "regime_shift_summary.json"],
