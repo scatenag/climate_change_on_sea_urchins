@@ -374,7 +374,7 @@ def test_a_study_with_too_few_months_has_the_analysis_off_with_the_numbers_and_o
     assert short["status"] == "not_applicable" and any("221 months" in r and "study has 220" in r for r in short["reasons"])
     assert _state(evaluate(**{**EVERYTHING, "months": 221}), "timeseries")["status"] == "pending"
     assert _state(evaluate(**EVERYTHING), "timeseries")["status"] == "pending"            # unknown: not checked
-    assert _state(evaluate(**{**EVERYTHING, "months": 10}), "mhw_lag_annual")["status"] == "pending"
+    assert _state(evaluate(**{**EVERYTHING, "months": 10}), "forecast")["status"] == "pending"           # not in the command
 
 
 def test_the_r_script_is_declared_as_it_reads_the_heatwaves_and_nothing_else():

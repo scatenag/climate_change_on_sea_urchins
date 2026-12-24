@@ -82,7 +82,8 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
 5. **Anni tranquilli a 0** nella tabella annuale, solo nel motore generico (Livorno invariato fino al suo passaggio).
 6. **DLNM nel motore** (già deciso il 24/12): gradi di libertà 3×3, ritardo massimo dello studio, spento senza R o senza i
    pacchetti `dlnm` e `mgcv`.
-7. Altre scelte nuove, ciascuna nella PR della sua famiglia: nullo stagionale della SEA, abbinamento per mese di calendario, segnali
+7. Altre scelte nuove, ciascuna nella PR della sua famiglia: nullo stagionale della SEA (dalla revisione della PR #97: uno
+   spostamento per anno di picco, entro ±5 anni, bilanciato; misura della dimensione nella sezione F4), abbinamento per mese di calendario, segnali
    precoci con surrogati, errori HAC nella regressione della dose, Sen e Mann-Kendall modificato in `timeseries`, gradi di libertà
    efficaci in `correlations`.
 
@@ -167,3 +168,43 @@ Scelte PROVVISORIE della PR di famiglia (metodo: M1-9-METODO.md §1–3):
 
 MILESTONE-M1 §6: la classificazione di ADR-0023 resta come storia; M1.9 copre ora sedici analisi, per famiglie. Le stime della
 milestone non sono rifatte qui. Ogni PR di famiglia aggiunge a questo ADR, o a uno suo, le scelte che fa, marcate PROVVISORIE.
+
+### Famiglia F4 (mhw_lag_extra, mhw_lag_annual)
+
+Scelte PROVVISORIE, da M1-9-METODO §6 e §10; la pipeline di Livorno (`run`) chiama le stesse funzioni con i propri valori e i suoi
+numeri non cambiano (golden master).
+
+- **Epoche sovrapposte.** Ritardi da −`analysis.sea.lags_before_months` (6) a `analysis.max_lag_months`; una misura è abbinata al
+  mese di calendario del picco + k (il «ritardo 0» non è mai il mese dopo). **Nullo stagionale (PROVVISORIO, dalla revisione della
+  PR #97):** gli stessi mesi di calendario spostati di un numero intero di anni, **uno spostamento per anno di picco** (gli eventi di
+  una stessa estate, che condividono le misure, si spostano insieme), **entro ±5 anni**, 0 escluso, e **bilanciato** attorno all'anno
+  (s e −s entrambi dentro il periodo misurato) dove il periodo lo consente; un anno vicino al bordo senza spostamenti bilanciati
+  usa quelli di un solo lato, e quegli anni sono scritti (`null_edge_years`). Si scrive anche la quota di estrazioni che cade in
+  anni con ondate proprie (`null_draws_onto_event_years`). `analysis.sea.bootstrap` (999) estrazioni con `analysis.seed`; p
+  bilaterale (k+1)/(B+1), mai 0 (solo nel motore generico). Misura (simulazioni senza effetto simili a Livorno, 2003–2026, metà dei
+  mesi misurati, ondate estive da 1 a 5 l'anno, tendenza della risposta −0,1 sd/anno; 40 ripetizioni, 299 estrazioni): con il nullo
+  di prima (uno spostamento per evento, da qualunque anno del periodo) 15% di ripetizioni con almeno un ritardo significativo dopo BH
+  e 22% di p grezzi < 0,05; con questo 0% e 2,4%. Senza tendenza e con 3 eventi per estate, p grezzi < 0,05: 18,9% prima, 5,0% dopo.
+  La finestra ±3 era troppo liberale senza tendenza (7,2% grezzo); includere lo spostamento 0 rende il test conservativo (≈0,8%) e
+  meno potente. Un test della suite lo verifica (≤ 10% di ripetizioni, ≤ 8% di p grezzi). Entrano solo gli eventi con almeno una
+  misura nella finestra (composito e nullo). Un ritardo con meno di 5 eventi non si prova; BH sui ritardi provati. Minimi: 10
+  eventi, 30 mesi misurati. Le misure condivise da più eventi sono contate e dette.
+- **Modello misto.** Stessa formula di Livorno (intercetta casuale per evento), mesi 1..`max_lag_months` dopo il mese di fine, stagione
+  e tempo del mese misurato. Nel motore generico l'intensità è **centrata sulla mediana degli eventi** e i mesi sul **primo mese
+  dopo** (Livorno no): i termini provati sono così le grandezze mostrate, cioè la pendenza mensile per un evento d'intensità mediana
+  e l'effetto dell'intensità nel primo mese dopo. Tre termini provati (mesi dopo, intensità, interazione) con Bonferroni su 3; gli
+  altri sono di aggiustamento, senza verdetto. Curve previste al 10°, 50° e 90° percentile dell'intensità degli eventi, durata
+  mediana, stagioni mediate con il peso delle misure. Non stimato, con il motivo, sotto 10 eventi, 60 misure o 5 misure in una
+  stagione, o quando non converge. **Caso degenere (PROVVISORIO):** si decide sulla stima, varianza fra eventi / varianza residua
+  < 1e-4, oppure p non finiti dei termini provati, oppure matrice singolare (`LinAlgError`): sempre lo stesso motivo fisso, mai il
+  testo dell'eccezione, così l'esito non dipende da dove si ferma l'ottimizzatore sulla macchina. Le misure che seguono più di un
+  evento entrano una volta per evento: sono contate (`shared_measurements`) e dette in una nota e nel pannello. Stagioni
+  meteorologiche dell'emisfero nord, fisse nel codice (nota nel registro).
+- **Anni.** Anni completi di `study_frames.complete_years` (0 eventi in un anno tranquillo, nessun picco); la risposta di un anno è la
+  media dei mesi misurati con almeno `analysis.annual.min_response_months` (6) mesi, dentro `analysis.annual.years` se dichiarato; ogni
+  anno escluso è scritto con il motivo. Ritardi 0..`analysis.annual.max_lag_years` (3; il formato accetta fino a 5, Livorno resta a
+  0–3), spostati per anno e non per riga (un anno mancante non è mai riempito da quello dopo: per Livorno, anni consecutivi, è lo
+  stesso). Minimo 12 anni; una cella con meno di 8 anni o con una serie costante non si prova. Il migliore si cerca solo nel verso
+  avverso dello studio; se nessuna cella va in quel verso lo si dice («no_association_in_the_adverse_direction»), senza errore.
+  Pearson, jackknife e verso inverso sono descrittivi (dopo la selezione). L'effetto minimo rilevabile accompagna ogni cella.
+- **Soglia α** da `analysis.alpha` (default 0.05, il campo di F2), scritta nelle uscite.
