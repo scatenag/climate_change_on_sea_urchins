@@ -248,7 +248,8 @@ def test_progress_is_readable_at_every_step(study):
     spec, inputs, out = study
     run_study.run_study(spec, inputs, out, now=CLOCK, on_step=lambda name: seen.append((name, json.loads((out / "progress.json").read_text()))))
     names = [n for n, _ in seen]
-    # the analyses the registry lets this study run: each has its step, whether it then ran or found the data too thin
+    # every analysis the registry allows and the command has a runner for has its step, whether it ran or its own check on the
+    # data turned it off
     from climate_change_on_sea_urchins import analyses
     from climate_change_on_sea_urchins.study_spec import load_study
     ran = [run_study.ANALYSIS_STEP + s["id"] for s in analyses.evaluate_study(load_study(spec), r_available=False)
@@ -494,7 +495,9 @@ def test_a_run_writes_the_state_of_every_analysis_for_the_study(tmp_path, monkey
         assert states[off]["status"] == "not_applicable" and states[off]["reasons"], off
     assert any("pH" in r for r in states["cu_speciation"]["reasons"]) and any("copper" in r for r in states["cu_speciation"]["reasons"])
     assert any("Rscript" in r for r in states["dlnm"]["reasons"])
-    assert states["thermal_legacy"]["status"] == "pending" and states["mhw_lag_annual"]["status"] == "pending"
+    assert states["thermal_legacy"]["status"] == "pending"
+    # run by the command, and off for this study's data (six years, no heatwave): its own check, with the reason
+    assert states["mhw_lag_annual"]["status"] == "not_applicable" and states["mhw_lag_annual"]["reasons"]
     assert states["changepoint"]["status"] == "pending"            # individual determinations are there
 
 

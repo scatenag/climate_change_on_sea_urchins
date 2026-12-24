@@ -384,6 +384,31 @@ class MhwLagsSpec(BaseModel):
         return v
 
 
+class SeaSpec(BaseModel):
+    """The superposed epoch analysis around the heatwave peaks (`mhw_lag_extra` in the generic engine, M1.9, PROVISIONAL)."""
+    model_config = ConfigDict(extra="forbid")
+    lags_before_months: int = Field(default=6, ge=0, le=12, description="Months before the peak in the composite; the "
+                                    "months after it are `max_lag_months`.")
+    bootstrap: int = Field(default=999, ge=199, le=9999, description="Random draws of the seasonal null (the same "
+                           "calendar month of another year, one per event).")
+
+
+class AnnualSpec(BaseModel):
+    """The annual analyses of the generic engine (`mhw_lag_annual`, M1.9, PROVISIONAL): which years, how many measured
+    months make a year of the response, and the lags in years."""
+    model_config = ConfigDict(extra="forbid")
+    years: tuple[int, int] | None = Field(default=None, description="[first, last] year of the response; absent: every "
+                                          "complete year (the daily SST covers it in full) with enough measured months.")
+    min_response_months: int = Field(default=6, ge=1, le=12, description="Measured months a year of the response needs.")
+    max_lag_years: int = Field(default=3, ge=0, le=5, description="Lags 0..max_lag_years are tested.")
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        if self.years is not None and self.years[0] > self.years[1]:
+            raise ValueError(f"analysis.annual.years: the first year {self.years[0]} is after the last {self.years[1]}")
+        return self
+
+
 class CorrelationsSpec(BaseModel):
     """Choices of the correlations between trend components (generic engine, M1.9; PROVISIONAL, ADR-0025)."""
     model_config = ConfigDict(extra="forbid")
@@ -406,6 +431,8 @@ class AnalysisSpec(BaseModel):
         "Multiplicative only for series whose values are all above 0.")
     correlations: CorrelationsSpec = Field(default_factory=CorrelationsSpec)
     mhw_lags: MhwLagsSpec = Field(default_factory=MhwLagsSpec, description="Monthly heatwave -> response analyses (F1).")
+    sea: SeaSpec = Field(default_factory=SeaSpec)
+    annual: AnnualSpec = Field(default_factory=AnnualSpec)
 
 
 class StudySpec(BaseModel):
