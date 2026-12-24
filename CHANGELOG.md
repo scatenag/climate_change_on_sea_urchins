@@ -63,6 +63,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tested). Shared rules: adverse sign, longest run of consecutive real months, complete years with 0 for a quiet one, minimum detectable
   r, one seed (`analysis.seed`). The results page has sections like the dashboard of the case (data, heatwaves, stationarity, …), one
   panel per analysis (`panels/`), charts in one style. Livorno's pipeline and numbers are unchanged.
+- **The change points in the engine** (M1.9, family F3, ADR-0025, choices PROVISIONAL): `changepoint` (QLR with AR(1) on the
+  response's real months, and on the individual determinations ordered on date then line of the file), `regime_shift` (Pettitt on
+  the response, on three annual heatwave series over the complete years and on the yearly mean of each variable the study lists, with
+  Benjamini-Hochberg; PC1 of the variables present, oriented by time and with no "stress" sign; early-warning signals on the longest
+  run of consecutive real months, with AR(1) surrogates), `mhw_annual_changepoint` (one range: the complete years, a quiet year 0) and
+  `negative_control` (any number of control columns, contrast only at a declared split date, replicate check only with three columns or
+  more). New study fields: `analysis.breaks.bootstrap` (999), `analysis.breaks.negative_control_qlr_trims` ([0.15]),
+  `responses[].source.tie_order`, `control_label`, `control_unit`. Panels in "Regime shift", "Marine heatwaves" and "Before / after",
+  with the charts of the case's regime-shift tab; a break that is not significant is never shown as a number or a line. Livorno's
+  numbers are unchanged (golden master).
 - **The temperature of 0-10 m as a catalogue variable of its own, and Livorno's temperature covariate declared** (milestone M1.8,
   ADR-0022). `temperature_monthly` is what `scripts/fetch_copernicus.py` downloads for Livorno, in its own column
   (`Temperature_0_10m`) next to the daily SST, which stays as it is for the heatwaves; it can be downloaded from step 1 and is kept in

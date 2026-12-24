@@ -86,6 +86,37 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
    precoci con surrogati, errori HAC nella regressione della dose, Sen e Mann-Kendall modificato in `timeseries`, gradi di libertà
    efficaci in `correlations`.
 
+### Famiglia F3 (changepoint, regime_shift, mhw_annual_changepoint, negative_control)
+
+Scelte **PROVVISORIE** (M1-9-METODO §8, §9, §11, §14), da confermare:
+
+- **Bootstrap del QLR:** `analysis.breaks.bootstrap`, predefinito **999** (Livorno 3000, invariato). Misura: 3000 estrazioni
+  costano ~22 s per una serie di 240 valori su questa macchina; 999 riduce a un terzo e la risoluzione del p resta 0.001.
+- **Soglia di significatività dei testi:** 0.05 fissa nel codice (`changepoint.ALPHA`), come nella pipeline; `analysis.alpha` non è
+  ancora un campo.
+- **Ordine a parità di data:** `responses[].source.tie_order` (`file_order` predefinito: data, poi riga del file; `none`: la sequenza
+  delle singole prove e il QLR dei controlli non si eseguono se ci sono date ripetute, il trend dei controlli usa i ranghi della data).
+- **changepoint:** la parte mensile (mesi con una misura reale, accostati come nella pipeline; i mesi senza misura in mezzo sono
+  contati e detti nel testo) gira sempre, anche con risposta aggregata; la sequenza delle prove solo per prova. Minimo 30 valori per
+  serie, trim 0.15. Il registro non chiede più le singole prove.
+- **mhw_annual_changepoint:** un solo intervallo, gli anni completi (`study_frames.complete_years`, anno tranquillo 0); nel composito
+  un anno senza eventi non ha intensità massima e la media è sulle altre tre. Minimo 15 anni; Bonferroni su 2 riportato. Il campo
+  `analysis.annual.years` del metodo non è aggiunto qui (è condiviso con F4).
+- **regime_shift:** Pettitt descrittivo con BH sull'insieme; medie prima/dopo con la convenzione della rottura (l'ultimo valore prima
+  del cambiamento sta nella media «prima»: la pipeline di Livorno lo esclude, difetto da mettere in una issue). Serie annuali delle
+  ondate sugli anni completi (intensità massima solo negli anni con un evento); medie annuali delle variabili solo con 12 mesi. Indice:
+  PC1 delle anomalie destagionalizzate delle variabili presenti (≥ 2, ≥ 36 mesi completi), segno fissato dalla correlazione con il tempo,
+  nessun segno «di stress». Segnali precoci (Dakos et al. 2012): corsa contigua più lunga di mesi reali (≥ 60), detrend gaussiano con
+  banda 10% della corsa, finestra 50%, p da 1000 surrogati AR(1) (unilaterale: la salita), seme `analysis.seed`. Distanza fra le
+  rotture solo se entrambe significative. Minimi: 30 mesi reali, 10 anni completi; ogni parte spenta è detta con il suo conteggio.
+- **negative_control:** qualsiasi numero di colonne (`control_columns`), valore della prova = media delle colonne presenti; etichetta e
+  unità da `control_label`, `control_unit`; contrasto (Mann-Whitney e Levene con la mediana; le altre due varianti accanto) solo alla
+  `split_date` dichiarata e con ≥ 8 prove per lato; QLR per ogni trim di `analysis.breaks.negative_control_qlr_trims` (predefinito
+  [0.15]); replicati anomali (3 DS) solo con ≥ 3 colonne, sulle prove che le hanno tutte, indicati con la riga del file. «Nessun
+  cambiamento» solo con tutti i p ≥ 0.05 e accanto all'effetto minimo rilevabile. Minimi: 20 prove, QLR 30.
+- **Pannelli:** un numero grande o una linea di rottura solo per una rottura significativa (il difetto noto dei riquadri di Livorno
+  non si ripete); le frasi nascono dai valori.
+
 ## Conseguenze
 
 MILESTONE-M1 §6: la classificazione di ADR-0023 resta come storia; M1.9 copre ora sedici analisi, per famiglie. Le stime della
