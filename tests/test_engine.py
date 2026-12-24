@@ -88,29 +88,57 @@ def test_a_variable_no_analysis_reads_is_not_among_the_variables_of_the_frames()
 
 # --- an analysis of the engine, end to end ------------------------------------------------------------------------------
 
-def test_stationarity_runs_in_the_command_with_the_values_of_the_function_on_the_written_dataset(study):
-    out = _run(study)
-    got = json.loads((out / "stationarity_results.json").read_text())
+def _longest_block(dates: pd.Series, values: pd.Series) -> pd.Series:
+    """An independent longest run of consecutive months with a value (for the checks): blocks of a running month number."""
+    m = pd.DatetimeIndex(dates)
+    ok = values.notna().to_numpy()
+    num = (m.year * 12 + m.month).to_numpy()
+    block = np.cumsum(~ok | np.r_[True, np.diff(num) != 1])
+    sizes = pd.Series(block[ok]).value_counts()
+    if sizes.empty:
+        return values.iloc[0:0]
+    best = min(b for b, n in sizes.items() if n == sizes.max())          # the earliest of the longest
+    return values[(block == best) & ok]
+
+
+def _written(out):
     monthly = pd.read_csv(out / "dataset" / "monthly.csv", parse_dates=["Datetime"])
     mhw = pd.read_csv(out / "dataset" / "mhw_monthly.csv", parse_dates=["Datetime"])
-    full = monthly.merge(mhw[["Datetime", "mhw_days", "mhw_peak_intensity"]], on="Datetime", how="left")
-    real = full[~full["response_imputed"]]
-    expected = [stationarity.test_series(full["Temperature"], "Temperature"), stationarity.test_series(real["response"], "Fertility"),
-                stationarity.test_series(full["mhw_peak_intensity"], "mhw_peak_intensity")]
-    by = {r["variable"]: r for r in got}
-    for e in expected:
-        assert by[e["variable"]] == pytest.approx(e), e["variable"]
+    return monthly.merge(mhw[["Datetime", *study_frames.MHW_METRICS]], on="Datetime", how="left")
+
+
+def test_stationarity_runs_on_the_longest_run_of_consecutive_months_with_the_values_of_the_function(tmp_path):
+    spec = _write_study(tmp_path / "study")
+    _write_inputs(tmp_path / "inputs", missing=0.0)          # every month measured: the response is long enough to be tested
+    out = _run((spec, tmp_path / "inputs", tmp_path / "out"))
+    got = {r["variable"]: r for r in json.loads((out / "stationarity_results.json").read_text())}
+    full = _written(out)
+    real = full["response"].where(~full["response_imputed"])
+    for col, name in [("Temperature", "Temperature"), ("response", "Fertility"), ("mhw_peak_intensity", "mhw_peak_intensity")]:
+        values = _longest_block(full["Datetime"], real if col == "response" else full[col])
+        assert len(values) >= stationarity.MIN_CONTIGUOUS_MONTHS, col
+        expected = stationarity.test_series(values, name)
+        assert {k: v for k, v in got[name].items() if k not in ("first", "last")} == pytest.approx(expected), name
+        dates = full.loc[values.index, "Datetime"]
+        assert (got[name]["first"], got[name]["last"]) == (f"{dates.min():%Y-%m}", f"{dates.max():%Y-%m}")
     state = _states(out)["stationarity"]
     assert state["status"] == "runs" and state["files"] == ["stationarity_results.json"]
-    assert state["tests"] == 2 * sum("error" not in r for r in got)
+    assert state["tests"] == sum((1 if r["kpss_p"] is None else 2) for r in got.values() if "error" not in r)
     assert json.loads((out / "run.json").read_text())["analyses_tests"]["stationarity"] == state["tests"]
 
 
-def test_a_constant_series_is_said_and_not_tested(study):
-    out = _run(study)
+def test_a_response_with_gaps_is_never_tested_on_months_far_apart(tmp_path):
+    spec = _write_study(tmp_path / "study")
+    _write_inputs(tmp_path / "inputs", missing=0.12)        # most months measured, a few gaps
+    out = _run((spec, tmp_path / "inputs", tmp_path / "out"))
     got = {r["variable"]: r for r in json.loads((out / "stationarity_results.json").read_text())}
-    assert got["mhw_days"] == {"variable": "mhw_days", "n": 72, "error": "constant"}      # no heatwave in the synthetic SST
-    assert "mhw_days: the same value in every month, not tested" in _states(out)["stationarity"]["notes"]
+    full = _written(out)
+    longest = len(_longest_block(full["Datetime"], full["response"].where(~full["response_imputed"])))
+    assert longest < stationarity.MIN_CONTIGUOUS_MONTHS < int((~full["response_imputed"]).sum())   # enough months, not in a row
+    assert got["Fertility"]["error"] == f"fewer than {stationarity.MIN_CONTIGUOUS_MONTHS} consecutive months"
+    assert got["Fertility"]["n"] == longest
+    assert any(n.startswith(f"the response: its longest run of consecutive months with a value is {longest},")
+               for n in _states(out)["stationarity"]["notes"])
 
 
 def test_a_failing_analysis_is_written_as_failed_with_its_error_and_its_files_removed_and_the_others_still_run(study, monkeypatch):
@@ -142,6 +170,7 @@ def test_a_file_the_registry_does_not_list_makes_the_analysis_fail(study, monkey
     monkeypatch.setitem(run_study.RUNNERS, "stationarity", stray)
     out = _run(study)
     assert _states(out)["stationarity"]["status"] == "failed" and "stray.csv" in _states(out)["stationarity"]["reasons"][0]
+    assert not (out / "stray.csv").exists()
 
 
 def test_the_files_of_an_earlier_run_do_not_survive_a_run_where_the_analysis_is_off(study, monkeypatch):
@@ -150,6 +179,7 @@ def test_the_files_of_an_earlier_run_do_not_survive_a_run_where_the_analysis_is_
     monkeypatch.delitem(run_study.RUNNERS, "stationarity")       # this version does not run it: the old file must not be shown
     _run(study)
     assert not (out / "stationarity_results.json").exists()
+    assert _states(out)["stationarity"]["status"] == "pending"                  # in the registry, no runner: not "ran"
 
 
 def test_the_page_and_the_command_name_the_analysis_steps_the_same_way():
@@ -181,6 +211,7 @@ def test_the_stationarity_sentence_comes_from_the_values():
                {"variable": "C", "n": 3, "error": "insufficient data"}]
     assert stat_panel.summary(results) == "Of 2 series tested: 1 stationary (A); 1 non-stationary (B)."
     assert stat_panel.table(results)["verdict"].tolist() == ["stationary", "non-stationary", "not tested"]
+    assert np.isnan(stat_panel.table(results)["ADF p"].iloc[2])
     assert stat_panel.summary(results[2:]) == "No series had enough values to be tested."
 
 
@@ -193,7 +224,7 @@ def test_the_heatwave_sentence_and_the_days_per_year_come_from_the_events():
     assert t.loc[2010, "Moderate"] == 5 and t.loc[2010, "Strong"] == 12 and t.loc[2012, "Moderate"] == 30 and t.loc[2012, "Strong"] == 0
     text = heat_panel.summary(ev, [2003, 2012])
     assert text.startswith("3 marine heatwaves against the climatology of 2003–2012, 47 days in all.")
-    assert "2.5 °C above the climatology on 12 Aug 2010 (Strong)" in text and "lasted 30 days from 01 Jun 2012" in text
+    assert "2.5 °C above the threshold on 12 Aug 2010 (Strong)" in text and "lasted 30 days from 01 Jun 2012" in text
     assert heat_panel.summary(ev.iloc[0:0], [1991, 2020]).startswith("No marine heatwave")
 
 
@@ -201,9 +232,10 @@ def test_the_response_chart_shows_filled_months_apart_from_measured_ones():
     m = pd.DataFrame({"Datetime": pd.date_range("2020-01-01", periods=4, freq="MS"), "response": [1.0, 2.0, 3.0, np.nan],
                       "response_imputed": [False, True, False, True], "response_ci_upper": np.nan, "response_ci_lower": np.nan})
     fig = data_panel.response_figure(m, "Fertility", "%")
-    measured, filled = fig.data
+    line, measured, filled = fig.data
     assert list(measured.y) == [1.0, 3.0] and list(filled.y) == [2.0]
-    assert data_panel.response_figure(m[~m["response_imputed"]], "F", "%").data.__len__() == 1
+    assert np.isnan(line.y[1]) and np.isnan(line.y[3]) and not line.connectgaps        # a month not measured breaks the line
+    assert len(data_panel.response_figure(m[~m["response_imputed"]], "F", "%").data) == 2
 
 
 def test_the_panels_render_from_the_files_of_a_real_run(study):
@@ -261,6 +293,28 @@ def test_the_annual_table_has_every_complete_year_with_zero_for_a_quiet_one_and_
     assert "sst_days" not in t.columns
 
 
+def test_a_quiet_year_between_two_eventful_ones_has_no_intensity_even_from_the_pipelines_annual_table():
+    from climate_change_on_sea_urchins import mhw_detection
+    ev = [{"event_id": i, "start_date": pd.Timestamp(f"{y}-07-01"), "end_date": pd.Timestamp(f"{y}-07-10"),
+           "peak_date": pd.Timestamp(f"{y}-07-05"), "duration_days": 10, "intensity_max": 2.0, "intensity_mean": 1.0,
+           "intensity_cumulative": 10.0, "intensity_norm_max": 1.5, "category": "Moderate", "year": y, "start_month": 7}
+          for i, y in enumerate([2005, 2007], start=1)]
+    annual = mhw_detection.to_annual(ev)
+    assert annual.loc[annual["year"] == 2006, "max_intensity"].iloc[0] == 0      # the premise: the pipeline writes 0 there
+    t = study_frames.complete_years(annual, _daily(start="2003-01-01", end="2008-12-31"))
+    quiet = t[t["event_count"] == 0]
+    assert quiet["year"].tolist() == [2003, 2004, 2006, 2008]
+    assert quiet[["mean_duration", "max_intensity", "mean_intensity"]].isna().all().all()
+    assert (quiet["total_mhw_days"] == 0).all()
+
+
+def test_a_year_with_days_without_a_temperature_is_not_complete():
+    sst = _daily(start="2003-01-01", end="2005-12-31")
+    sst.loc[sst["Datetime"] >= "2005-12-01", "Temperature"] = np.nan
+    t = study_frames.complete_years(pd.DataFrame({"year": [2004], "event_count": [1], "total_mhw_days": [5], "cum_intensity_sum": [3.0]}), sst)
+    assert t["year"].tolist() == [2003, 2004]
+
+
 def test_the_minimum_detectable_r_is_fishers():
     assert study_frames.min_detectable_r(3) is None
     assert study_frames.min_detectable_r(30) == pytest.approx(np.tanh(2.8016 / np.sqrt(27)), abs=1e-3)
@@ -271,3 +325,46 @@ def test_the_seed_is_declared_in_the_study_with_a_default_of_zero(study):
     from climate_change_on_sea_urchins.study_spec import load_study
     spec_path = study[0]
     assert load_study(spec_path).analysis.seed == 0
+
+
+def test_the_dataset_keeps_the_daily_temperature_with_its_climatology_threshold_and_event_days():
+    ds, sst = _dataset()
+    d = ds.daily
+    assert list(d.columns) == ["Datetime", "Temperature", "climatology", "threshold", "in_event"]
+    assert (d["Temperature"].to_numpy() == sst["Temperature"].to_numpy()).all()
+    assert (d["threshold"] >= d["climatology"]).all()
+    assert int(d["in_event"].sum()) == int(ds.mhw_events["duration_days"].sum()) if not ds.mhw_events.empty else not d["in_event"].any()
+
+
+def test_the_daily_chart_fills_only_the_heatwave_days():
+    d = pd.DataFrame({"Datetime": pd.date_range("2020-07-01", periods=4), "Temperature": [25.0, 27.0, 28.0, 26.0],
+                      "climatology": 24.0, "threshold": 26.5, "in_event": [False, True, True, False]})
+    fig = heat_panel.daily_figure(d)
+    top = next(t for t in fig.data if t.name == "heatwave")
+    assert list(top.y) == [26.5, 27.0, 28.0, 26.5] and top.fill == "tonexty"
+    assert [t.name for t in fig.data].index("threshold (90th percentile)") == [t.name for t in fig.data].index("heatwave") - 1
+
+
+def test_events_per_year_and_the_provenance_come_from_the_files():
+    annual = pd.DataFrame({"year": [2010, 2011, 2012], "event_count": [2, 0, 1], "max_intensity": [2.0, np.nan, 1.5], "x": 0})
+    got = heat_panel.per_year(annual).to_dict("list")
+    assert got["year"] == [2010, 2011, 2012] and got["events"] == [2, 0, 1] and got["max_intensity"][0] == 2.0 and np.isnan(got["max_intensity"][1])
+    m = {"catalog_id": "sst_daily", "dataset": {"id": "ds-x", "version": "202511", "variable": "thetao", "depth_m": [0, 1.5]},
+         "period": {"obtained": {"start": "2003-01-01", "end": "2026-10-31"}}}
+    t = data_panel.provenance({"download_manifest": m, "variable_manifests": {"ph_monthly": None}})
+    assert t.to_dict("records") == [{"series": "sst_daily", "dataset (Copernicus Marine)": "ds-x", "version": "202511",
+                                     "variable": "thetao", "depth (m)": "0–1.5", "from": "2003-01-01", "to": "2026-10-31"}]
+    assert data_panel.provenance({"download_manifest": None}).empty
+
+
+def test_a_path_of_the_session_folder_in_the_error_of_an_analysis_is_not_shown(tmp_path):
+    states = [{"id": "x", "reasons": [f"FileNotFoundError: {tmp_path}/run/x.csv"]}, {"id": "y", "reasons": []}]
+    shown = step_run.hide_session_paths(states, tmp_path)
+    assert shown[0]["reasons"] == ["FileNotFoundError: <session folder>/run/x.csv"] and shown[1]["reasons"] == []
+    assert str(tmp_path) in states[0]["reasons"][0]                              # the file's states are not changed
+
+
+def test_the_data_panel_counts_the_same_variables_as_the_analyses():
+    m = pd.DataFrame({"Datetime": [pd.Timestamp("2020-01-01")], "Temperature": [1.0], "Temperature_0_10m": [1.0], "pH": [8.0],
+                      "response": [1.0], "response_imputed": [False], "response_ci_upper": [np.nan]})
+    assert data_panel.variables_of(m) == ["Temperature", "pH"]

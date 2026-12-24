@@ -43,7 +43,13 @@ un biologo (presentazione, tutorial, grafica curata), e la scelta del sito con u
   della dashboard del caso (Dati, Serie temporali, Ondate di calore, Ondate e risposta, Prima/dopo, Correlazioni, Stazionarietà,
   Cambio di regime, Previsione). Le frasi nascono dai valori; uno stile Plotly comune (`panels/theme.py`).
 - **Guardia.** Il controllo statico che nulla sul percorso del comando legga lo stato di Livorno segue anche le funzioni elencate in
-  una tabella di modulo (`RUNNERS`).
+  una tabella di modulo (`RUNNERS`, anche annotata o con nomi importati), un test verifica a runtime che ogni esecutore sia sul
+  percorso esaminato, e le colonne fisse di Livorno (`ENV_COLS`, `ALL_COLS`, `MHW_COLS`) sono vietate. Il confronto fra due processi
+  con studi caricati diversi copre i file di ogni analisi eseguita.
+- **Avanzamento.** I passi delle analisi si conoscono solo dopo il dataset: la barra di avanzamento può arretrare di un passo quando
+  si aggiungono (accettato). Il passo di un'analisi spenta o fallita è «done»: il suo stato sta in `analyses.json`.
+- **Dataset.** Il dataset scrive anche `daily.csv` (SST giornaliera, climatologia e soglia lisciate, giorni di ondata) per il grafico
+  giornaliero delle ondate.
 
 ## Le scelte di metodo (PROVVISORIE, 24/12)
 
@@ -54,7 +60,14 @@ per tutte le famiglie: il verso avverso dichiarato (nessuna analisi assume che p
 dichiarati, con la corsa contigua più lunga di mesi reali dove un metodo vuole una serie continua; test raggruppati in famiglie con
 la correzione BH; test descrittivi distinti da quelli inferenziali; stagione calda ricavata dalla climatologia; anni completi, con
 0 per un anno completo senza ondate; un solo seme (`analysis.seed`); l'effetto minimo rilevabile accanto a ogni correlazione. Le
-regole che questa PR realizza: verso avverso, corsa contigua, anni completi, effetto minimo rilevabile, seme.
+regole messe a disposizione da questa PR (`study_frames.py`): verso avverso, corsa contigua (la usa la stazionarietà), anni completi
+(li usa il pannello delle ondate; un anno tranquillo fra due con eventi non ha intensità, anche se `to_annual` della pipeline vi scrive
+0), effetto minimo rilevabile e seme (`analysis.seed`), che usano le famiglie.
+
+**Stazionarietà nel motore (PROVVISORIA, M1-9-METODO §4).** Ogni serie (variabili, risposta sui soli mesi misurati, le tre metriche
+mensili delle ondate) si prova sulla sua corsa più lunga di mesi consecutivi con un valore, con almeno 48 mesi; il periodo usato è
+nel file e nella tabella. Una serie costante non si prova; un KPSS che non si calcola dà «incerta» e un test solo; più di metà degli
+zeri è detta. Soglia 0.05 come nella pipeline (nessun campo nuovo). Il motore di Livorno (`stationarity.run`) non cambia.
 
 Il proprietario ha detto il 24/12 che le domande tecniche le decidono i sottoagenti; queste sette, che il metodologo indicava come
 domande al proprietario, sono adottate come proposte e **da confermare**:

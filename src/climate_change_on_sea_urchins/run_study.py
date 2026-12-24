@@ -143,6 +143,8 @@ def _run_one(state: dict, study_run) -> None:
         else:
             state.update(files=list(outcome.files), tests=outcome.tests, notes=list(outcome.notes))
             return
+        for name in unknown:
+            (study_run.out / name).unlink(missing_ok=True)
     for name in analysis.outputs:
         (study_run.out / name).unlink(missing_ok=True)
 
@@ -219,6 +221,9 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
         r_ok = _r_available()
         months = int((ds.monthly["response"].notna() & ds.monthly["Temperature"].notna()).sum())
         states = analyses.evaluate_study(spec, r_available=r_ok, months=months)
+        for s in states:        # the registry says the command runs it, this command has no runner for it: not run, and said
+            if s["status"] == "runs" and s["id"] not in RUNNERS and s["id"] != "ccf_sst_anomaly":
+                s.update(status="pending", reasons=[analyses.PENDING_REASON])
         to_run = [s for s in states if s["status"] == "runs" and s["id"] in RUNNERS]
         at = [s["name"] for s in progress["steps"]].index("write_results")
         progress["steps"][at:at] = [{"name": ANALYSIS_STEP + s["id"], "status": "pending", "at": None} for s in to_run]

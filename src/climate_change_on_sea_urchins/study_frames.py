@@ -122,8 +122,10 @@ ANNUAL_COUNTS = ("event_count", "total_mhw_days", "cum_intensity_sum")
 def complete_years(mhw_annual: pd.DataFrame, sst_daily: pd.DataFrame) -> pd.DataFrame:
     """The annual heatwave table on the years the daily SST covers in full, from the first to the last such year, with 0
     events, 0 days and 0 cumulative intensity in a complete year without any event (a quiet year is a value, not a gap); the
-    per-event statistics (mean duration, intensities) of such a year stay missing. A partial year is left out."""
-    days = pd.to_datetime(sst_daily["Datetime"])
+    per-event statistics (mean duration, intensities) of such a year are missing, whatever the annual table says (the
+    pipeline's `to_annual` writes 0 for a quiet year between two eventful ones). A year counts as complete when every one of
+    its days has a temperature; a partial year is left out."""
+    days = pd.to_datetime(sst_daily.dropna(subset=["Temperature"])["Datetime"])
     covered = days.dt.year.value_counts()
     full = sorted(int(y) for y, n in covered.items() if n == (366 if calendar.isleap(int(y)) else 365))
     if not full:
@@ -135,6 +137,10 @@ def complete_years(mhw_annual: pd.DataFrame, sst_daily: pd.DataFrame) -> pd.Data
     for c in ANNUAL_COUNTS:
         if c in out.columns:
             out[c] = out[c].fillna(0)
+    quiet = out["event_count"] == 0 if "event_count" in out.columns else pd.Series(False, index=out.index)
+    for c in out.columns:
+        if c != "year" and c not in ANNUAL_COUNTS:
+            out.loc[quiet, c] = float("nan")
     return out.reset_index(drop=True)
 
 
