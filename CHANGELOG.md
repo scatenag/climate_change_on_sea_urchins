@@ -73,6 +73,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tested). Shared rules: adverse sign, longest run of consecutive real months, complete years with 0 for a quiet one, minimum detectable
   r, one seed (`analysis.seed`). The results page has sections like the dashboard of the case (data, heatwaves, stationarity, …), one
   panel per analysis (`panels/`), charts in one style. Livorno's pipeline and numbers are unchanged.
+- **The site of a new study chosen on a map** (milestone M1.14, decision of the project owner on the two new dependencies). Step 1 of
+  the user's own data shows a map (`folium` and `streamlit-folium`, in place of the preview with `st.map`): a click writes its latitude
+  and longitude, to four decimals, into the two coordinate fields, which stay so the user can correct them. The map shows the domain of
+  the product (the catalogue's box), the chosen point and the box of `BBOX_DELTA` degrees whose sea cells are averaged. A point
+  outside the product is refused by the same validation as a typed one; the click does not start the download, panning and zooming do
+  not rerun the page, and the map's state holds only the last click, never the credentials. No number changes. The two libraries need Python
+  3.11 or later, so `requires-python` goes from 3.10 to 3.11 (CI, jobs and both apps already run 3.11 or 3.12); `requirements-lock.txt`,
+  the frozen environment of v1.5.0, is not changed and gets them at the next release.
 - **The temperature of 0-10 m as a catalogue variable of its own, and Livorno's temperature covariate declared** (milestone M1.8,
   ADR-0022). `temperature_monthly` is what `scripts/fetch_copernicus.py` downloads for Livorno, in its own column
   (`Temperature_0_10m`) next to the daily SST, which stays as it is for the heatwaves; it can be downloaded from step 1 and is kept in
