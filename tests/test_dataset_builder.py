@@ -203,11 +203,11 @@ def test_coverage_counts_the_response():
 def test_written_files_and_manifest(tmp_path):
     ds = _build(_long_sst(), _response(["2004-03-01"], [10.0]))
     paths = write_dataset(ds, tmp_path)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["dataset.manifest.json", "mhw_annual.csv", "mhw_events.csv", "mhw_monthly.csv", "monthly.csv"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["daily.csv", "dataset.manifest.json", "mhw_annual.csv", "mhw_events.csv", "mhw_monthly.csv", "monthly.csv"]
     m = json.loads(paths["manifest"].read_text())
     assert m["coverage"]["temperature"]["rule"].startswith("a month with any missing")
     assert m["imputation"]["passes"] == 1 and m["baseline"] == [2003, 2004]
-    assert set(m["files"]) == {"monthly.csv", "mhw_events.csv", "mhw_monthly.csv", "mhw_annual.csv"}
+    assert set(m["files"]) == {"monthly.csv", "mhw_events.csv", "mhw_monthly.csv", "mhw_annual.csv", "daily.csv"}
     again = pd.read_csv(paths["monthly"], parse_dates=["Datetime"])
     assert list(again.columns) == ["Datetime", "Temperature", "response", "response_imputed", "response_ci_upper", "response_ci_lower", "response_n"]
 

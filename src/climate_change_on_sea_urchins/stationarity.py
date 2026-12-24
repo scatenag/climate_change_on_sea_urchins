@@ -71,23 +71,46 @@ def run(response=None, results=None, window=None):
             print(f"  {r['variable']:25s}  ADF p={r['adf_p']:.3f}  KPSS p={r['kpss_p']:.3f}  → {r['conclusion']}")
 
 
+MIN_CONTIGUOUS_MONTHS = 48     # generic engine: with fewer, ADF (autolag up to 12*(n/100)**0.25 lags) has no power (M1-9-METODO §4)
+
+
 def run_in_study(run):
-    """The generic engine (M1.9): the same tests on the environmental columns of the study, the response (real months only) and
-    the two monthly heatwave metrics, written to `stationarity_results.json` in `run.out`. Two tests (ADF and KPSS) per series
-    with at least 10 values; each p is read on its own: no correction, the result describes the series."""
-    from .study_frames import AnalysisOutcome
+    """The generic engine (M1.9): ADF and KPSS on each environmental column of the study, the response (real months only) and
+    the monthly heatwave metrics, each on its **longest run of consecutive months with a value** (nothing filled, months far
+    apart never put side by side), written to `stationarity_results.json` in `run.out` with the period used. A series with
+    fewer than MIN_CONTIGUOUS_MONTHS consecutive months, or the same value in every month, is said and not tested. Two tests
+    per series (one when KPSS cannot be computed); each p is read on its own: a diagnostic, no correction."""
+    from .study_frames import AnalysisOutcome, MHW_METRICS, longest_contiguous_run
     f = run.frames
-    series = [(f.full[c], c) for c in f.variables]
-    series.append((f.real[RESPONSE_COL], run.response.label))
-    series += [(f.full[c], c) for c in MHW_COLS if c in f.full.columns]
-    # a constant series (a heatwave metric with no event) cannot be tested: said, not raised
-    tested = [{"variable": name, "n": int(s.notna().sum()), "error": "constant"} if s.dropna().nunique() == 1 else test_series(s, name)
-              for s, name in series]
+    full = f.full.copy()
+    full["_response_real"] = full[RESPONSE_COL].where(~full["response_imputed"].astype(bool))
+    columns = [(c, c) for c in f.variables] + [("_response_real", run.response.label)]
+    columns += [(c, c) for c in MHW_METRICS if c in full.columns]
+    tested, notes, tests = [], [], 0
+    for col, name in columns:
+        said = "the response" if col == "_response_real" else name      # analyses.json never carries a word the study wrote
+        span = longest_contiguous_run(full, [col])
+        values = span[col]
+        if len(span) < MIN_CONTIGUOUS_MONTHS:
+            r = {"variable": name, "n": int(len(span)), "error": f"fewer than {MIN_CONTIGUOUS_MONTHS} consecutive months"}
+            notes.append(f"{said}: its longest run of consecutive months with a value is {len(span)}, fewer than "
+                         f"{MIN_CONTIGUOUS_MONTHS}: not tested")
+        elif values.nunique() == 1:
+            r = {"variable": name, "n": int(len(span)), "error": "constant"}
+            notes.append(f"{said}: the same value in every month, not tested")
+        else:
+            r = test_series(values, name)
+            if r["kpss_p"] is None:
+                r["conclusion"] = "uncertain"
+                notes.append(f"{said}: KPSS could not be computed; ADF alone does not decide, so it is called uncertain")
+            tests += 1 if r["kpss_p"] is None else 2
+            zeros = float((values == 0).mean())
+            if zeros > 0.5:
+                notes.append(f"{said}: {zeros:.0%} of its months are 0; ADF and KPSS are not reliable on a series made mostly of zeros")
+        r["first"], r["last"] = (f"{span['Datetime'].iloc[0]:%Y-%m}", f"{span['Datetime'].iloc[-1]:%Y-%m}") if len(span) else (None, None)
+        tested.append(r)
     (run.out / "stationarity_results.json").write_text(json.dumps(tested, indent=2))
-    done = sum(1 for r in tested if "error" not in r)
-    notes = [f"{r['variable']}: " + ("the same value in every month" if r["error"] == "constant" else f"fewer than 10 values ({r['n']})")
-             + ", not tested" for r in tested if "error" in r]
-    return AnalysisOutcome(files=["stationarity_results.json"], tests=2 * done, notes=notes)
+    return AnalysisOutcome(files=["stationarity_results.json"], tests=tests, notes=notes)
 
 
 if __name__ == "__main__":
