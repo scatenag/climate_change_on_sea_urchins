@@ -90,3 +90,29 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
 
 MILESTONE-M1 §6: la classificazione di ADR-0023 resta come storia; M1.9 copre ora sedici analisi, per famiglie. Le stime della
 milestone non sono rifatte qui. Ogni PR di famiglia aggiunge a questo ADR, o a uno suo, le scelte che fa, marcate PROVVISORIE.
+
+### Famiglia F6 (forecast, dlnm)
+
+Scelte PROVVISORIE, da confermare:
+
+- **Forecast spento** se manca `analysis.forecast`; quando c'è, lo studio dichiara variabili esogene (fra quelle di `environment`,
+  non la temperatura 0–10 m di ADR-0022), orizzonte (10 anni di default, al più metà del periodo di addestramento) e scenari come
+  variazione per decennio dalla climatologia mensile recente (ultimi anni interi, al più 10), con la loro fonte. Persistenza e
+  continuazione del trend si aggiungono sempre. Nessun valore di Livorno nel codice.
+- **Modello del forecast diverso da METODO §15:** costante, due armoniche annuali ed errori AR(1), variabili standardizzate sul periodo
+  di addestramento, solo i mesi misurati (i riempiti restano mancanti; il filtro di Kalman li salta). Motivo misurato: con
+  SARIMA(1,0,1)(1,0,1,12) un rumore di 1e-12 sulla risposta sposta il coefficiente del pH da 48 a 53 (ottimo instabile); con AR(1) e
+  armoniche la variazione resta sotto l'1% e l'adattamento è migliore. Gli intervalli sono quelli del modello, senza tetto.
+- **Minimi del forecast:** 72 mesi consecutivi con tutte le esogene fra la prima e l'ultima misura, 48 mesi misurati. Inizio
+  dell'addestramento: `training_start`, altrimenti la data di separazione della risposta, altrimenti il primo mese.
+- **Abilità:** tre origini annuali, orizzonte di 12 mesi, errore assoluto medio contro le medie mensili della risposta prima
+  dell'origine; se non batte le medie, il pannello lo dice come avviso. Nessun test d'ipotesi; il seme non serve (nessun passo casuale).
+- **Non riprodotte** le curve meccanicistiche («Approach B») della scheda di Livorno: la loro forma è fatta di costanti del caso.
+- **DLNM:** script R `r/dlnm_study.R` nel pacchetto, che legge solo i file dello studio; base incrociata 3×3 di default
+  (`analysis.dlnm.var_df`, `lag_df`), ritardi 0..`max_lag_months`; esposizione a scelta fra intensità di picco (default), giorni e
+  intensità cumulata delle ondate (l'anomalia media resta fuori); nessun riempimento a 0 (a differenza di Livorno, #38): un mese senza
+  temperatura resta mancante e toglie le righe che lo usano; solo mesi misurati; spline ciclica del mese (k = 6) e anno lineare come
+  nello script di Livorno; un solo test, il rapporto di verosimiglianza (ML) con e senza la base sulle stesse righe; effetto
+  cumulato all'esposizione media dei mesi con ondata, centrato su 0.
+- **Minimi del DLNM:** 120 mesi utilizzabili, 24 mesi con esposizione sopra 0, 10 eventi. `r_available` controlla anche che i
+  pacchetti `dlnm` e `mgcv` si carichino.

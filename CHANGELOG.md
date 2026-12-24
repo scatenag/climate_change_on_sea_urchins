@@ -56,6 +56,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Family F6 of the engine (M1.9, ADR-0025, PROVISIONAL): `forecast` and `dlnm` run in `ccsu-run-study`, each with its panel
+  ("Forecast", "Heatwaves and response"). The forecast is off unless the study declares `analysis.forecast` (exogenous variables,
+  horizon, scenarios as change per decade from the recent monthly climatology, with their source); persistence and trend continuation
+  are always added, the model is a constant, two annual harmonics and AR(1) errors on the measured months only, with a rolling-origin
+  skill against the monthly means; it is a projection under the scenarios, not a prediction. The DLNM runs `r/dlnm_study.R` (shipped
+  in the package) on the study's own files: cross-basis 3×3 by default (`analysis.dlnm`), a missing heatwave month stays missing,
+  measured months only, one likelihood-ratio test; off with its reason when R or the packages `dlnm`/`mgcv` are missing or the data
+  are short. Livorno's forecast and R script are unchanged.
 - The engine of `ccsu-run-study` runs the analyses of the pipeline on a study's own dataset (M1.9, ADR-0025): `study_frames.py` gives
   them the columns of Livorno's loader from the dataset (the response filled only as declared, the heatwave metrics of a month without
   temperature missing), each analysis is a `run_in_study` listed in `run_study.RUNNERS`, with its own progress step, and a failure is
