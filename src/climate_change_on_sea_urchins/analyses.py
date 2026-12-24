@@ -78,8 +78,6 @@ class Analysis:
     note: str | None = None
 
 
-# Files only the generic engine writes (a summary of what ran, or a generic method's own tables); never in Livorno's results.
-ENGINE_ONLY_OUTPUTS = frozenset({"dlnm_summary.json", "forecast_projection.csv", "forecast_exogenous.csv", "forecast_summary.json"})
 NOTE_ID = "it orders the individual determinations on their date and an ID column, which the study format has no field for yet"
 NOTE_LAGS = "its lags go to 12, fixed in the code, not the study's maximum lag"
 
@@ -87,17 +85,22 @@ _ALL = VARIABLES
 ANALYSES: tuple[Analysis, ...] = (
     Analysis("ccf_sst_anomaly", "Lagged correlation of the SST anomaly with the response (first differences)",
              Needs(daily_sst=True), ("ccf.csv",), in_command=True),
-    Analysis("timeseries", "Trend, seasonal part and PCA anomaly of the series", Needs(variables=_ALL, min_months=221),
+    Analysis("timeseries", "Trend, seasonal part and PCA anomaly of the series", Needs(variables=("temperature",)),
              ("pca_anomaly.csv", "trend_CO2.csv", "trend_EC50.csv", "trend_O2.csv", "trend_Salinity.csv", "trend_Temperature.csv",
-              "trend_pH.csv", "trends_all.csv", "trends_post.csv", "trends_pre.csv"), module="timeseries",
-             note="its cross-validated PCA uses 20 splits of 11 months, so 221 months; its before/after outputs need the split date"),
+              "trend_pH.csv", "trends_all.csv", "trends_post.csv", "trends_pre.csv",
+              "decomposition.csv", "timeseries_series.csv", "timeseries_summary.json", "timeseries_observations.csv"),
+             module="timeseries", in_command=True, note="its before/after decompositions need the split date"),
     Analysis("period_split", "Before/after contrast of each variable and of the individual determinations",
-             Needs(variables=_ALL, heatwaves=True, per_trial=True, split_date=True),
+             Needs(variables=("temperature",), heatwaves=True, split_date=True),
              ("dist_CO2.csv", "dist_EC50.csv", "dist_O2.csv", "dist_Salinity.csv", "dist_Temperature.csv", "dist_pH.csv",
-              "kruskal_stats.json", "period_contrast_raw.json", "period_means.csv"), module="period_split", note=NOTE_ID),
-    Analysis("correlations", "Spearman correlation matrices of the trends, all / before / after", Needs(variables=_ALL, heatwaves=True),
-             ("corr_all.csv", "corr_post.csv", "corr_pre.csv", "corr_pval_all.csv", "corr_pval_post.csv", "corr_pval_pre.csv"),
-             module="correlations", note="its before/after matrices need the split date"),
+              "kruskal_stats.json", "period_contrast_raw.json", "period_means.csv",
+              "period_tests.json", "period_distributions.csv"), module="period_split", in_command=True,
+             note="in the case's pipeline " + NOTE_ID + "; the engine's contrast of the determinations needs no order"),
+    Analysis("correlations", "Spearman correlation matrices of the trends, all / before / after",
+             Needs(variables=("temperature",), heatwaves=True),
+             ("corr_all.csv", "corr_post.csv", "corr_pre.csv", "corr_pval_all.csv", "corr_pval_post.csv", "corr_pval_pre.csv",
+              "corr_pairs.csv", "correlations_summary.json"),
+             module="correlations", in_command=True, note="its before/after matrices need the split date"),
     Analysis("stationarity", "ADF and KPSS stationarity tests", Needs(heatwaves=True),
              ("stationarity_results.json",), module="stationarity", in_command=True,
              note="it is applied to the variables and heatwave metrics the study provides"),
@@ -132,7 +135,7 @@ ANALYSES: tuple[Analysis, ...] = (
     Analysis("mhw_annual_changepoint", "Change point of the annual heatwave series", Needs(heatwaves=True),
              ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint"),
     # The engine's forecast is a method of its own (ADR-0025, decision 2): the variables and scenarios the study declares, off
-    # when it declares none. Livorno's files stay those of its pipeline; the engine writes the three of ENGINE_ONLY_OUTPUTS.
+    # when it declares none. Livorno's files stay those of its pipeline; the engine writes the three forecast_projection / _exogenous / _summary.
     Analysis("forecast", "Projection of the response under declared scenarios", Needs(declared="forecast"),
              ("forecast_bad.csv", "forecast_env_bad.csv", "forecast_env_good.csv", "forecast_env_mean.csv", "forecast_good.csv",
               "forecast_mean.csv", "forecast_meta.json", "forecast_projection.csv", "forecast_exogenous.csv",

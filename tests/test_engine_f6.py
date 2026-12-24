@@ -498,10 +498,12 @@ def test_without_a_heat_effect_the_test_finds_none_and_the_direction_follows_the
 @needs_r
 def test_the_exposure_and_the_degrees_of_freedom_come_from_the_study(long_run, tmp_path):
     paths = (long_run.parent / "study" / "study.yaml", long_run.parent / "inputs", tmp_path / "out")
-    run = _study_run(paths, **{"analysis.dlnm": {"exposure": "mhw_days", "var_df": 4, "lag_df": 4}, "analysis.max_lag_months": 6})
+    run = _study_run(paths, **{"analysis.dlnm": {"exposure": "mhw_days", "var_df": 4, "lag_df": 4}, "analysis.max_lag_months": 6,
+                               "analysis.alpha": 0.01})
     dlnm.run_in_study(run)
     s = json.loads((run.out / "dlnm_summary.json").read_text())
     assert (s["exposure"], s["var_df"], s["lag_df"], s["coefficients"], s["max_lag_months"]) == ("mhw_days", 4, 4, 16, 6)
+    assert s["alpha"] == 0.01                                                            # the level the panel's verdict uses
     assert pd.read_csv(run.out / "dlnm_lag_profile.csv")["lag"].tolist() == list(range(7))
     assert s["intensity_max"] <= 31
 

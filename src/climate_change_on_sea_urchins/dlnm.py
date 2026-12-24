@@ -33,7 +33,6 @@ MIN_MONTHS_USED = 120       # measured months with the full exposure history
 MIN_EXPOSED_MONTHS = 24     # months with an exposure above 0: the exposure-response curve needs a support
 MIN_EVENTS = 10
 CI_LEVEL = 0.95             # dlnm's default intervals
-ALPHA = 0.05
 FILES = ("dlnm_lag_profile.csv", "dlnm_results.csv", "dlnm_slice_lag.csv", "dlnm_summary.json")
 EXPOSURE_LABELS = {"mhw_peak_intensity": "monthly peak heatwave intensity above the threshold (°C)",
                    "mhw_days": "heatwave days in the month",
@@ -129,7 +128,7 @@ def run_in_study(run):
         "var_df": choice.var_df, "lag_df": choice.lag_df, "coefficients": choice.var_df * choice.lag_df,
         "model": "response ~ cross-basis(exposure: natural spline; lag: B-spline of degree 3) + cyclic spline of the calendar "
                  "month (k = 6) + linear year; gaussian, REML",
-        "centred_at": 0, "ci_level": CI_LEVEL, "alpha": ALPHA,
+        "centred_at": 0, "ci_level": CI_LEVEL, "alpha": run.spec.analysis.alpha,
         "months_used": int(s["n_used"]), "first_month": f"{used.min():%Y-%m}", "last_month": f"{used.max():%Y-%m}",
         "months_on_the_grid": int(len(frame)), "measured_months": int(frame["response"].notna().sum()),
         "exposed_months_in_history": int(s["exposed_months"]), "events": int(len(run.frames.events)),
