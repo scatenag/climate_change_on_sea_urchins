@@ -27,10 +27,15 @@ Outputs (results/, same filenames the dashboard already reads):
     results/mixed_effects_summary.json
 """
 import json
+import warnings
+
 import numpy as np
 import pandas as pd
 import statsmodels.formula.api as smf
+from statsmodels.stats.multitest import multipletests
+
 from .common import load_data, default_results_dir, RESPONSE_COL, default_response_spec
+from .study_frames import AnalysisNotApplicable, AnalysisOutcome
 
 LAG_MIN, LAG_MAX = -6, 12
 N_BOOT = 999
@@ -61,17 +66,7 @@ def run_sea(df_real: pd.DataFrame, events: pd.DataFrame, label: str) -> pd.DataF
         for lag, v in zip(lags, vals):
             rows.append((lag, v))
     epoch_df = pd.DataFrame(rows, columns=["lag", RESPONSE_COL])
-
-    # Generic column names (an output key is a schema the dashboard reads);
-    # the response's identity is recorded as a value, never in a key.
-    composite = (
-        epoch_df.groupby("lag")[RESPONSE_COL]
-        .agg(n="count", mean_response="mean", sd_response="std")
-        .reset_index()
-    )
-    composite["se_response"] = composite["sd_response"] / np.sqrt(composite["n"])
-    composite["ci_lower"] = composite["mean_response"] - 1.96 * composite["se_response"]
-    composite["ci_upper"] = composite["mean_response"] + 1.96 * composite["se_response"]
+    composite = _composite(epoch_df)
 
     rng = np.random.default_rng(RNG_SEED)
     n_events = len(events)
@@ -83,8 +78,33 @@ def run_sea(df_real: pd.DataFrame, events: pd.DataFrame, label: str) -> pd.DataF
             vals = _nearest_ec50(dates, obs_dates, obs_ec50)
             boot_means[b, j] = np.nanmean(vals)
 
+    _against_null(composite, boot_means)
+    composite["significant"] = composite["boot_p"] < 0.05
+    composite["response_label"] = label
+    return composite
+
+
+def _composite(epoch_df: pd.DataFrame) -> pd.DataFrame:
+    """The composite of a superposed epoch analysis: per lag, how many events have a value, their mean, sd, se and the 95%
+    interval of the mean. `epoch_df`: one row per event and lag (`lag`, the response; NaN where no value)."""
+    # Generic column names (an output key is a schema the dashboard reads);
+    # the response's identity is recorded as a value, never in a key.
+    composite = (
+        epoch_df.groupby("lag")[RESPONSE_COL]
+        .agg(n="count", mean_response="mean", sd_response="std")
+        .reset_index()
+    )
+    composite["se_response"] = composite["sd_response"] / np.sqrt(composite["n"])
+    composite["ci_lower"] = composite["mean_response"] - 1.96 * composite["se_response"]
+    composite["ci_upper"] = composite["mean_response"] + 1.96 * composite["se_response"]
+    return composite
+
+
+def _against_null(composite: pd.DataFrame, boot_means: np.ndarray) -> None:
+    """The two-sided p of each lag's composite against the null composites (`boot_means`, draws × lags) and the 2.5-97.5%
+    band of the null, added to `composite`."""
     boot_p = []
-    for j in range(len(lags)):
+    for j in range(boot_means.shape[1]):
         obs = composite["mean_response"].iloc[j]
         null = boot_means[:, j]
         null = null[~np.isnan(null)]
@@ -93,9 +113,6 @@ def run_sea(df_real: pd.DataFrame, events: pd.DataFrame, label: str) -> pd.DataF
     composite["boot_p"]     = boot_p
     composite["boot_p025"]  = np.nanquantile(boot_means, 0.025, axis=0)
     composite["boot_p975"]  = np.nanquantile(boot_means, 0.975, axis=0)
-    composite["significant"] = composite["boot_p"] < 0.05
-    composite["response_label"] = label
-    return composite
 
 
 # ── B. Event-based mixed-effects model ──────────────────────────────────────
@@ -136,11 +153,7 @@ def run_mixed_effects(df_real: pd.DataFrame, events: pd.DataFrame, response=None
     post_event_df = build_post_event_df(df_real, events)
     print(f"  Post-event observations (real response only): {len(post_event_df)}")
 
-    model = smf.mixedlm(
-        f"{RESPONSE_COL} ~ lag_post_end * intensity_max + duration_days + C(season) + time_index",
-        data=post_event_df, groups=post_event_df["event_id"],
-    )
-    fit = model.fit(reml=True)
+    fit = _fit(post_event_df)
     print(fit.summary())
 
     summary = {
@@ -157,24 +170,285 @@ def run_mixed_effects(df_real: pd.DataFrame, events: pd.DataFrame, response=None
     pred_rows = []
     for inten in intensity_grid:
         for lag in lag_grid:
-            x = dict(
-                Intercept=1.0, lag_post_end=lag, intensity_max=inten,
-                duration_days=med_duration, time_index=post_event_df["time_index"].median(),
-            )
-            base = fit.params.get("Intercept", 0.0)
-            pred = (base
-                    + fit.params.get("lag_post_end", 0.0) * lag
-                    + fit.params.get("intensity_max", 0.0) * inten
-                    + fit.params.get("lag_post_end:intensity_max", 0.0) * lag * inten
-                    + fit.params.get("duration_days", 0.0) * med_duration
-                    + fit.params.get("time_index", 0.0) * x["time_index"]
-                    + fit.params.get("C(season)[T.Summer]", 0.0))  # reference summer for the predicted curve
+            # reference summer for the predicted curve
+            pred = _predicted(fit.params, lag, inten, med_duration, post_event_df["time_index"].median(),
+                              fit.params.get("C(season)[T.Summer]", 0.0))
             # Output identity: predicted-column name from the display label,
             # never RESPONSE_COL -- for Livorno label == "EC50", so this
             # stays "EC50_pred".
             pred_rows.append({"lag_post_end": lag, "intensity_max": inten, f"{label}_pred": pred})
     predictions = pd.DataFrame(pred_rows)
     return predictions, summary
+
+
+FORMULA = f"{RESPONSE_COL} ~ lag_post_end * intensity_max + duration_days + C(season) + time_index"
+
+
+def _fit(post_event_df: pd.DataFrame):
+    """The mixed-effects model of the response after the events: a random intercept per event (REML)."""
+    model = smf.mixedlm(FORMULA, data=post_event_df, groups=post_event_df["event_id"])
+    return model.fit(reml=True)
+
+
+def _predicted(params, lag, inten, duration, time_index, season_effect) -> float:
+    """The fixed-effects prediction at one lag and intensity, for a duration, a time and a season effect."""
+    base = params.get("Intercept", 0.0)
+    return (base
+            + params.get("lag_post_end", 0.0) * lag
+            + params.get("intensity_max", 0.0) * inten
+            + params.get("lag_post_end:intensity_max", 0.0) * lag * inten
+            + params.get("duration_days", 0.0) * duration
+            + params.get("time_index", 0.0) * time_index
+            + season_effect)
+
+
+# ── C. The generic engine (M1.9; choices of M1-9-METODO §6, PROVISIONAL) ─────
+#
+# Same composite, null p and model as above, with three changes for any study: a measurement is matched to the calendar
+# month (lag 0 = the month of the peak, never the next one), the null draws the same calendar months of a nearby year, one
+# shift per peak year (a seasonal response and summer heatwaves cannot pass for an effect; see _null_shifts), and the lags are
+# corrected (Benjamini-Hochberg). The model is fitted with the intensity centred at the events' median and the lag at the
+# first month after the event, so its tested terms are the quantities the panel shows. Its predicted curves are for the 10th,
+# 50th and 90th percentile of the events' intensity, averaged over the seasons as often as they occur in the measurements; a
+# model that does not converge, or whose variance between events is zero, gives no coefficient.
+
+MIN_EVENTS = 10
+MIN_REAL_MONTHS = 30
+MIN_EVENTS_PER_LAG = 5
+MIN_POST_EVENT_OBS = 60       # about 10 per fixed parameter of the model (Harrell 2015)
+MIN_PER_SEASON = 5
+SEASONS = ("Winter", "Spring", "Summer", "Autumn")
+INTENSITY_PERCENTILES = (10, 50, 90)
+TESTED_TERMS = ("lag_post_end", "intensity_max", "lag_post_end:intensity_max")
+NULL_WINDOW_YEARS = 5         # measured on simulations (PR #97): ±3 too liberal without a trend, ±5 near the nominal size
+MIN_VARIANCE_RATIO = 1e-4     # variance between events / residual variance below which it is taken as zero
+REASON_DEGENERATE = ("the variance between events is estimated at zero, or the data cannot separate the terms of the model: "
+                     "its standard errors cannot be computed")
+
+
+def _month_number(dates) -> np.ndarray:
+    d = pd.DatetimeIndex(pd.to_datetime(dates))
+    return np.asarray(d.year * 12 + d.month - 1)
+
+
+def _response_axis(full: pd.DataFrame) -> tuple[np.ndarray, int]:
+    """The real measurements of the response on an axis of consecutive month numbers (NaN for a month without one; a filled
+    month is not a measurement), and the month number of its first element."""
+    num = _month_number(full["Datetime"])
+    real = full[RESPONSE_COL].where(~full["response_imputed"].astype(bool)).to_numpy(float)
+    base = int(num.min())
+    axis = np.full(int(num.max()) - base + 1, np.nan)
+    axis[num - base] = real
+    return axis, base
+
+
+def _at(axis: np.ndarray, base: int, months) -> np.ndarray:
+    i = np.asarray(months) - base
+    ok = (i >= 0) & (i < len(axis))
+    out = np.full(i.shape, np.nan)
+    out[ok] = axis[i[ok]]
+    return out
+
+
+def sea_in_study(full: pd.DataFrame, events: pd.DataFrame, lags: np.ndarray, n_boot: int, seed: int,
+                 alpha: float) -> tuple[pd.DataFrame, dict]:
+    """The superposed epoch analysis of one study: the composite of the real measurements at the calendar month of each
+    peak + lag, against a seasonal null. Only the events with at least one measurement in their window enter (composite and
+    null alike). A lag with fewer than MIN_EVENTS_PER_LAG events is not tested."""
+    axis, base = _response_axis(full)
+    real = base + np.flatnonzero(~np.isnan(axis))
+    first, last = int(real.min()), int(real.max())
+    peaks = _month_number(events["peak_date"])
+    values = _at(axis, base, peaks[:, None] + lags[None, :])
+    used = ~np.isnan(values).all(axis=1)
+    peaks, values = peaks[used], values[used]
+    if len(peaks) < MIN_EVENTS:
+        raise AnalysisNotApplicable(
+            f"it needs at least {MIN_EVENTS} heatwave events with a measurement of the response from {lags[0]} to +{lags[-1]} "
+            f"months of their peak, and the study has {len(peaks)}")
+    composite = _composite(pd.DataFrame({"lag": np.tile(lags, len(peaks)), RESPONSE_COL: values.ravel()}))
+
+    rng = np.random.default_rng(seed)
+    shifts, edge_years = _null_shifts(peaks // 12, first // 12, last // 12, n_boot, rng)
+    draws = peaks[None, :] + 12 * shifts                       # the same calendar month, another year, the year's events together
+    null = _at(axis, base, draws[:, :, None] + lags[None, None, :])
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        boot_means = np.nanmean(null, axis=1)
+        _against_null(composite, boot_means)
+        composite["null_mean"] = np.nanmean(boot_means, axis=0)
+        composite["boot_p"] = _p_plus_one(composite["mean_response"].to_numpy(float), boot_means)
+    composite["tested"] = (composite["n"] >= MIN_EVENTS_PER_LAG) & composite["boot_p"].notna()
+    composite.loc[~composite["tested"], "boot_p"] = np.nan
+    composite["p_bh"] = np.nan
+    if composite["tested"].any():
+        composite.loc[composite["tested"], "p_bh"] = multipletests(composite.loc[composite["tested"], "boot_p"], method="fdr_bh")[1]
+    composite["significant"] = composite["p_bh"] < alpha
+    matched = (peaks[:, None] + lags[None, :])[~np.isnan(values)]
+    months, counts = np.unique(matched, return_counts=True)
+    peak_years = set((peaks // 12).tolist())
+    onto_events = float(np.isin(draws // 12, list(peak_years)).mean())
+    info = {"events": int(len(events)), "events_used": int(len(peaks)), "lags": [int(x) for x in lags], "bootstrap": int(n_boot),
+            "seed": int(seed), "min_events_per_lag": MIN_EVENTS_PER_LAG, "matching": "calendar month of the peak + lag",
+            "null": (f"the same calendar months shifted to another year, up to {NULL_WINDOW_YEARS} years away, the same shift for "
+                     "every event of a peak year, the shifts balanced around the year where the record allows it"),
+            "null_window_years": NULL_WINDOW_YEARS, "null_edge_years": edge_years,
+            "null_draws_onto_event_years": onto_events,
+            "correction": "Benjamini-Hochberg over the lags tested", "shared_measurements": int((counts > 1).sum()),
+            "lags_tested": int(composite["tested"].sum())}
+    return composite, info
+
+
+def _null_shifts(peak_years: np.ndarray, first_year: int, last_year: int, n_boot: int, rng) -> tuple[np.ndarray, list[int]]:
+    """Shifts in years (draws × events) for the seasonal null: one draw per peak YEAR, so that the events of one summer, which
+    share measurements in the composite, move together; the shift within ±NULL_WINDOW_YEARS, 0 excluded (another year) and,
+    where the record allows it, from a set balanced around the year (s and -s both inside), so that a trend of the response or
+    of the events' frequency does not move the null. A year near an edge of the record without a balanced shift uses the
+    one-sided ones within the window (or any other year of the record): the years where that happened are returned."""
+    years = np.unique(peak_years)
+    by_year = np.empty((n_boot, len(years)), dtype=int)
+    edge = []
+    for j, y in enumerate(years):
+        inside = [s for s in range(-NULL_WINDOW_YEARS, NULL_WINDOW_YEARS + 1) if s and first_year <= y + s <= last_year]
+        balanced = [s for s in inside if first_year <= y - s <= last_year]
+        if balanced:
+            choice = balanced
+        else:
+            edge.append(int(y))
+            choice = inside or [s for s in range(first_year - y, last_year - y + 1) if s]
+        by_year[:, j] = rng.choice(choice, size=n_boot)
+    return by_year[:, np.searchsorted(years, peak_years)], edge
+
+
+def _p_plus_one(observed: np.ndarray, boot_means: np.ndarray) -> np.ndarray:
+    """Two-sided p of each lag against its null draws, (k + 1) / (B + 1) on each side so that it is never 0, at most 1."""
+    out = np.full(len(observed), np.nan)
+    for j, obs in enumerate(observed):
+        null = boot_means[:, j]
+        null = null[~np.isnan(null)]
+        if np.isnan(obs) or not len(null):
+            continue
+        k = min((null <= obs).sum(), (null >= obs).sum())
+        out[j] = min(1.0, 2 * (k + 1) / (len(null) + 1))
+    return out
+
+
+def post_event_in_study(full: pd.DataFrame, events: pd.DataFrame, max_lag: int) -> pd.DataFrame:
+    """One row per real measurement in the calendar months 1..max_lag after the month an event ends, with the season and the
+    time (years since the first measurement) of the measured month."""
+    axis, base = _response_axis(full)
+    t0 = full.loc[full[RESPONSE_COL].notna() & ~full["response_imputed"].astype(bool), "Datetime"].min()
+    rows = []
+    for i, ev in enumerate(events.itertuples(index=False)):
+        end = int(_month_number([ev.end_date])[0])
+        for lag in range(1, max_lag + 1):
+            v = _at(axis, base, [end + lag])[0]
+            if np.isnan(v):
+                continue
+            d = pd.Timestamp(year=(end + lag) // 12, month=(end + lag) % 12 + 1, day=1)
+            rows.append({"event_id": i, "month": end + lag, "lag_post_end": lag, RESPONSE_COL: float(v),
+                         "intensity_max": float(ev.intensity_max), "duration_days": float(ev.duration_days),
+                         "season": _season_of(d.month), "time_index": (d - t0).days / 365.25})
+    return pd.DataFrame(rows, columns=["event_id", "month", "lag_post_end", RESPONSE_COL, "intensity_max", "duration_days",
+                                       "season", "time_index"])
+
+
+def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.DataFrame | None, dict]:
+    """The mixed-effects model of one study, or the reason it is not fitted (too few data, no convergence)."""
+    seasons = {s: int((post["season"] == s).sum()) for s in SEASONS}
+    out = {"status": "not_fitted", "reason": None, "n_obs": int(len(post)), "n_events": int(post["event_id"].nunique()),
+           "max_lag_months": int(max_lag), "seasons": seasons, "alpha": alpha, "formula": FORMULA.replace(RESPONSE_COL, "response"),
+           "shared_measurements": int((post["month"].value_counts() > 1).sum()) if len(post) else 0}
+    short = [s for s, n in seasons.items() if n < MIN_PER_SEASON]
+    if out["n_events"] < MIN_EVENTS:
+        out["reason"] = f"it needs at least {MIN_EVENTS} events with a measurement after them, and the study has {out['n_events']}"
+    elif len(post) < MIN_POST_EVENT_OBS:
+        out["reason"] = f"it needs at least {MIN_POST_EVENT_OBS} measurements after the events, and the study has {len(post)}"
+    elif short:
+        out["reason"] = (f"it needs at least {MIN_PER_SEASON} measurements after the events in every season, and "
+                         + ", ".join(f"{s.lower()} has {seasons[s]}" for s in short))
+    if out["reason"]:
+        return None, out
+    intensities = post.drop_duplicates("event_id")["intensity_max"].to_numpy(float)
+    grid = [(p, float(np.percentile(intensities, p))) for p in INTENSITY_PERCENTILES]
+    median = grid[1][1]
+    # centred, so that the tested terms are the quantities shown: the monthly change at the median intensity, and the effect of
+    # intensity in the first month after the event
+    centred = post.assign(intensity_max=post["intensity_max"] - median, lag_post_end=post["lag_post_end"] - 1)
+    out["centring"] = {"intensity_max": median, "lag_post_end": 1}
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fit = _fit(centred)
+    except np.linalg.LinAlgError:
+        out["reason"] = REASON_DEGENERATE
+        return None, out
+    except ValueError:
+        out["reason"] = "the model could not be fitted with these data"
+        return None, out
+    ratio = float(np.asarray(fit.cov_re).ravel()[0]) / float(fit.scale) if float(fit.scale) > 0 else 0.0
+    pvalues = {k: float(v) for k, v in fit.pvalues.items()}
+    if ratio < MIN_VARIANCE_RATIO or any(not np.isfinite(pvalues.get(t, np.nan)) for t in TESTED_TERMS):
+        out["reason"] = REASON_DEGENERATE      # decided on the estimate, the same text whichever way the optimiser stopped
+        return None, out
+    if not fit.converged:
+        out["reason"] = "the fit did not converge, so its coefficients are not reported"
+        return None, out
+    params = {k: float(v) for k, v in fit.params.items()}
+    weights = {s: n / len(post) for s, n in seasons.items()}
+    season_effect = sum(w * params.get(f"C(season)[T.{s}]", 0.0) for s, w in weights.items())
+    duration, time_index = float(post["duration_days"].median()), float(post["time_index"].median())
+    tests = []
+    for term in TESTED_TERMS:
+        p_bonf = min(1.0, pvalues[term] * len(TESTED_TERMS))
+        t = {"term": term, "coef": params[term], "p": pvalues[term], "p_bonferroni": p_bonf, "significant": bool(p_bonf < alpha)}
+        tests.append(t)
+    rows = [{"lag_post_end": lag, "intensity_percentile": pct, "intensity_max": inten,
+             "predicted_response": _predicted(params, lag - 1, inten - median, duration, time_index, season_effect)}
+            for pct, inten in grid for lag in range(1, max_lag + 1)]
+    out.update(status="fitted", converged=True, params=params, pvalues=pvalues,
+               bse={k: float(v) for k, v in fit.bse.items()}, tests=tests, variance_ratio=ratio,
+               intensity_grid=[{"percentile": p, "intensity_max": v} for p, v in grid], season_weights=weights,
+               duration_days_median=duration, time_index_median=time_index)
+    return pd.DataFrame(rows), out
+
+
+def run_in_study(run):
+    """The generic engine (M1.9): the superposed epoch analysis and the mixed-effects model on the study's own heatwaves and
+    real measurements. Lags from -`analysis.sea.lags_before_months` to `analysis.max_lag_months`, `analysis.sea.bootstrap`
+    draws, seed `analysis.seed`. Writes `sea_results.csv`, `mixed_effects_summary.json` (the model, or why it is not fitted,
+    and the settings of the composite) and, when the model is fitted, `mixed_effects_predictions.csv`."""
+    f, a = run.frames, run.spec.analysis
+    if len(f.events) < MIN_EVENTS:
+        raise AnalysisNotApplicable(f"it needs at least {MIN_EVENTS} heatwave events, and the study has {len(f.events)}")
+    if len(f.real) < MIN_REAL_MONTHS:
+        raise AnalysisNotApplicable(f"it needs at least {MIN_REAL_MONTHS} months with a measurement of the response, and the "
+                                    f"study has {len(f.real)}")
+    lags = np.arange(-a.sea.lags_before_months, a.max_lag_months + 1)
+    sea, info = sea_in_study(f.full, f.events, lags, a.sea.bootstrap, run.seed, a.alpha)
+    sea["response_label"] = run.response.label
+    predictions, summary = mixed_in_study(post_event_in_study(f.full, f.events, a.max_lag_months), a.max_lag_months, a.alpha)
+    summary["sea"] = info
+    sea.to_csv(run.out / "sea_results.csv", index=False)
+    files = ["sea_results.csv", "mixed_effects_summary.json"]
+    if predictions is not None:
+        predictions.to_csv(run.out / "mixed_effects_predictions.csv", index=False)
+        files.append("mixed_effects_predictions.csv")
+    (run.out / "mixed_effects_summary.json").write_text(json.dumps(summary, indent=2))
+    notes = []
+    if info["lags_tested"] < len(lags):
+        notes.append(f"superposed epochs: {info['lags_tested']} of {len(lags)} lags tested; the others have fewer than "
+                     f"{MIN_EVENTS_PER_LAG} events with a measurement")
+    if info["shared_measurements"]:
+        notes.append(f"superposed epochs: {info['shared_measurements']} measurements fall in the window of more than one event "
+                     "(events close in time are not independent)")
+    if predictions is None:
+        notes.append(f"mixed-effects model not fitted: {summary['reason']}")
+    elif summary["shared_measurements"]:
+        notes.append(f"mixed-effects model: {summary['shared_measurements']} measurements enter after more than one event "
+                     "(the model treats them as separate observations)")
+    tests = info["lags_tested"] + (len(TESTED_TERMS) if predictions is not None else 0)
+    return AnalysisOutcome(files=files, tests=tests, notes=notes)
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
