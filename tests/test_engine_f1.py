@@ -170,6 +170,16 @@ def test_the_ardl_cumulative_effect_sums_the_lags_with_its_interval(long_out):
     assert a["cumul"].to_numpy() == pytest.approx(np.cumsum(a["coef"].to_numpy()))
     assert a["cumul_se"].iloc[0] == pytest.approx(a["se"].iloc[0])
     assert (a["cumul_ci_high"] - a["cumul_ci_low"]).to_numpy() == pytest.approx(2 * 1.96 * a["cumul_se"].to_numpy())
+    # refitted here on the period the summary names: the coefficients, and the variance of their sum with the covariances
+    from statsmodels.tsa.ardl import ARDL
+    g = _grid(long_out)
+    run = g[(g["Datetime"] >= summary["run_start"]) & (g["Datetime"] <= f"{summary['run_end']}-01")].reset_index(drop=True)
+    assert len(run) == summary["months"] and run["real"].notna().all()
+    fit = ARDL(run["real"], lags=3, exog=run[["mhw_peak_intensity"]], order={"mhw_peak_intensity": 12}).fit(cov_type="HC1")
+    names = [f"mhw_peak_intensity.L{k}" for k in range(13)]
+    assert a["coef"].to_numpy() == pytest.approx(fit.params[names].to_numpy())
+    w = np.ones(13)
+    assert a["cumul_se"].iloc[-1] == pytest.approx(float(np.sqrt(w @ fit.cov_params().loc[names, names].to_numpy() @ w)))
 
 
 # --- mhw_robustness -------------------------------------------------------------------------------------------------------
@@ -210,6 +220,16 @@ def test_the_ml_and_wavelet_summaries_come_from_their_values(long_out):
     k = sum(v >= w["observed_mean_coherence"] for v in w["null_stats"])
     assert w["n_surrogates"] == len(w["null_stats"]) == 99 and w["p_value"] == pytest.approx((k + 1) / 100)
     assert w["band_months"] == [2, 8]
+
+
+def test_a_warm_season_with_a_month_without_temperature_is_left_out():
+    months = pd.date_range("2000-01-01", "2014-12-01", freq="MS")
+    rng = np.random.default_rng(0)
+    full = pd.DataFrame({"Datetime": months, "Temperature": rng.normal(20, 1, len(months)), "response": rng.normal(0, 1, len(months))})
+    full.loc[full["Datetime"] == "2010-07-01", "Temperature"] = np.nan
+    strict = mhw_robustness.warm_season_ccf(full, full, months=[6, 7, 8], max_lag=2, full_season=True)
+    loose = mhw_robustness.warm_season_ccf(full, full, months=[6, 7, 8], max_lag=2, full_season=False)
+    assert strict.set_index("lag")["n"].tolist() == [14, 14, 14] and loose.set_index("lag")["n"].tolist() == [15, 15, 15]
 
 
 def test_the_warm_season_year_of_a_season_across_new_year_is_the_year_of_its_central_month():

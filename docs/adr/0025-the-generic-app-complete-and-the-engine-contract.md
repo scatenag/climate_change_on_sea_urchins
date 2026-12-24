@@ -90,3 +90,28 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
 
 MILESTONE-M1 §6: la classificazione di ADR-0023 resta come storia; M1.9 copre ora sedici analisi, per famiglie. Le stime della
 milestone non sono rifatte qui. Ogni PR di famiglia aggiunge a questo ADR, o a uno suo, le scelte che fa, marcate PROVVISORIE.
+
+### Famiglia F1 (mhw_analysis, mhw_robustness)
+
+Scelte **PROVVISORIE** (M1-9-METODO §5 e §7); la pipeline di Livorno chiama le stesse funzioni con i suoi valori e non cambia.
+
+- **Metrica e minimi.** Il driver è il picco mensile dell'intensità sopra la soglia (`mhw_peak_intensity`, fisso nel codice e detto
+  nella nota). Entrambe le analisi sono spente sotto 5 ondate o con un valore sopra 0 in meno del 10% dei mesi.
+- **Ritardi** 0..`analysis.max_lag_months` in tutte le parti (non più 12 fisso).
+- **Correlazione ritardata.** Livelli: descrittiva, senza correzione. Differenze prime: per la risposta solo fra due mesi
+  consecutivi entrambi misurati (come `ccf.csv`); BH dentro ogni variabile; un ritardo sotto 10 coppie non è provato ed è detto;
+  accanto a ogni ritardo l'effetto minimo rilevabile e, per la risposta, r nel verso avverso.
+- **Granger** sulla corsa più lunga di mesi consecutivi con driver e variabile (niente `ffill`), almeno max(3L, 2L+31) mesi; BH
+  dentro ogni variabile. **ARDL** sulla corsa più lunga di mesi misurati, almeno 5(L+5) mesi; ritardi della risposta da
+  `analysis.mhw_lags.ardl_response_lags` (3); effetto cumulato con intervallo al 95% dalla covarianza HC1; descrittivo.
+- **Prewhitening ARIMA non eseguito** (decisione 4), scritto con il motivo nel riepilogo e nelle note.
+- **Batteria.** (1) Ondate Severe ed Extreme (categorie di Hobday et al. 2018), almeno 3 eventi in 3 mesi; braccio sulle differenze
+  con BH sui ritardi, livelli descrittivi, braccio ARIMA non eseguito. (2) Stagione calda: `analysis.mhw_lags.warm_season_months`
+  o i tre mesi consecutivi più caldi della climatologia della baseline; riferimento il 15 del mese centrale; una stagione con un mese
+  senza temperatura è esclusa; BH sui ritardi; n conta anni. (3) Apprendimento automatico: almeno 100 mesi misurati con tutti i
+  ritardi; descrittivo, con i blocchi migliorati; ripetizioni della permutation importance `analysis.mhw_lags.ml_permutation_repeats`
+  (20, contro 100 di Livorno: era la parte lenta, circa 1 s ciascuna su 20 anni). (4) CCM e (5) wavelet sulla corsa più lunga di mesi
+  misurati, almeno 96; E e τ, banda (default 2–8 mesi) e surrogati (default 999) dichiarabili; p della wavelet = (k+1)/(n+1). Sono
+  provati solo (1), (2) e (5). L'analisi è spenta solo se nessun braccio può girare.
+- **File del solo motore.** `mhw_analysis_summary.json` e `mhw_robustness_summary.json` dicono che cosa è girato, su quale periodo e
+  perché una parte no; il registro li elenca in `analyses.ENGINE_ONLY_OUTPUTS`, fuori dal confronto con il golden master.
