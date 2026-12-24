@@ -89,7 +89,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   descriptive, on the response, on three annual heatwave series over the complete years and on the yearly mean of each variable the
   study lists, with Benjamini-Hochberg in the file; PC1 of the variables present, oriented by time and with no "stress" sign;
   early-warning signals on the longest run of consecutive real months, detrended with the kernel of R's `ksmooth` as in Dakos et al.,
-  with AR(1) surrogates), `mhw_annual_changepoint` (one range: the complete years, a quiet year 0) and `negative_control` (any number
+  with AR(1) surrogates), `mhw_annual_changepoint` (one range: the complete years, a quiet year 0, within `analysis.annual.years`
+  when the study declares it) and `negative_control` (any number
   of control columns, contrast only at a declared split date and with its `split_date_basis`, replicate check only with three columns
   or more, a p that cannot be computed written as null and said). Significance at `analysis.alpha`. New study fields:
   `analysis.breaks.bootstrap` (999), `analysis.breaks.negative_control_qlr_trims` ([0.15]), `responses[].source.tie_order`,
