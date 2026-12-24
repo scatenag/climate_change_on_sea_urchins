@@ -30,7 +30,7 @@ B = 499
 
 
 def _write_long_study(folder: Path, *, adverse="decrease", controls=CONTROLS, split=SPLIT, tie_order=None, breaks=None,
-                      granularity="per_trial", seed=None) -> Path:
+                      granularity="per_trial", seed=None, alpha=None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     source = {"type": "csv", "file": "response.csv", "temporal_resolution": "month", "granularity": granularity,
               "column_map": {"date": "date", "value": "value"}}
@@ -50,6 +50,8 @@ def _write_long_study(folder: Path, *, adverse="decrease", controls=CONTROLS, sp
          "responses": [response], "analysis": {"breaks": {"bootstrap": B, **(breaks or {})}}}
     if seed is not None:
         d["analysis"]["seed"] = seed
+    if alpha is not None:
+        d["analysis"]["alpha"] = alpha
     path = folder / "study.yaml"
     path.write_text(yaml.safe_dump(d, sort_keys=False))
     return path
@@ -72,6 +74,8 @@ def _write_long_inputs(folder: Path, *, seed=7, aggregated=False):
                  "o2_monthly": ("O2", 230 - 10 * season - 0.05 * k + rng.normal(0, 2, len(k))),
                  "ph_monthly": ("pH", 8.1 - 0.02 * season - 0.0002 * k + rng.normal(0, 0.005, len(k))),
                  "co2_monthly": ("CO2", 380 + 8 * season + 0.3 * k + rng.normal(0, 3, len(k)))}
+    partial = (months.year == 2015) & months.month.isin(range(3, 8))                    # salinity: a year of 7 months
+    variables["salinity_monthly"] = ("Salinity", np.where(partial, np.nan, np.asarray(variables["salinity_monthly"][1], float)))
     for cid, (col, values) in variables.items():
         pd.DataFrame({"Datetime": months.strftime("%Y-%m-%d"), col: values}).to_csv(folder / f"{cid}.csv", index=False)
     rows = []
@@ -278,6 +282,9 @@ def test_the_pettitt_breaks_match_a_written_out_pettitt_and_bh_is_over_the_table
         row = table[(table["kind"] == "environment") & (table["series"] == var)].iloc[0]
         k, p = _pettitt(annual.to_numpy())
         assert row["break"] == str(annual.index[k]) and row["p_value"] == pytest.approx(p, rel=1e-9), var
+        assert row["n"] == len(annual) == (19 if var == "Salinity" else 20), var        # 2015 has 7 months of salinity: left out
+    years = _json(out, "regime_shift_summary.json")["annual_environment"]["Salinity"]["years"]
+    assert 2015 not in years and len(years) == 19
     assert table["p_bh"].to_numpy() == pytest.approx(stats.false_discovery_control(table["p_value"].to_numpy()))
     assert set(table["series"]) >= {"heatwave days per year", "cumulative intensity per year"}
     highest = table[table["series"] == "highest intensity of the year"]
@@ -317,8 +324,11 @@ def test_the_early_warning_signals_are_on_the_longest_run_with_a_window_of_half_
     assert ews["window"] == w and len(ews["variance"]) == len(ews["dates"]) == n - w + 1
     x = run.to_numpy()
     t = np.arange(len(x))
-    bw = 0.1 * n
-    trend = np.array([np.sum(np.exp(-0.5 * ((i - t) / bw) ** 2) * x) / np.sum(np.exp(-0.5 * ((i - t) / bw) ** 2)) for i in t])
+    # R's ksmooth(kernel = "normal", bandwidth = 10% of n), as earlywarnings uses it: quartiles of the kernel at ±0.25 × bandwidth,
+    # so its standard deviation is 0.25 / z(0.75) × bandwidth, and no weight beyond 4 standard deviations
+    sd = 0.25 / stats.norm.ppf(0.75) * (0.1 * n)
+    kernel = [np.where(np.abs(i - t) < 4 * sd, np.exp(-0.5 * ((i - t) / sd) ** 2), 0.0) for i in t]
+    trend = np.array([np.sum(k * x) / np.sum(k) for k in kernel])
     resid = pd.Series(x - trend)
     assert ews["variance"] == pytest.approx(resid.rolling(w).var().dropna().to_list())
     assert ews["ar1"][0] == pytest.approx(resid.iloc[:w].autocorr(1)) and ews["ar1"][-1] == pytest.approx(resid.iloc[-w:].autocorr(1))
@@ -336,30 +346,59 @@ def test_the_surrogate_p_is_one_sided_a_falling_variance_is_no_warning():
     assert rising["variance_kendall_tau"] > 0.5 and rising["variance_p"] < 0.05
 
 
-def test_the_seed_of_the_study_drives_the_surrogates_and_the_bootstrap(tmp_path, long_run):
+def test_the_seed_and_the_level_of_the_study_drive_the_surrogates_the_bootstrap_and_the_verdicts(tmp_path, long_run):
     out, _, root = long_run
-    spec = _write_long_study(tmp_path / "study", seed=5)
+    spec = _write_long_study(tmp_path / "study", seed=5, alpha=0.001)        # below the smallest p of 499 draws (0.002)
     assert run_study.run_study(spec, root / "inputs", tmp_path / "out", now=CLOCK) == 0
     a = _json(out, "regime_shift_summary.json")["early_warning_signals"]
     b = _json(tmp_path / "out", "regime_shift_summary.json")["early_warning_signals"]
     assert b["seed"] == 5 and a["variance_kendall_tau"] == b["variance_kendall_tau"] and (a["variance_p"], a["ar1_p"]) != (b["variance_p"], b["ar1_p"])
-    assert _json(tmp_path / "out", "changepoint_response.json")["monthly_series"]["seed"] == 5
+    monthly = _json(tmp_path / "out", "changepoint_response.json")["monthly_series"]
+    assert monthly["seed"] == 5 and monthly["alpha"] == 0.001 and not monthly["significant"]
+    assert _json(out, "changepoint_response.json")["monthly_series"]["significant"]                   # at 0.05 it is
+    annual = _json(tmp_path / "out", "mhw_annual_changepoint.json")["variants"]
+    assert all(v["alpha"] == 0.001 and not v["significant"] for v in annual)
+    nc = _json(tmp_path / "out", "negative_control.json")
+    assert nc["alpha"] == 0.001 and all(cp["significant"] == (cp["p_value"] < 0.001) for cp in nc["changepoints"])
+    assert nc["trend"]["min_detectable_r"] > _json(out, "negative_control.json")["trend"]["min_detectable_r"]
+    assert _json(tmp_path / "out", "regime_shift_summary.json")["alpha"] == 0.001
+    assert b["critical_slowing_down_detected"] == (b["variance_kendall_tau"] > 0 and b["variance_p"] < 0.001
+                                                   and b["ar1_kendall_tau"] > 0 and b["ar1_p"] < 0.001)
 
 
-def test_a_distance_between_breaks_is_given_only_when_both_are_significant(long_run):
+def test_the_distance_between_breaks_comes_from_the_two_qlr_tests_and_only_when_both_are_significant(long_run):
     out, _, _ = long_run
     s = _json(out, "regime_shift_summary.json")
-    r, h = s["response_regime_shift"], s["mhw_exposure_break"]
-    assert r["p_value"] < 0.05 and h["p_value"] < 0.05
-    assert s["exposure_precedes_response_years"] == int(r["break"][:4]) - int(h["break"])
-    names = [n for n, _ in rs_panel.significant_metrics(s)]
-    assert names == ["Break in Fertility", "Break in heatwave days", "Years between the breaks", "Environment in one index (PC1)"]
-    s2 = {**s, "mhw_exposure_break": {**h, "p_value": 0.2}, "exposure_precedes_response_years": None}
-    names = [n for n, _ in rs_panel.significant_metrics(s2)]
-    assert "Break in heatwave days" not in names and "Years between the breaks" not in names
-    s3 = {**s, "response_regime_shift": {**r, "p_value": 0.2}, "mhw_exposure_break": {**h, "p_value": 0.2},
-          "exposure_precedes_response_years": None}
-    assert [n for n, _ in rs_panel.significant_metrics(s3)] == ["Environment in one index (PC1)"]
+    assert "exposure_precedes_response_years" not in s                              # Pettitt splits give no distance (R5)
+    response, heat = rs_panel.qlr_breaks(out)
+    assert response == _json(out, "changepoint_response.json")["monthly_series"]
+    assert heat["metric"] == "total_mhw_days_only" and response["significant"] and heat["significant"]
+    d = rs_panel.break_distance(response, heat)
+    assert d == int(response["break_date"][:4]) - heat["break_year"]
+    assert [n for n, _ in rs_panel.headline_metrics(s, d)] == ["Years between the breaks", "Environment in one index (PC1)"]
+    text = rs_panel.distance_sentence(response, heat, "Fertility")
+    assert f"Heatwave days per year changed level from {heat['break_year']}, the Fertility from {response['break_date'][:7]}" in text
+    # exactly one of the two significant: no distance, and the sentence says which one is not
+    for r, h in (({**response, "significant": False}, heat), (response, {**heat, "significant": False})):
+        assert rs_panel.break_distance(r, h) is None
+    assert [n for n, _ in rs_panel.headline_metrics(s, None)] == ["Environment in one index (PC1)"]
+    assert rs_panel.distance_sentence({**response, "significant": False}, heat, "Fertility").endswith("in the Fertility.")
+    assert rs_panel.distance_sentence(response, {**heat, "significant": False}, "Fertility").endswith("in the heatwave days.")
+    assert rs_panel.distance_sentence(None, heat, "Fertility") is None and rs_panel.break_distance(response, None) is None
+    # the lines: at the start of the first year, and of the first month, of the new level; none for a break not significant
+    month = pd.Timestamp(response["break_date"])
+    lines = sorted(shape.x0 for shape in rs_panel.exposure_figure(s, response, heat).layout.shapes)
+    assert lines == pytest.approx(sorted([heat["break_year"] - 0.5, month.year - 0.5 + (month.month - 1) / 12]))
+    assert len(rs_panel.exposure_figure(s, response, {**heat, "significant": False}).layout.shapes) == 1
+    assert not rs_panel.exposure_figure(s, None, None).layout.shapes
+
+
+def test_the_order_of_the_breaks_is_said_with_the_one_that_came_first():
+    r = {"significant": True, "break_date": "2014-03-01"}
+    assert "the heatwave break comes first, 2 yr before" in rs_panel.distance_sentence(r, {"significant": True, "break_year": 2012}, "F")
+    assert "the break of the F comes first, 1 yr before" in rs_panel.distance_sentence(r, {"significant": True, "break_year": 2015}, "F")
+    assert "both fall in the same year" in rs_panel.distance_sentence(r, {"significant": True, "break_year": 2014}, "F")
+    assert rs_panel.headline_metrics({"response_label": "F", "multifactorial_stress_index": None}, -1) == [("Years between the breaks", "1 (F first)")]
 
 
 def test_a_short_study_has_the_parts_of_regime_shift_it_cannot_carry_listed_with_their_counts(tmp_path):
@@ -443,6 +482,54 @@ def test_too_few_controls_turn_the_analysis_off_with_the_count(tmp_path):
     assert not (tmp_path / "out" / "negative_control.json").exists()
 
 
+def _controls_only(tmp_path, controls: dict, *, basis=None):
+    """negative_control.run_in_study on its own, with forty monthly determinations from 2009-05 (twenty on each side of the
+    split date) and the given control columns: it reads the study, the observations and nothing else."""
+    from climate_change_on_sea_urchins import negative_control
+    from climate_change_on_sea_urchins.study_frames import StudyRun
+    path = _write_long_study(tmp_path / "study", controls=list(controls))
+    if basis:
+        d = yaml.safe_load(path.read_text())
+        d["responses"][0]["split_date_basis"] = basis
+        path.write_text(yaml.safe_dump(d, sort_keys=False))
+    n = len(next(iter(controls.values())))
+    obs = pd.DataFrame({"Datetime": pd.date_range("2009-05-01", periods=n, freq="MS"), "line": np.arange(n) + 2,
+                        "value": 1.0, **controls})
+    outcome = negative_control.run_in_study(StudyRun(spec=load_study(path), frames=None, out=tmp_path, observations=obs))
+    return outcome, _json(tmp_path, "negative_control.json")
+
+
+def test_a_control_with_the_same_value_everywhere_has_no_computable_trend_and_no_verdict(tmp_path):
+    _, res = _controls_only(tmp_path, {c: [5.0] * 40 for c in CONTROLS})
+    assert res["constant"] and res["trend"]["spearman_p"] is None and res["trend"]["spearman_rho"] is None
+    assert res["contrast"]["levene_p"]["median"] is None and res["contrast"]["mannwhitney_p"] == 1.0
+    assert res["changepoints"] == [] and "change point: the control has the same value in all 40 determinations" in res["not_performed"]
+    assert "NaN" not in (tmp_path / "negative_control.json").read_text()               # strict JSON: null, never NaN
+    text = nc_panel.summary(res)
+    assert "It has the same value, 5 %, in every one of them." in text
+    assert "could not be computed" in text and "the control moved" not in text and "No change detected" not in text
+
+
+def test_the_contrast_says_how_the_split_date_was_chosen(tmp_path):
+    rng = np.random.default_rng(3)
+    controls = {c: list(rng.normal(10, 2, 40)) for c in CONTROLS}
+    for basis, words in (("estimated_from_this_series", "a p value at that date is optimistic"),
+                         ("external", "external to these data"), (None, "does not say how the split date was chosen")):
+        _, res = _controls_only(tmp_path / str(basis), controls, basis=basis)
+        assert res["contrast"]["split_date_basis"] == basis and words in res["contrast"]["basis_text"]
+        assert words in nc_panel.summary(res)
+
+
+def test_a_trial_with_one_replicate_missing_keeps_the_mean_of_the_others(tmp_path):
+    rng = np.random.default_rng(4)
+    controls = {c: list(rng.normal(10, 2, 40)) for c in CONTROLS}
+    controls["c3"][5] = np.nan                                                          # one reading of one trial, not the row
+    _, res = _controls_only(tmp_path, controls)
+    assert res["n_with_control"] == 40
+    assert res["series"]["mean"][5] == pytest.approx((controls["c1"][5] + controls["c2"][5]) / 2)
+    assert res["replicate_outliers"]["n_checked"] == 39 and res["series"]["replicates"]["c3"][5] is None
+
+
 # --- the study fields ---------------------------------------------------------------------------------------------------
 
 def test_the_fields_of_the_family_have_documented_defaults_and_are_validated(tmp_path):
@@ -485,42 +572,73 @@ def test_the_annual_sentence_names_the_last_year_before_the_break_in_the_series(
     assert "no significant change" in quiet and "2012" not in quiet
 
 
+def test_the_values_tables_leave_the_place_of_a_break_that_is_not_significant_empty():
+    part = {**PART, "phi": 0.2, "F_max": 9.0, "seed": 0, "trim": 0.15}
+    assert cp_panel.values_row("monthly", part)["break_date"] == "2011-01-01"
+    quiet = cp_panel.values_row("monthly", {**part, "significant": False})
+    assert [quiet[k] for k in ("break_date", "ci90_lo_date", "ci90_hi_date")] == [None] * 3 and quiet["p_value"] == 0.002
+    v = {"metric": "total_mhw_days_only", "year_range": "2001-2020", "n": 20, "phi": 0.1, "F_max": 8.0, "break_year": 2012,
+         "ci90_lo_year": 2010, "ci90_hi_year": 2013, "bootstrap_p": 0.3, "p_bonferroni": 0.6, "B": 999, "seed": 0, "trim": 0.15,
+         "significant": False}
+    assert [annual_panel.values_row(v)[k] for k in ("break_year", "ci90_lo_year", "ci90_hi_year")] == [None] * 3
+    assert annual_panel.values_row({**v, "significant": True})["break_year"] == 2012
+
+
+def test_the_annual_caption_says_the_years_left_out():
+    assert "Left out" not in annual_panel.years_caption({"years": [2001, 2020], "years_left_out": []})
+    text = annual_panel.years_caption({"years": [2001, 2020], "years_left_out": [2007, 2011]})
+    assert "every year from 2001 to 2020" in text and "Left out, because the temperature does not cover them in full: 2007, 2011 (2 years)." in text
+
+
 def test_the_control_sentence_says_stable_only_with_every_p_above_the_level_and_with_the_detectable_size():
     res = {"alpha": 0.05, "control_unit": "%", "control_label": "malformed embryos", "n_determinations": 100, "n_with_control": 80,
            "trend": {"against": "order of the determinations", "spearman_rho": 0.05, "spearman_p": 0.6, "n": 80, "min_detectable_r": 0.31},
            "contrast": {"split_date": "2011-01-01", "mean_pre": 10.0, "mean_post": 10.4, "mannwhitney_p": 0.5,
-                        "levene_p": {"median": 0.7, "mean": 0.6, "trimmed": 0.65}, "n_pre": 40, "n_post": 40},
+                        "levene_p": {"median": 0.7, "mean": 0.6, "trimmed": 0.65}, "n_pre": 40, "n_post": 40,
+                        "basis_text": "the study does not say how the split date was chosen"},
            "changepoints": [{"trim": 0.15, "significant": False, "p_value": 0.3, "break_date": "2015-01-01", "phi": 0.1, "B": 999}]}
     text = nc_panel.summary(res)
     assert text.startswith("80 of 100 determinations have the malformed embryos. Trend along the order of the determinations: ρ = +0.05")
     assert "mean 10 % → 10.4 %" in text and "No change detected at 0.05" in text and "|ρ| ≥ 0.31" in text
+    assert "Levene p = 0.7); the study does not say how the split date was chosen." in text
     moved = nc_panel.summary({**res, "changepoints": [{**res["changepoints"][0], "significant": True, "p_value": 0.01,
                                                        "mean_pre": 10.0, "mean_post": 14.0}]})
     assert "No change detected" not in moved and "the control moved" in moved and "from 2015-01-01" in moved
     contrast_only = nc_panel.summary({**res, "contrast": {**res["contrast"], "mannwhitney_p": 0.01}})
     assert "No change detected" not in contrast_only
-    assert len(nc_panel.tests_table(res)) == 4
+    table = nc_panel.tests_table(res)
+    assert len(table) == 4 and "2015" not in table["value"].iloc[-1]                 # a split that is not significant has no place
+    assert "from 2015-01-01" in nc_panel.tests_table({**res, "changepoints": [{**res["changepoints"][0], "significant": True}]})["value"].iloc[-1]
+    # a test that cannot be computed is said, and is neither a change nor a sign of stability
+    blind = {**res, "trend": {**res["trend"], "spearman_rho": None, "spearman_p": None},
+             "contrast": {**res["contrast"], "levene_p": {"median": None, "mean": None, "trimmed": None}}}
+    text = nc_panel.summary(blind)
+    assert "ρ = not computable (p = not computable)" in text and "Levene p = not computable" in text
+    assert "the control moved" not in text and "No change detected" not in text
+    assert "the trend, the spread before / after could not be computed" in text
+    assert nc_panel.tests_table(blind)["p"].isna().sum() == 2
 
 
-def test_the_breaks_sentence_counts_the_significant_series_and_the_bh_survivors():
+def test_the_breaks_sentence_describes_the_split_of_each_variable_and_calls_none_significant():
     t = pd.DataFrame({"series": ["A", "B", "C"], "break": ["2010-05-01", "2012", "2001"], "p_value": [0.001, 0.04, 0.5],
                       "p_bh": [0.003, 0.06, 0.5], "kind": ["response", "environment", "environment"]})
-    assert rs_panel.breaks_sentence(t, 0.05) == ("2 of the 3 series tested show a break with p < 0.05: A (after 2010-05), "
-                                                 "B (after 2012). After the Benjamini-Hochberg correction over all of them, 1 remain.")
-    assert rs_panel.breaks_sentence(t.assign(p_value=0.5), 0.05) == "None of the 3 series tested shows a break with p < 0.05."
+    text = rs_panel.breaks_sentence(t)
+    assert text.startswith("Largest rank split of each variable: B after 2012 (p = 0.04), C after 2001 (p = 0.5). Descriptive")
+    assert "significant" not in text and "A after" not in text
+    assert rs_panel.breaks_sentence(t[t["kind"] == "response"]) == "No variable could be split."
 
 
-def test_the_verdict_comes_from_the_values(long_run):
+def test_the_verdict_comes_from_the_values_and_calls_no_pettitt_split_significant(long_run):
     from climate_change_on_sea_urchins.regime_shift import _verdict
     out, _, _ = long_run
     s = _json(out, "regime_shift_summary.json")
     r, h = s["response_regime_shift"], s["mhw_exposure_break"]
-    text = _verdict("Fertility", r, h, 3, s["multifactorial_stress_index"], s["early_warning_signals"], 0.05)
-    assert f"last month before the change {r['break'][:7]}" in text and "significant at 0.05" in text
-    assert "The heatwave break comes 3 yr before the break in Fertility; nearness in time is not a test." in text
-    quiet = _verdict("Fertility", {**r, "p_value": 0.3}, h, None, None, None, 0.05)
-    assert "not significant at 0.05" in quiet and "No distance between the two breaks is reported" in quiet
-    assert "PC1" not in quiet and "Early-warning" not in quiet
+    text = _verdict("Fertility", r, h, s["multifactorial_stress_index"], s["early_warning_signals"], 0.05)
+    assert f"Largest rank split of the Fertility: after {r['break'][:7]}" in text and f"Pettitt p = {r['p_value']:.2g}" in text
+    assert "its p is too small" in text and " significant" not in text.split("Early-warning")[0]
+    assert s["verdict"] == text and s["pettitt"].startswith("descriptive")
+    quiet = _verdict("Fertility", r, None, None, None, 0.05)
+    assert "heatwave" not in quiet and "PC1" not in quiet and "Early-warning" not in quiet
 
 
 # --- the panels from the files of a real run ----------------------------------------------------------------------------
@@ -542,7 +660,9 @@ def test_the_panels_render_from_the_files_of_a_real_run(long_run):
             assert _json(out, "regime_shift_summary.json")["verdict"] in shown
             res = _json(out, "changepoint_response.json")["monthly_series"]
             assert cp_panel.summary(res, "Fertility", "%", "decrease") in shown
-            assert "Break in heatwave days" in [m.label for m in at.metric]
+            assert "Years between the breaks" in [m.label for m in at.metric]
+            assert "Break in heatwave days" not in [m.label for m in at.metric]           # no Pettitt split is a metric
+            assert rs_panel.distance_sentence(*rs_panel.qlr_breaks(out), "Fertility") in shown
         if section == "Before / after":
             assert nc_panel.summary(_json(out, "negative_control.json")) in shown
         if section == "Marine heatwaves":
