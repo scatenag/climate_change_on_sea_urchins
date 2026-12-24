@@ -335,6 +335,59 @@ class MhwClimatologySpec(BaseModel):
     baseline_end_year: int
 
 
+class DlnmSpec(BaseModel):
+    """The distributed-lag non-linear model of the generic engine (M1.9, ADR-0025 family F6, PROVISIONAL). Its lags are
+    0..`max_lag_months`."""
+    model_config = ConfigDict(extra="forbid")
+    exposure: Literal["mhw_peak_intensity", "mhw_days", "mhw_cum_intensity"] = Field(
+        default="mhw_peak_intensity", description="The monthly heatwave metric the model reads as the exposure; 0 is a month "
+        "without any heatwave, and the effects are centred there.")
+    var_df: int = Field(default=3, ge=2, le=6, description="Degrees of freedom of the natural spline on the exposure.")
+    lag_df: int = Field(default=3, ge=3, le=6, description="Degrees of freedom of the B-spline (degree 3) over the lags.")
+
+
+class ForecastScenarioSpec(BaseModel):
+    """One scenario of the forecast: how each exogenous variable changes per decade from the recent monthly climatology, and
+    where those rates come from (for example a regional climate projection)."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., min_length=1, max_length=60)
+    source: str = Field(..., min_length=1, description="Where the rates come from (a publication, a projection, a choice).")
+    deltas_per_decade: dict[str, float] = Field(..., description="Change per decade of each exogenous variable, by catalogue "
+                                                "id, in the unit of the analysis of that variable.")
+
+
+FORECAST_REFERENCE_SCENARIOS = ("persistence", "trend continuation")
+
+
+class ForecastSpec(BaseModel):
+    """The projection of the response under declared scenarios (generic engine, M1.9, ADR-0025 family F6, PROVISIONAL). Absent:
+    no forecast. A projection conditional on the scenarios, not a prediction."""
+    model_config = ConfigDict(extra="forbid")
+    exogenous: list[str] = Field(..., min_length=1, description="Catalogue ids of the variables the response is regressed on "
+                                 "(at lag 0); each must be listed in `environment`.")
+    training_start: dt.date | None = Field(default=None, description="First month of the training period; absent: the split "
+                                           "date of the response when declared, otherwise the first month of the data.")
+    horizon_years: int = Field(default=10, ge=1, le=20, description="Years projected; at most half of the training period.")
+    scenarios: list[ForecastScenarioSpec] = Field(..., min_length=1, description="At least one; persistence and trend "
+                                                  "continuation are always added as references.")
+
+    @model_validator(mode="after")
+    def _scenarios_cover_the_variables(self):
+        if len(set(self.exogenous)) != len(self.exogenous):
+            raise ValueError("forecast.exogenous lists a variable more than once")
+        names = [s.name for s in self.scenarios]
+        if len(set(names)) != len(names):
+            raise ValueError("forecast.scenarios: two scenarios have the same name")
+        for s in self.scenarios:
+            if s.name.strip().lower() in FORECAST_REFERENCE_SCENARIOS:
+                raise ValueError(f"forecast scenario {s.name!r}: the name of a reference scenario the engine always adds")
+            if set(s.deltas_per_decade) != set(self.exogenous):
+                raise ValueError(f"forecast scenario {s.name!r} must give a change per decade for each exogenous variable "
+                                 f"({', '.join(self.exogenous)}), no more and no fewer; it gives "
+                                 f"{', '.join(sorted(s.deltas_per_decade)) or 'none'}")
+        return self
+
+
 class AnalysisSpec(BaseModel):
     """Choices of the lagged-correlation analysis that were constants in the code (invariant 6)."""
     model_config = ConfigDict(extra="forbid")
@@ -342,6 +395,8 @@ class AnalysisSpec(BaseModel):
                                 "number of tests declared in the results comes from it.")
     seed: int = Field(default=0, ge=0, description="The one seed of every random step of the analyses (bootstrap, "
                       "surrogates, machine learning) of the generic engine.")
+    dlnm: DlnmSpec = Field(default_factory=DlnmSpec)
+    forecast: ForecastSpec | None = Field(default=None, description="Absent: the forecast is off.")
 
 
 class StudySpec(BaseModel):
@@ -428,6 +483,14 @@ class StudySpec(BaseModel):
                         f"site {site.name!r} (lat {site.lat}, lon {site.lon}): catalogue variable "
                         f"{catalog_id!r} has no data there, outside its domain "
                         f"(lat {d.lat_min:.2f} to {d.lat_max:.2f}, lon {d.lon_min:.2f} to {d.lon_max:.2f})")
+        if (forecast := self.analysis.forecast) is not None:
+            from .analyses import IN_DATASET_ONLY
+            for catalog_id in forecast.exogenous:
+                if catalog_id not in ids:
+                    raise ValueError(f"forecast.exogenous names {catalog_id!r}, which environment does not list")
+                if catalog_id in IN_DATASET_ONLY:
+                    raise ValueError(f"forecast.exogenous names {catalog_id!r}, which stays in the dataset and no analysis "
+                                     "reads (ADR-0022)")
         return self
 
     @model_validator(mode="after")
