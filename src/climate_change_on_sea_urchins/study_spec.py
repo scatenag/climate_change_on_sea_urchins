@@ -50,6 +50,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from . import catalog
 
 SUPPORTED_FORMATS = (1, 2)
+BREAKS_BOOTSTRAP_DEFAULT = 999       # draws of the QLR bootstrap in the engine (M1.9, F3): 3000 (Livorno) took ~22 s per series of 240
 
 
 class SiteSpec(BaseModel):
@@ -133,6 +134,14 @@ class ResponseCsvSourceSpec(BaseModel):
         "aggregated: one row per period already.")
     column_map: ResponseCsvColumnMap
     control_columns: list[str] | None = None
+    control_label: str | None = Field(
+        default=None, description="What the control columns measure, in words (e.g. 'malformed larvae'); without it the "
+        "results say 'negative control'.")
+    control_unit: str | None = Field(default=None, description="The unit of the control columns; without it none is shown.")
+    tie_order: Literal["file_order", "none"] = Field(
+        default="file_order", description="How rows with the same date are ordered when the individual determinations are "
+        "read as a sequence (change points, negative controls): file_order, the order of the lines of the file; none, no order "
+        "is implied, so a sequence with repeated dates is not analysed.")
     delimiter: Literal[",", ";", "\t", "|"] = Field(
         default=",", description="Field separator. Declared, never guessed: a file that does not match is "
         "refused with what it looks like.")
@@ -335,6 +344,27 @@ class MhwClimatologySpec(BaseModel):
     baseline_end_year: int
 
 
+class BreaksSpec(BaseModel):
+    """Choices of the change-point analyses of the engine (changepoint, mhw_annual_changepoint, negative_control; M1.9, family
+    F3, PROVISIONAL in ADR-0025)."""
+    model_config = ConfigDict(extra="forbid")
+    bootstrap: int = Field(default=BREAKS_BOOTSTRAP_DEFAULT, ge=499, le=10000, description="Bootstrap draws of the QLR change-point "
+                           "test, for its p value and for the interval of the break's position.")
+    negative_control_qlr_trims: list[float] = Field(
+        default_factory=lambda: [0.15], min_length=1, description="The share of the control series left out at each end "
+        "when the QLR test looks for a break; one test per value.")
+
+    @field_validator("negative_control_qlr_trims")
+    @classmethod
+    def _trims_in_range(cls, v: list[float]) -> list[float]:
+        bad = [t for t in v if not 0.05 <= t <= 0.25]
+        if bad:
+            raise ValueError(f"negative_control_qlr_trims {bad}: each trim must be between 0.05 and 0.25")
+        if len(set(v)) != len(v):
+            raise ValueError("negative_control_qlr_trims lists a trim more than once")
+        return v
+
+
 class AnalysisSpec(BaseModel):
     """Choices of the lagged-correlation analysis that were constants in the code (invariant 6)."""
     model_config = ConfigDict(extra="forbid")
@@ -342,6 +372,7 @@ class AnalysisSpec(BaseModel):
                                 "number of tests declared in the results comes from it.")
     seed: int = Field(default=0, ge=0, description="The one seed of every random step of the analyses (bootstrap, "
                       "surrogates, machine learning) of the generic engine.")
+    breaks: BreaksSpec = Field(default_factory=BreaksSpec, description="The change-point analyses (M1.9).")
 
 
 class StudySpec(BaseModel):

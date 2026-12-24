@@ -97,17 +97,17 @@ LEVENE_CENTERS = ("mean", "median", "trimmed")  # scipy default is 'median'
 OUTLIER_SD_THRESHOLD = 3.0
 
 
-def _flag_replicate_outliers(ctrl, threshold=OUTLIER_SD_THRESHOLD):
-    values = ctrl[REPLICA_COLS].to_numpy(dtype=float)
+def _flag_replicate_outliers(ctrl, threshold=OUTLIER_SD_THRESHOLD, columns=REPLICA_COLS, id_col="ID", id_key="trial_id"):
+    values = ctrl[columns].to_numpy(dtype=float)
     global_sd = values.ravel().std(ddof=1)
 
     flags = []
-    for i, col in enumerate(REPLICA_COLS):
+    for i, col in enumerate(columns):
         other_mean = np.delete(values, i, axis=1).mean(axis=1)
         deviation = np.abs(values[:, i] - other_mean)
         for j in np.flatnonzero(deviation > threshold * global_sd):
             flags.append({
-                "trial_id": int(ctrl["ID"].iloc[j]),
+                id_key: int(ctrl[id_col].iloc[j]),
                 "date": ctrl["Datetime"].iloc[j].date().isoformat(),
                 "flagged_replicate": col,
                 "replicate_values": [float(v) for v in values[j]],
@@ -240,6 +240,98 @@ def run(B=DEFAULT_B, seed=DEFAULT_SEED, results=None):
         f"QLR(trim=0.10) break={cp_010['break_date']} p={cp_010['p_value']:.3f} | "
         f"replicate outliers flagged: {len(outlier_flags)}"
     )
+
+
+# --- the generic engine (M1.9, family F3; choices PROVISIONAL in ADR-0025) ---------------------------------------------
+
+MIN_TRIALS = 20         # trials with a control below which the analysis is off
+MIN_PER_SIDE = 8        # trials on each side of the split date for the contrast
+MIN_QLR = 30            # trials for the QLR change-point test
+
+
+def run_in_study(run):
+    """The generic engine (M1.9): the stability of the study's negative controls, written to `negative_control.json`.
+
+    Any number of control columns (`control_columns`): the value of a trial is the mean of the columns it has, a trial with
+    none is left out. Trials in the order of their date and then of the line of the file (with `tie_order: none` and repeated
+    dates the order is the date alone: the trend uses tied ranks and the QLR test is not run). Tests: Spearman trend against
+    the order; the contrast (Mann-Whitney and Levene with the median as centre; the other two centres reported as secondary)
+    only at the split date the study declares, with at least MIN_PER_SIDE trials per side; QLR/AR(1) for each trim of
+    `analysis.breaks.negative_control_qlr_trims`, with at least MIN_QLR trials. Replicates far from the others of their
+    trial (3 SD of all readings) are looked for only with at least three columns, on the trials that have them all."""
+    from .changepoint import ALPHA
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, min_detectable_r
+    response = run.response
+    src = response.source
+    cols = list(src.control_columns or [])
+    obs = run.observations
+    if not cols or obs is None:
+        raise AnalysisNotApplicable("the study declares no negative-control columns")
+    n_total = len(obs)
+    ctrl = obs.assign(ctrl_mean=obs[cols].mean(axis=1, skipna=True)).dropna(subset=["ctrl_mean"])
+    ctrl = ctrl.sort_values(["Datetime", "line"]).reset_index(drop=True)
+    if len(ctrl) < MIN_TRIALS:
+        raise AnalysisNotApplicable(f"it needs at least {MIN_TRIALS} determinations with a negative control, and the study has {len(ctrl)}")
+    tied = int(ctrl["Datetime"].duplicated(keep=False).sum())
+    ordered = not (tied and src.tie_order == "none")
+    position = np.arange(len(ctrl)) if ordered else stats.rankdata(ctrl["Datetime"])
+    rho, p_trend = stats.spearmanr(position, ctrl["ctrl_mean"])
+    tests, not_performed = 1, []
+    trend = {"spearman_rho": float(rho), "spearman_p": float(p_trend), "n": int(len(ctrl)),
+             "against": "order of the determinations" if ordered else "date (tied dates share a rank)",
+             "min_detectable_r": min_detectable_r(len(ctrl), ALPHA)}
+
+    contrast = None
+    if response.split_date is None:
+        not_performed.append("before/after contrast: the study declares no split date")
+    else:
+        split = pd.Timestamp(response.split_date)
+        n_pre, n_post = int((ctrl["Datetime"] < split).sum()), int((ctrl["Datetime"] >= split).sum())
+        if min(n_pre, n_post) < MIN_PER_SIDE:
+            not_performed.append(f"before/after contrast: {n_pre} determinations before the split date and {n_post} "
+                                 f"from it, fewer than {MIN_PER_SIDE} on a side")
+        else:
+            contrast = _pre_post_contrast(ctrl, split)
+            contrast["levene_center"] = "median"
+            tests += 2
+
+    changepoints = []
+    if not ordered:
+        not_performed.append(f"change point: {tied} determinations share their date and the study declares no order for "
+                             "them (tie_order: none)")
+    elif len(ctrl) < MIN_QLR:
+        not_performed.append(f"change point: {len(ctrl)} determinations, fewer than {MIN_QLR}")
+    else:
+        for trim in run.spec.analysis.breaks.negative_control_qlr_trims:
+            cp = _changepoint_at(ctrl, trim, run.spec.analysis.breaks.bootstrap, run.seed)
+            cp["significant"] = bool(cp["p_value"] < ALPHA)
+            changepoints.append(cp)
+        tests += len(changepoints)
+
+    outliers = None
+    if len(cols) < 3:
+        not_performed.append(f"replicate check: {len(cols)} control column(s); it needs at least 3, so that each "
+                             "replicate is compared with the mean of at least two others")
+    else:
+        complete = ctrl.dropna(subset=cols).reset_index(drop=True)
+        sd, flags = _flag_replicate_outliers(complete, columns=cols, id_col="line", id_key="line")
+        outliers = {"threshold_sd": OUTLIER_SD_THRESHOLD, "pooled_replicate_sd": float(sd), "n_checked": int(len(complete)),
+                    "n_flagged": len(flags), "flags": flags}
+
+    summary = {
+        "control_label": src.control_label or "negative control", "control_unit": src.control_unit,
+        "control_columns": cols, "alpha": ALPHA,
+        "n_determinations": n_total, "n_with_control": int(len(ctrl)), "n_tied_dates": tied,
+        "ordering": "date, then line of the file" if ordered else "date only (tie_order: none)",
+        "split_date": response.split_date,
+        "trend": trend, "contrast": contrast, "changepoints": changepoints,
+        "replicate_outliers": outliers, "not_performed": not_performed,
+        "series": {"date": [d.date().isoformat() for d in ctrl["Datetime"]], "line": [int(x) for x in ctrl["line"]],
+                   "mean": [float(x) for x in ctrl["ctrl_mean"]],
+                   "replicates": {c: [None if pd.isna(x) else float(x) for x in ctrl[c]] for c in cols}},
+    }
+    (run.out / "negative_control.json").write_text(json.dumps(summary, indent=2))
+    return AnalysisOutcome(files=["negative_control.json"], tests=tests, notes=[f"not performed: {x}" for x in not_performed])
 
 
 if __name__ == "__main__":

@@ -72,12 +72,13 @@ def _deseasonalise(df, cols):
     return out
 
 
-def _stress_index(df_full):
-    """PC1 of deseasonalised env anomalies, oriented to increase with time/stress."""
-    d = df_full.dropna(subset=ENV).copy()
-    anom = _deseasonalise(d, ENV)
+def _stress_index(df_full, cols=ENV, signs=STRESS_SIGN):
+    """PC1 of deseasonalised env anomalies, oriented to increase with time/stress.
+    `signs` only flips the loadings reported: PC1 itself is fixed, up to its sign, which the correlation with time sets."""
+    d = df_full.dropna(subset=cols).copy()
+    anom = _deseasonalise(d, cols)
     # orient each variable so 'more stress' is +, then z-score
-    Z = anom[ENV].mul([STRESS_SIGN[c] for c in ENV], axis=1)
+    Z = anom[cols].mul([signs[c] for c in cols], axis=1)
     Z = (Z - Z.mean()) / Z.std()
     u, s, vt = np.linalg.svd(Z.values, full_matrices=False)
     pc1 = u[:, 0] * s[0]
@@ -85,7 +86,7 @@ def _stress_index(df_full):
     if np.corrcoef(pc1, t)[0, 1] < 0:
         pc1, vt = -pc1, -vt
     var_expl = float((s ** 2 / (s ** 2).sum())[0])
-    loadings = {c: float(l) for c, l in zip(ENV, vt[0])}
+    loadings = {c: float(l) for c, l in zip(cols, vt[0])}
     idx = pd.DataFrame({"Datetime": d["Datetime"].values, "stress_pc1": pc1})
     return idx, var_expl, loadings
 
@@ -239,6 +240,217 @@ def run(response=None, results=None):
     print(f"✓ regime_shift: {label} break {ec50_break.date()} (p={p:.1e}); MHW exposure "
           f"break {mhw_break_year} (~{exposure_lag} yr earlier); stress PC1={var_expl*100:.0f}%; "
           f"critical slowing down: {'YES' if csd else 'NOT detected'}")
+
+
+# --- the generic engine (M1.9, family F3; choices PROVISIONAL in ADR-0025) ---------------------------------------------
+
+MIN_RESPONSE_MONTHS = 30        # real months for the Pettitt test of the response
+MIN_YEARS = 10                  # values of an annual series (complete years) for its Pettitt test
+MIN_INDEX_MONTHS = 36           # months with every variable for the PC1 index
+EWS_MIN_MONTHS = 60             # consecutive real months for the early-warning indicators
+EWS_WINDOW_FRACTION = 0.5       # rolling window, share of the run (Dakos et al. 2012, PLoS ONE 7:e41010)
+EWS_BANDWIDTH_FRACTION = 0.1    # Gaussian detrending bandwidth, share of the run (ibid.)
+EWS_SURROGATES = 1000           # AR(1) surrogates for the significance of the trends (ibid.)
+HEAT_SERIES = (("total_mhw_days", "heatwave days per year"), ("cum_intensity_sum", "cumulative intensity per year"),
+               ("max_intensity", "highest intensity of the year"))
+
+
+def _pettitt_row(kind, name, labels, values):
+    """One Pettitt test, with the convention of `pettitt`: the break is the last value before the change. The means are of
+    the values up to and including it, and of those after it."""
+    values = np.asarray(values, float)
+    k, p = pettitt(values)
+    return {"kind": kind, "series": name, "n": int(len(values)), "break": str(labels[k]),
+            "first_after": str(labels[k + 1]) if k + 1 < len(values) else None, "p_value": p,
+            "mean_before": float(values[:k + 1].mean()),
+            "mean_after": float(values[k + 1:].mean()) if k + 1 < len(values) else None}
+
+
+def _gaussian_trend(x, bandwidth):
+    t = np.arange(len(x))
+    w = np.exp(-0.5 * ((t[:, None] - t[None, :]) / bandwidth) ** 2)
+    return (w @ x) / w.sum(axis=1)
+
+
+def _rolling_indicators(z, window):
+    """Variance and lag-1 autocorrelation of every window of `window` consecutive values (rows: series, last axis: time)."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    w = sliding_window_view(z, window, axis=-1)
+    var = w.var(axis=-1, ddof=1)
+    a, b = w[..., :-1], w[..., 1:]
+    a, b = a - a.mean(axis=-1, keepdims=True), b - b.mean(axis=-1, keepdims=True)
+    ar1 = (a * b).sum(axis=-1) / np.sqrt((a ** 2).sum(axis=-1) * (b ** 2).sum(axis=-1))
+    return var, ar1
+
+
+def early_warning(values, seed, n_surrogates=EWS_SURROGATES):
+    """Rolling variance and lag-1 autocorrelation on a continuous series, after a Gaussian detrending; the trend of each is a
+    Kendall tau against time, and its p is the share of AR(1) surrogates (same length, lag-1 coefficient and variance as the
+    residuals) whose tau is at least as high: one-sided, a rise is what a critical slowing down predicts (Dakos et al. 2012).
+    The p of the Kendall test itself is not used: the windows overlap."""
+    x = np.asarray(values, float)
+    n = len(x)
+    window = int(round(EWS_WINDOW_FRACTION * n))
+    bandwidth = max(1.0, EWS_BANDWIDTH_FRACTION * n)
+    resid = x - _gaussian_trend(x, bandwidth)
+    var, ar1 = _rolling_indicators(resid, window)
+    tau = lambda y: stats.kendalltau(np.arange(len(y)), y)[0]
+    tv, ta = float(tau(var)), float(tau(ar1))
+    phi = float(np.corrcoef(resid[:-1], resid[1:])[0, 1])
+    sigma = float(resid.std(ddof=1) * np.sqrt(max(1 - phi ** 2, 1e-12)))
+    rng = np.random.default_rng(seed)
+    sims = np.empty((n_surrogates, n))
+    sims[:, 0] = rng.normal(0, resid.std(ddof=1), n_surrogates)
+    for t in range(1, n):
+        sims[:, t] = phi * sims[:, t - 1] + rng.normal(0, sigma, n_surrogates)
+    svar, sar1 = _rolling_indicators(sims, window)
+    tv_s = np.array([tau(v) for v in svar])
+    ta_s = np.array([tau(a) for a in sar1])
+    return {"n": n, "window": window, "bandwidth": bandwidth, "surrogates": n_surrogates, "seed": seed, "residual_ar1": phi,
+            "variance_kendall_tau": tv, "variance_p": float((np.sum(tv_s >= tv) + 1) / (n_surrogates + 1)),
+            "ar1_kendall_tau": ta, "ar1_p": float((np.sum(ta_s >= ta) + 1) / (n_surrogates + 1)),
+            "variance": [float(v) for v in var], "ar1": [float(a) for a in ar1]}
+
+
+def _verdict(label, response, heat, distance, index, ews, alpha):
+    """The text of the panel, from the values only."""
+    parts = []
+    if response is not None:
+        sig = response["p_value"] < alpha
+        after = f", first month after {response['first_after'][:7]}" if response["first_after"] else ""
+        parts.append(f"Pettitt break in {label}: last month before the change {response['break'][:7]}{after} "
+                     f"(p={response['p_value']:.2g}, {'significant' if sig else 'not significant'} at {alpha:g}; the test does "
+                     "not allow for autocorrelation, see the QLR test of the response).")
+    if heat is not None:
+        sig = heat["p_value"] < alpha
+        after = f", first year after {heat['first_after']}" if heat["first_after"] else ""
+        parts.append(f"Heatwave days per year: last year before the change {heat['break']}{after} "
+                     f"(p={heat['p_value']:.2g}, {'significant' if sig else 'not significant'} at {alpha:g}).")
+    if response is not None and heat is not None:
+        if distance is None:
+            parts.append("No distance between the two breaks is reported: at least one is not significant.")
+        elif distance > 0:
+            parts.append(f"The heatwave break comes {distance} yr before the break in {label}; nearness in time is not a test.")
+        elif distance < 0:
+            parts.append(f"The heatwave break comes {-distance} yr after the break in {label}; nearness in time is not a test.")
+        else:
+            parts.append("Both breaks fall in the same year; nearness in time is not a test.")
+    if index is not None:
+        parts.append(f"The environmental index (PC1) carries {index['pc1_variance_explained'] * 100:.0f}% of the variance of the "
+                     f"deseasonalised anomalies of {', '.join(index['variables'])}.")
+    if ews is not None:
+        csd = ews["critical_slowing_down_detected"]
+        parts.append(f"Early-warning signals of a critical slowing down (variance and lag-1 autocorrelation both rising, "
+                     f"surrogate p<{alpha:g}): {'detected' if csd else 'not detected'} (variance tau={ews['variance_kendall_tau']:+.2f}, "
+                     f"p={ews['variance_p']:.2g}; autocorrelation tau={ews['ar1_kendall_tau']:+.2f}, p={ews['ar1_p']:.2g}).")
+    return " ".join(parts)
+
+
+def run_in_study(run):
+    """The generic engine (M1.9): Pettitt breaks, the environmental index and the early-warning signals of the study,
+    written to the three files of the pipeline in `run.out`.
+
+    Pettitt (descriptive: it does not allow for autocorrelation; Benjamini-Hochberg over the tests performed is reported) on
+    the response (real months), on three annual heatwave series (complete years, a quiet year counts 0; the highest
+    intensity only in years with an event) and on the annual mean of each variable of the study (years with all 12 months).
+    The index is PC1 of the deseasonalised anomalies of the study's variables (at least two), with its sign set by its
+    correlation with time: no variable is given a "stress" sign. The early-warning indicators are computed on the longest run
+    of consecutive real months (EWS_MIN_MONTHS at least) with surrogates seeded by `analysis.seed`. A distance between the
+    response and heatwave breaks is given only when both are significant."""
+    from statsmodels.stats.multitest import multipletests
+
+    from .mhw_annual_changepoint import annual_table
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, longest_contiguous_run
+    f, label, alpha = run.frames, run.response.label, ALPHA
+    rows, not_performed = [], []
+    real = f.real.sort_values("Datetime")
+    response = heat = None
+    if len(real) >= MIN_RESPONSE_MONTHS:
+        response = _pettitt_row("response", label, [d.date().isoformat() for d in real["Datetime"]], real[RESPONSE_COL])
+        rows.append(response)
+    else:
+        not_performed.append(f"break of the response: {len(real)} months with a measurement, fewer than {MIN_RESPONSE_MONTHS}")
+
+    ann = annual_table(f)
+    annual_heat = {}
+    if len(ann) < MIN_YEARS:
+        not_performed.append(f"breaks of the heatwave series: {len(ann)} complete years, fewer than {MIN_YEARS}")
+    else:
+        for col, name in HEAT_SERIES:
+            s = ann.set_index("year")[col].dropna()
+            if len(s) < MIN_YEARS or s.nunique() < 2:
+                why = "the same value in every year" if len(s) >= MIN_YEARS else f"{len(s)} years with a value"
+                not_performed.append(f"break of {name}: {why}")
+                continue
+            row = _pettitt_row("heatwaves", name, [int(y) for y in s.index], s.values)
+            rows.append(row)
+            annual_heat[name] = {"years": [int(y) for y in s.index], "values": [float(v) for v in s.values]}
+            if col == "total_mhw_days":
+                heat = row
+
+    months = f.full.assign(year=f.full["Datetime"].dt.year)
+    annual_env = {}
+    for c in f.variables:
+        g = months.groupby("year")[c]
+        means = g.mean()[g.count() == 12]
+        if len(means) < MIN_YEARS:
+            not_performed.append(f"break of {c}: {len(means)} years with all 12 months, fewer than {MIN_YEARS}")
+            continue
+        rows.append(_pettitt_row("environment", c, [int(y) for y in means.index], means.values))
+        annual_env[c] = {"years": [int(y) for y in means.index], "values": [float(v) for v in means.values]}
+
+    index = None
+    variables = list(f.variables)
+    complete = f.full.dropna(subset=variables) if variables else f.full.iloc[0:0]
+    if len(variables) < 2:
+        not_performed.append(f"environmental index: {len(variables)} variable(s), it needs at least 2")
+    elif len(complete) < MIN_INDEX_MONTHS:
+        not_performed.append(f"environmental index: {len(complete)} months with every variable, fewer than {MIN_INDEX_MONTHS}")
+    else:
+        idx, var_expl, loadings = _stress_index(f.full, cols=variables, signs={c: 1 for c in variables})
+        index = {"variables": variables, "n_months": int(len(idx)), "first": idx["Datetime"].min().date().isoformat(),
+                 "last": idx["Datetime"].max().date().isoformat(), "pc1_variance_explained": var_expl, "pc1_loadings": loadings,
+                 "orientation": "the sign of PC1 is set so that it rises with time; no variable is given a stress sign"}
+
+    ews = None
+    series = f.full[["Datetime"]].assign(r=f.full[RESPONSE_COL].where(~f.full["response_imputed"].astype(bool)))
+    contiguous = longest_contiguous_run(series, ["r"])
+    if len(contiguous) < EWS_MIN_MONTHS:
+        not_performed.append(f"early-warning signals: the longest run of consecutive months with a measurement is "
+                             f"{len(contiguous)}, fewer than {EWS_MIN_MONTHS}")
+    else:
+        ews = early_warning(contiguous["r"].to_numpy(float), run.seed)
+        ews["first"], ews["last"] = (contiguous["Datetime"].iloc[i].date().isoformat() for i in (0, -1))
+        ews["dates"] = [d.date().isoformat() for d in contiguous["Datetime"].iloc[ews["window"] - 1:]]
+        ews["critical_slowing_down_detected"] = bool(ews["variance_kendall_tau"] > 0 and ews["variance_p"] < alpha
+                                                     and ews["ar1_kendall_tau"] > 0 and ews["ar1_p"] < alpha)
+
+    if not rows and index is None and ews is None:
+        raise AnalysisNotApplicable("; ".join(not_performed))
+
+    table = pd.DataFrame(rows, columns=["kind", "series", "n", "break", "first_after", "p_value", "mean_before", "mean_after"])
+    table["p_bh"] = multipletests(table["p_value"], method="fdr_bh")[1] if len(table) else []
+    table.to_csv(run.out / "regime_shift_changepoints.csv", index=False)
+    stress = idx if index is not None else pd.DataFrame(columns=["Datetime", "stress_pc1"])
+    stress.to_csv(run.out / "regime_shift_stress_index.csv", index=False)
+
+    distance = None
+    if response is not None and heat is not None and response["p_value"] < alpha and heat["p_value"] < alpha:
+        distance = int(response["break"][:4]) - int(heat["break"])
+    summary = {
+        "response_label": label, "alpha": alpha,
+        "response_regime_shift": response, "mhw_exposure_break": heat, "exposure_precedes_response_years": distance,
+        "multifactorial_stress_index": index, "early_warning_signals": ews,
+        "critical_slowing_down_detected": None if ews is None else ews["critical_slowing_down_detected"],
+        "response_monthly": {"dates": [d.date().isoformat() for d in real["Datetime"]], "values": [float(v) for v in real[RESPONSE_COL]]},
+        "annual_heatwaves": annual_heat, "annual_environment": annual_env,
+        "not_performed": not_performed,
+        "verdict": _verdict(label, response, heat, distance, index, ews, alpha),
+    }
+    (run.out / "regime_shift_summary.json").write_text(json.dumps(summary, indent=2))
+    return AnalysisOutcome(files=["regime_shift_changepoints.csv", "regime_shift_stress_index.csv", "regime_shift_summary.json"],
+                           tests=len(table) + (2 if ews is not None else 0),
+                           notes=[f"not performed: {x}" for x in not_performed])
 
 
 if __name__ == "__main__":

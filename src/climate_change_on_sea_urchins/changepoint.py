@@ -293,5 +293,80 @@ def run(B=DEFAULT_B, seed=DEFAULT_SEED, results=None, window=None):
           f"F={m['F_max']:.1f} p={m['p_value']:.4f}")
 
 
+# --- the generic engine (M1.9, family F3; choices PROVISIONAL in ADR-0025) ---------------------------------------------
+
+MIN_N = 30          # below this a series is not tested: with trim 0.15 fewer than ~20 candidate positions are left
+ALPHA = 0.05        # the level the texts of the engine use to call a break significant
+
+
+def dated_part(dates, values, B, seed, adverse_sign):
+    """The QLR/AR(1) test of one dated sequence (in its order), with what a reader needs next to it: the last observation
+    before the break, the means on each side, whether the change goes toward the declared adverse direction, and the
+    sequence itself (for the chart)."""
+    dates = pd.to_datetime(pd.Series(dates)).reset_index(drop=True)
+    values = np.asarray(values, float)
+    res = _apply_to_dated_series(dates, values, B, seed)
+    k = res["break_index"]
+    pre, post = values[:k], values[k:]
+    return {**res, "trim": TRIM, "alpha": ALPHA, "significant": bool(res["p_value"] < ALPHA),
+            "last_before_date": dates.iloc[k - 1].date().isoformat(),
+            "mean_before": float(pre.mean()), "mean_after": float(post.mean()),
+            "toward_adverse": bool(np.sign(post.mean() - pre.mean()) == adverse_sign),
+            "dates": [d.date().isoformat() for d in dates], "values": [float(v) for v in values]}
+
+
+def _months_between(dates) -> int:
+    """Months without an observation between the first and the last month of a monthly series."""
+    d = pd.DatetimeIndex(dates)
+    span = (d.max().year - d.min().year) * 12 + d.max().month - d.min().month + 1
+    return int(span - len(d))
+
+
+def run_in_study(run):
+    """The generic engine (M1.9): the QLR/AR(1) change-point test on the study's response, written to
+    `changepoint_response.json` in `run.out`.
+
+    Two sequences, as in the pipeline: the monthly series of the months with a real measurement (primary; always, whatever
+    the granularity of the response) and the sequence of the individual determinations (secondary, only with a per-trial
+    response), ordered on their date and then on the line of the file (`tie_order: file_order`); with `tie_order: none` and
+    repeated dates the sequence has no order and is not tested. A sequence with fewer than MIN_N values is not tested.
+    The bootstrap draws come from `analysis.breaks.bootstrap`, the seed from `analysis.seed`; the trim is 0.15."""
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    response, B, seed, sign = run.response, run.spec.analysis.breaks.bootstrap, run.seed, run.adverse_sign
+    real = run.frames.real.sort_values("Datetime")
+    real = real[real["response"].notna()]
+    src = response.source
+    monthly = ordinal = None
+    reasons = {}
+    if len(real) >= MIN_N:
+        monthly = dated_part(real["Datetime"], real["response"], B, seed, sign)
+        monthly["months_without_measurement"] = _months_between(real["Datetime"])
+    else:
+        reasons["monthly_series"] = f"the response has {len(real)} months with a measurement, fewer than {MIN_N}"
+    obs = run.observations
+    if getattr(src, "granularity", None) != "per_trial" or obs is None:
+        reasons["ordinal_sequence"] = "the response gives one value per period: the monthly series is its only sequence"
+    else:
+        obs = obs[obs["value"].notna()].sort_values(["Datetime", "line"])
+        tied = int(obs["Datetime"].duplicated(keep=False).sum())
+        if len(obs) < MIN_N:
+            reasons["ordinal_sequence"] = f"the response has {len(obs)} individual determinations, fewer than {MIN_N}"
+        elif tied and src.tie_order == "none":
+            reasons["ordinal_sequence"] = (f"{tied} determinations share their date with another one and the study declares "
+                                           "no order for them (tie_order: none)")
+        else:
+            ordinal = dated_part(obs["Datetime"], obs["value"], B, seed, sign)
+            ordinal.update(ordering="date, then line of the file", n_tied=tied, temporal_resolution=src.temporal_resolution)
+    if monthly is None and ordinal is None:
+        raise AnalysisNotApplicable("; ".join(reasons.values()))
+    summary = {"response_label": response.label, "adverse_direction": response.adverse_direction, "primary": "monthly_series",
+               "monthly_series": monthly or {"not_performed": reasons["monthly_series"]},
+               "ordinal_sequence": ordinal or {"not_performed": reasons["ordinal_sequence"]}}
+    (run.out / "changepoint_response.json").write_text(json.dumps(summary, indent=2))
+    notes = [f"{'monthly series' if k == 'monthly_series' else 'sequence of the determinations'}: not tested, {r}"
+             for k, r in reasons.items()]
+    return AnalysisOutcome(files=["changepoint_response.json"], tests=(monthly is not None) + (ordinal is not None), notes=notes)
+
+
 if __name__ == "__main__":
     run()
