@@ -99,7 +99,8 @@ def _run(study, **kw):
 def test_runs_from_the_study_and_the_inputs_to_results_and_provenance(study):
     code, out = _run(study)
     assert code == 0
-    assert sorted(p.name for p in out.iterdir()) == ["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json"]
+    assert sorted(p.name for p in out.iterdir()) == ["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json",
+                                                    "stationarity_results.json"]
     ccf = pd.read_csv(out / "ccf.csv")
     assert list(ccf.columns) == ["driver", "response", "lag", "n", "spearman_r", "p_value", "p_bh", "r_toward_adverse"]
     assert ccf["lag"].tolist() == list(range(13))
@@ -246,10 +247,14 @@ def test_progress_is_readable_at_every_step(study):
     spec, inputs, out = study
     run_study.run_study(spec, inputs, out, now=CLOCK, on_step=lambda name: seen.append((name, json.loads((out / "progress.json").read_text()))))
     names = [n for n, _ in seen]
-    assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", "write_results"]
+    ran = [run_study.ANALYSIS_STEP + s["id"] for s in json.loads((out / "analyses.json").read_text())["analyses"]
+           if s["id"] in run_study.RUNNERS and s["status"] == "runs"]
+    assert ran, "no analysis of the engine ran: the test would not see their steps"
+    assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", *ran, "write_results"]
     assert all(p["status"] == "running" and p["step"] == n for n, p in seen)
     final = json.loads((out / "progress.json").read_text())
-    assert final["status"] == "done" and [s["status"] for s in final["steps"]] == ["done"] * 6
+    assert final["status"] == "done" and [s["name"] for s in final["steps"]] == names
+    assert [s["status"] for s in final["steps"]] == ["done"] * len(names)
 
 
 def test_a_failure_is_written_with_its_reason_and_no_results(tmp_path):
@@ -353,6 +358,16 @@ def _reachable(entry=("run_study", "run_study")):
                     elif n.module in mods:
                         names[a.asname or a.name] = ("func", n.module, a.name)
         imports[m] = names
+    # module-level assignments whose value names functions of sibling modules (a dict of runners): every function they name
+    module_level = {}
+    for m, t in mods.items():
+        for node in t.body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                refs = [(imports[m][x.value.id][1], x.attr) for x in ast.walk(node.value)
+                        if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name)
+                        and imports[m].get(x.value.id, ("",))[0] == "module"]
+                if refs:
+                    module_level.setdefault(m, {})[node.targets[0].id] = refs
     seen, stack = set(), [entry]
     while stack:
         m, f = stack.pop()
@@ -369,13 +384,15 @@ def _reachable(entry=("run_study", "run_study")):
                     imp = imports[m].get(fn.value.id)
                     if imp and imp[0] == "module":
                         stack.append((imp[1], fn.attr))
+            elif isinstance(n, ast.Name) and n.id in module_level.get(m, ()):
+                stack.extend(module_level[m][n.id])     # a module-level table of functions (run_study.RUNNERS) is followed too
     return seen, funcs
 
 
 def test_the_chain_is_found():
     seen, _ = _reachable()
     for needed in [("run_study", "run_study"), ("dataset_builder", "build_dataset"), ("response_csv", "read_response"),
-                   ("mhw_hobday", "detect_events"), ("mhw_detection", "to_monthly"), ("analyses", "evaluate_study"), ("analyses", "evaluate"), ("mhw_analysis", "ccf_at_lags"), ("common", "aggregate_period"),
+                   ("mhw_hobday", "detect_events"), ("mhw_detection", "to_monthly"), ("analyses", "evaluate_study"), ("analyses", "evaluate"), ("mhw_analysis", "ccf_at_lags"), ("stationarity", "run_in_study"), ("stationarity", "test_series"), ("study_frames", "frames_from_dataset"), ("common", "aggregate_period"),
                    ("common", "impute_series")]:
         assert needed in seen, f"{needed} is not reached from run_study.run_study: the guard would look at nothing"
 

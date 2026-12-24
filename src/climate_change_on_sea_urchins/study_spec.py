@@ -340,6 +340,8 @@ class AnalysisSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_lag_months: int = Field(default=12, ge=1, le=60, description="Lags 0..max_lag_months are tested; the "
                                 "number of tests declared in the results comes from it.")
+    seed: int = Field(default=0, ge=0, description="The one seed of every random step of the analyses (bootstrap, "
+                      "surrogates, machine learning) of the generic engine.")
 
 
 class StudySpec(BaseModel):

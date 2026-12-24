@@ -71,5 +71,24 @@ def run(response=None, results=None, window=None):
             print(f"  {r['variable']:25s}  ADF p={r['adf_p']:.3f}  KPSS p={r['kpss_p']:.3f}  → {r['conclusion']}")
 
 
+def run_in_study(run):
+    """The generic engine (M1.9): the same tests on the environmental columns of the study, the response (real months only) and
+    the two monthly heatwave metrics, written to `stationarity_results.json` in `run.out`. Two tests (ADF and KPSS) per series
+    with at least 10 values; each p is read on its own: no correction, the result describes the series."""
+    from .study_frames import AnalysisOutcome
+    f = run.frames
+    series = [(f.full[c], c) for c in f.variables]
+    series.append((f.real[RESPONSE_COL], run.response.label))
+    series += [(f.full[c], c) for c in MHW_COLS if c in f.full.columns]
+    # a constant series (a heatwave metric with no event) cannot be tested: said, not raised
+    tested = [{"variable": name, "n": int(s.notna().sum()), "error": "constant"} if s.dropna().nunique() == 1 else test_series(s, name)
+              for s, name in series]
+    (run.out / "stationarity_results.json").write_text(json.dumps(tested, indent=2))
+    done = sum(1 for r in tested if "error" not in r)
+    notes = [f"{r['variable']}: " + ("the same value in every month" if r["error"] == "constant" else f"fewer than 10 values ({r['n']})")
+             + ", not tested" for r in tested if "error" in r]
+    return AnalysisOutcome(files=["stationarity_results.json"], tests=2 * done, notes=notes)
+
+
 if __name__ == "__main__":
     run()
