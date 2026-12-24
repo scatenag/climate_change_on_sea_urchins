@@ -237,6 +237,7 @@ class FakeMap:
     """st_folium replaced: records what the page asks of the map and, when given a click, does what the component does on a
     click in the browser (its value under the key, then the callback, before the inputs are drawn)."""
     click: dict | None = None
+    last: dict | None = None
     calls: list = field(default_factory=list)
 
     def __call__(self, fig, *, key, on_change, **kw):
@@ -244,9 +245,9 @@ class FakeMap:
         if self.click is not None:
             import streamlit as st
             st.session_state[key] = {"last_clicked": self.click}
-            self.click = None
+            self.last, self.click = self.click, None
             on_change()
-        return {"last_clicked": None}
+        return {"last_clicked": self.last}                                        # like the component: the last click, at every run
 
 
 @pytest.fixture
@@ -268,9 +269,24 @@ def test_a_click_on_the_map_fills_the_inputs_downloads_nothing_and_a_correction_
     assert _by_label(at, "Latitude (degrees north)").value == "42.5100"
     assert _by_label(at, "Longitude (degrees east)").value == "11.0200"
     assert fake_map.calls[-1]["returned_objects"] == ["last_clicked"]            # panning and zooming do not rerun the page
+    assert fake_map.calls[-1]["wrap_longitude"] is True                          # a click on a copy of the world stays in ±180
     assert not [c for c in client.calls if c[0] == "subset"] and "step1" not in _ctx(at).data
     _by_label(at, "Latitude (degrees north)").set_value("42.6").run()             # the user corrects the field by hand
     assert _by_label(at, "Latitude (degrees north)").value == "42.6"
+    at.run()                                                                      # and the old click is not applied again
+    assert _by_label(at, "Latitude (degrees north)").value == "42.6"
+
+
+def test_a_click_on_the_map_changes_no_other_key_of_the_state(client, fake_map):
+    at = _open()
+    at.session_state[step_site.USER_KEY], at.session_state[step_site.PW_KEY], at.session_state["s1_name"] = "someone", "secret-value", "Bay"
+    at.run()
+    before = {k: at.session_state[k] for k in at.session_state.filtered_state}
+    fake_map.click = {"lat": 42.51, "lng": 11.02}
+    at.run()
+    after = {k: at.session_state[k] for k in at.session_state.filtered_state}
+    changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+    assert changed <= {"s1_lat", "s1_lon", step_site.MAP_KEY} and {"s1_lat", "s1_lon"} <= changed
 
 
 def test_the_map_shows_the_point_the_box_averaged_and_the_domain_of_the_product(client, fake_map):

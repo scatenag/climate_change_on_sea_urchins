@@ -5,7 +5,7 @@
 > (milestone in corso), [`../COME_SI_LAVORA.md`](../COME_SI_LAVORA.md) (regole), negli ADR e
 > nelle issue.
 
-**Ultimo aggiornamento:** 29 novembre 2026
+**Ultimo aggiornamento:** 24 dicembre 2026
 
 **28/11, sera.** Corretto il workflow di verifica prima del lancio (pubblica i file solo dopo il controllo sulle credenziali) e
 aggiunto al suo rapporto ciò che manca alle due issue sui dati: [#84](https://github.com/scatenag/climate_change_on_sea_urchins/issues/84)
