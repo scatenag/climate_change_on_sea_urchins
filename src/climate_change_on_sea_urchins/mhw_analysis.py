@@ -475,7 +475,6 @@ DRIVER_LABEL = "monthly peak heatwave intensity (°C above the heatwave threshol
 MIN_EVENTS = 5              # fewer heatwaves: a correlation would measure a handful of months
 MIN_DRIVER_SHARE = 0.10     # share of the months with a heatwave value above 0
 MIN_PAIRS = 10              # a lag with fewer pairs is not tested (the rule of ccf_at_lags)
-ALPHA = 0.05
 PREWHITENING_REASON = ("not performed in the generic engine: the ARIMA order chosen for the driver, and so the ranks of the "
                        "residuals, are not reproducible across machines (docs/adr/0000 item 10, issue #9); the first "
                        "differences are the detrended result")
@@ -525,7 +524,8 @@ def _lag_table(raw: pd.DataFrame, adverse_sign: int, *, bh: bool) -> pd.DataFram
     return out
 
 
-def _untested_reason(n: int) -> str:
+def untested_reason(n: int) -> str:
+    """Why a lag with `n` pairs has no p value (shared with the severe arm of mhw_robustness)."""
     return (f"fewer than {MIN_PAIRS} pairs ({n})" if n < MIN_PAIRS else
             f"{n} pairs, but one of the two series has the same value in all of them: no rank correlation")
 
@@ -553,7 +553,7 @@ def run_in_study(run):
     from .run_study import consecutive_real_difference
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome, longest_contiguous_run
     f, L = run.frames, run.spec.analysis.max_lag_months
-    sign = run.adverse_sign
+    sign, alpha = run.adverse_sign, run.spec.analysis.alpha
     full = f.full.sort_values("Datetime").reset_index(drop=True)
     counts = heatwave_minimums(full, f.events)
     real = full[RESPONSE_COL].where(~full[IMPUTED_COL].astype(bool))
@@ -573,11 +573,11 @@ def run_in_study(run):
         ccf_dif = _lag_table(ccf_at_lags(diff, DRIVER, targets, L), sign, bh=True)
     if ccf_dif["p_value"].notna().sum() == 0:
         raise AnalysisNotApplicable(f"no lag has {MIN_PAIRS} pairs of consecutive months for any variable")
-    not_performed = [{"family": f"first differences: {r.variable}", "lag": int(r.lag), "n": int(r.n), "reason": _untested_reason(int(r.n))}
+    not_performed = [{"family": f"first differences: {r.variable}", "lag": int(r.lag), "n": int(r.n), "reason": untested_reason(int(r.n))}
                      for r in ccf_dif[ccf_dif["p_value"].isna()].itertuples()]
     families = [{"id": f"first differences: {v}", "inferential": True, "correction": "Benjamini-Hochberg within the family",
                  "declared": L + 1, "performed": int(sub["p_value"].notna().sum()),
-                 "significant": int((sub["p_bh"] < ALPHA).sum())} for v, sub in ccf_dif.groupby("variable", sort=False)]
+                 "significant": int((sub["p_bh"] < alpha).sum())} for v, sub in ccf_dif.groupby("variable", sort=False)]
     families += [{"id": f"levels: {v}", "inferential": False, "correction": None, "declared": 0, "performed": 0,
                   "reason": "descriptive: trend and season are shared"} for v in targets]
 
@@ -603,7 +603,7 @@ def run_in_study(run):
         g = granger.get(target)
         families.append({"id": f"Granger: {target}", "inferential": True, "correction": "Benjamini-Hochberg within the family",
                          "declared": L, "performed": len(g["p"]) if g else 0,
-                         "significant": sum(p < ALPHA for p in g["p_fdr"].values()) if g else 0})
+                         "significant": sum(p < alpha for p in g["p_fdr"].values()) if g else 0})
         if not g:
             not_performed.append({"family": f"Granger: {target}", "lag": None, "n": state["months"], "reason": state["reason"]})
 
@@ -627,7 +627,7 @@ def run_in_study(run):
                 se.append(float(np.sqrt(cov.loc[used, used].to_numpy().sum())) if len(used) == k + 1 else np.nan)
             ardl["cumul_se"] = se
             ardl["cumul_ci_low"] = ardl["cumul"] - 1.96 * ardl["cumul_se"]
-            ardl["cumul_ci_high"] = ardl["cumul"] + 1.96 * ardl["cumul_se"]
+            ardl["cumul_ci_high"] = ardl["cumul"] + 1.96 * ardl["cumul_se"]   # a 95% interval, whatever alpha the study declares
             ardl_state.update(status="runs")
         except Exception as e:
             ardl_state.update(status="failed", reason=f"{type(e).__name__}: {e}")
@@ -635,14 +635,14 @@ def run_in_study(run):
     performed_ccf = int(ccf_dif["p_value"].notna().sum())
     performed_granger = sum(len(g["p"]) for g in granger.values())
     summary = {
-        "driver": DRIVER, "driver_label": DRIVER_LABEL, "max_lag_months": L, "alpha": ALPHA, "min_pairs": MIN_PAIRS, **counts,
+        "driver": DRIVER, "driver_label": DRIVER_LABEL, "max_lag_months": L, "alpha": alpha, "min_pairs": MIN_PAIRS, **counts,
         "excluded": excluded,
         "ccf_levels": {"inferential": False, "reason": "levels share trend and seasonal cycle: their p values are not a test of "
                                                         "a lagged effect"},
         "ccf_diff": {"inferential": True, "correction": "Benjamini-Hochberg within each variable, and over all its tests together",
                      "pairs": "consecutive months; for the response both months measured", "tests": performed_ccf,
-                     "significant_within": int((ccf_dif["p_bh"] < ALPHA).sum()),
-                     "significant_all": int((ccf_dif["p_bh_all"] < ALPHA).sum())},
+                     "significant_within": int((ccf_dif["p_bh"] < alpha).sum()),
+                     "significant_all": int((ccf_dif["p_bh_all"] < alpha).sum())},
         "prewhitening": {"status": "not_performed", "reason": PREWHITENING_REASON},
         "granger": {"min_months": min_granger, "correction": "Benjamini-Hochberg within each variable", "tests": performed_granger,
                     "variables": granger_state},

@@ -18,7 +18,8 @@ STAR = "★"
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 METHODS = {"severe": ("Severe heatwaves only", "Do only the strongest heatwaves leave a mark?"),
            "summer": ("Warm-season temperature", "Does a warmer than usual warm season, heatwave or not, come before a change?"),
-           "ml": ("Machine learning", "Do all lagged heatwave values together improve a prediction made on new years?"),
+           "ml": ("Machine learning", "Do all lagged heatwave values together improve a prediction of later months the "
+                                         "model has not seen?"),
            "ccm": ("Convergent cross mapping", "Does the response carry a trace of the heatwave dynamics (non-linear)?"),
            "wavelet": ("Wavelet coherence", "Do the two series oscillate together at periods of a few months?")}
 
@@ -159,7 +160,7 @@ def render(out: Path, state: dict) -> None:
     ran = [k for k in METHODS if arms[k]["status"] == "runs"]
     st.write(f"**What this shows.** The same question — do heatwaves come before a change in {label}? — asked five "
              f"different ways, so that a link (or its absence) does not rest on one method. {len(ran)} of the 5 checks could "
-             f"run on this study; together they perform {s['tests']} tests.")
+             f"run on this study; together they perform {s['tests']['performed']} tests.")
     table = battery_table(arms, files, label, direction, alpha)
     st.dataframe(table, hide_index=True, use_container_width=True,
                  column_config={"result": st.column_config.TextColumn(width="large")})
@@ -172,8 +173,9 @@ def render(out: Path, state: dict) -> None:
         theme.show(lag_figure(files["severe"], "r_diff", "p_diff_bh", alpha, levels="r_raw"), height=320,
                    title=f"Severe and Extreme heatwaves (month t−k) and {label} (month t)", key=f"{KEY}_severe")
         st.caption(f"Only heatwaves of category Severe or Extreme count ({a['events']} events in {a['months']} months); "
-                   f"bars on month-to-month changes, {STAR}: passes the correction over the lags. The ARIMA pre-whitened arm "
-                   f"is {a['arima']['reason']}.")
+                   f"bars on month-to-month changes, {STAR}: passes the correction over the lags. Most months have no severe "
+                   f"heatwave, so a lag is tested only with at least {a['min_pairs_changing']} pairs where the severe value changes; "
+                   f"the other lags have no bar. The ARIMA pre-whitened arm is {a['arima']['reason']}.")
     else:
         st.info(f"Not run: {a['reason']}.")
 
@@ -185,7 +187,8 @@ def render(out: Path, state: dict) -> None:
         st.caption(f"No heatwave detection at all: the mean temperature of {season_name(a['months'])} ({a['months_basis']}), "
                    "minus its 25-month running trend, one value per year, against the response k months after the middle of "
                    f"the season. Each year gives one pair per lag, so the number of pairs is a number of years. {STAR}: passes "
-                   "the correction over the lags.")
+                   "the correction over the lags. At lag 0 the season still includes the month after the response month, so "
+                   "that pair is not entirely earlier than the response.")
     else:
         st.info(f"Not run: {a['reason']}.")
 
@@ -194,7 +197,7 @@ def render(out: Path, state: dict) -> None:
     if a["status"] == "runs":
         ml = files["ml"]
         c1, c2, c3 = st.columns(3)
-        c1.metric("R² on new years, trend and season", f"{ml['cv_r2_trend_only_mean']:.2f}")
+        c1.metric("R² on later months, trend and season", f"{ml['cv_r2_trend_only_mean']:.2f}")
         c2.metric("… plus heatwaves", f"{ml['cv_r2_with_mhw_mean']:.2f}",
                   delta=f"{ml['cv_r2_with_mhw_mean'] - ml['cv_r2_trend_only_mean']:+.2f}")
         c3.metric("Blocks improved", f"{a['blocks_improved']} of {a['blocks']}")

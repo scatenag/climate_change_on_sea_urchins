@@ -57,10 +57,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
-  heatwave intensity against every variable and the response, lags 0..`analysis.max_lag_months`: correlation on levels (descriptive)
-  and on month-to-month changes (response pairs only between consecutive measured months, BH within each variable), Granger and ARDL on
-  the longest run of consecutive months (nothing filled, nothing put side by side), the ARIMA pre-whitening not performed with its
-  reason. The robustness battery: severe events only (off below 3 Severe/Extreme events in 3 months), the warm-season temperature (the
+  heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
+  response, lags 0..`analysis.max_lag_months`: correlation on levels (descriptive) and on month-to-month changes (response pairs only
+  between consecutive measured months, BH within each variable and over all the tests together), Granger and ARDL on the longest run
+  of consecutive months (nothing filled, nothing put side by side), the ARIMA pre-whitening not performed with its reason; both
+  summaries count declared, performed and not performed tests with the reasons, at `analysis.alpha`. The robustness battery: severe
+  events only (off below 3 Severe/Extreme events in 3 months; a lag tested only with 10 pairs where the severe value changes), the warm-season temperature (the
   three warmest months of the baseline climatology unless declared), machine learning, cross mapping and wavelet coherence, each off
   with its reason when the data cannot carry it. New optional study fields `analysis.mhw_lags` (ARDL response lags, warm season, CCM
   embedding, wavelet band and surrogates, permutation repeats). Two panels under "Heatwaves and response" with every chart of the

@@ -16,6 +16,7 @@ from . import theme
 SECTION = "Heatwaves and response"
 KEY = "mhw_analysis"
 STAR = "★"
+RESPONSE = "response"          # the id of the response in the files of the engine
 
 
 def read(out: Path) -> dict:
@@ -28,69 +29,76 @@ def read(out: Path) -> dict:
     return d
 
 
-def _fmt_p(p: float) -> str:
-    return f"{p:.2g}" if p >= 0.001 else f"{p:.1e}"
-
-
 def _worse(direction: str, r: float) -> str:
     """Whether a positive association with heatwaves moves the response toward its adverse side."""
     toward = (r < 0) if direction == "decrease" else (r > 0)
     return "worse" if toward else "better"
 
 
+def _months(k: int) -> str:
+    return f"{k} month{'s' if k != 1 else ''}"
+
+
 def headline(diff: pd.DataFrame, label: str, direction: str, alpha: float) -> str:
-    """How many lagged correlations on month-to-month changes pass the correction, and the strongest one."""
+    """How many lagged correlations on month-to-month changes pass the correction within their variable and over all the
+    tests together, and the strongest one."""
     tested = diff[diff["p_value"].notna()]
     sig = tested[tested["p_bh"] < alpha]
-    text = (f"{len(sig)} of {len(tested)} lagged correlations on month-to-month changes pass the Benjamini-Hochberg "
-            f"correction (within each variable, α = {alpha:g}).")
+    n_all = int((tested["p_bh_all"] < alpha).sum())
     if sig.empty:
-        return text + " None of the variables moves with the heatwaves at any lag more than chance would allow."
+        return (f"No lag passes the Benjamini-Hochberg correction (α = {alpha:g}) in any of the {len(tested)} lagged "
+                "correlations on month-to-month changes, neither within each variable nor over all of them together.")
+    text = (f"{len(sig)} of {len(tested)} lagged correlations on month-to-month changes pass the Benjamini-Hochberg "
+            f"correction within their variable (α = {alpha:g}); {n_all} pass it over all {len(tested)} tests together.")
     best = sig.loc[sig["p_bh"].idxmin()]
-    text += (f" The strongest: {best['variable']} at a lag of {int(best['lag'])} month{'s' if best['lag'] != 1 else ''} "
-             f"(r = {best['spearman_r']:+.2f}, corrected p = {_fmt_p(best['p_bh'])})")
-    if best["variable"] == label:
+    name = theme.series_name(best["variable"], label)
+    text += (f" The strongest: {name} at a lag of {_months(int(best['lag']))} (r = {best['spearman_r']:+.2f}, corrected p "
+             f"{theme.fmt_p(best['p_bh'])})")
+    if best["variable"] == RESPONSE:
         text += f": a stronger heatwave goes with a {_worse(direction, best['spearman_r'])} {label} that many months later"
+    if not best["p_bh_all"] < alpha:
+        text += "; it does not pass the correction over all the tests together"
     return text + "."
 
 
 def variable_sentence(rows: pd.DataFrame, variable: str, label: str, direction: str, alpha: float) -> str:
     """The lag profile of one variable in a sentence: the lags that pass, or what the pairs could have detected."""
+    name = theme.series_name(variable, label)
     tested = rows[rows["p_value"].notna()]
     if tested.empty:
-        return f"{variable}: no lag has enough pairs to be tested."
+        return f"{name}: no lag has enough pairs to be tested."
     sig = tested[tested["p_bh"] < alpha]
     if sig.empty:
         n = int(tested["n"].median())
         r_min = tested["min_detectable_r"].median()
-        return (f"{variable}: no lag passes the correction. With about {n} pairs per lag, only a correlation of about "
+        return (f"{name}: no lag passes the correction. With about {n} pairs per lag, only a correlation of about "
                 f"|r| ≥ {r_min:.2f} would be detected 80% of the time: a weaker link cannot be excluded.")
     lags = ", ".join(str(int(x)) for x in sig["lag"])
     best = sig.loc[sig["p_bh"].idxmin()]
-    text = (f"{variable}: lag{'s' if len(sig) > 1 else ''} {lags} pass{'' if len(sig) > 1 else 'es'} the correction; the "
-            f"strongest at {int(best['lag'])} months (r = {best['spearman_r']:+.2f}, corrected p = {_fmt_p(best['p_bh'])})")
-    if variable == label:
+    text = (f"{name}: lag{'s' if len(sig) > 1 else ''} {lags} pass{'' if len(sig) > 1 else 'es'} the correction; the "
+            f"strongest at {_months(int(best['lag']))} (r = {best['spearman_r']:+.2f}, corrected p {theme.fmt_p(best['p_bh'])})")
+    if variable == RESPONSE:
         text += f", where a stronger heatwave goes with a {_worse(direction, best['spearman_r'])} {label}"
     return text + "."
 
 
-def granger_table(granger: dict) -> pd.DataFrame:
-    rows = [{"variable": v, "lag": int(lag), "p_value": p, "p_bh": g["p_fdr"][lag]} for v, g in granger.items()
-            for lag, p in g["p"].items()]
+def granger_table(granger: dict, label: str) -> pd.DataFrame:
+    rows = [{"variable": theme.series_name(v, label), "lag": int(lag), "p_value": p, "p_bh": g["p_fdr"][lag]}
+            for v, g in granger.items() for lag, p in g["p"].items()]
     return pd.DataFrame(rows, columns=["variable", "lag", "p_value", "p_bh"])
 
 
-def granger_sentence(granger: dict, states: dict, alpha: float) -> str:
-    t = granger_table(granger)
-    off = [v for v, s in states.items() if s["status"] != "runs"]
+def granger_sentence(granger: dict, states: dict, label: str, alpha: float) -> str:
+    t = granger_table(granger, label)
+    off = [theme.series_name(v, label) for v, s in states.items() if s["status"] != "runs"]
     if t.empty:
-        return "Granger causality could not be tested on any variable (the reasons are in the table below)."
+        return "Granger causality could not be tested on any variable (the reasons are in the tables below)."
     hits = []
     for v, sub in t.groupby("variable", sort=False):
         s = sub[sub["p_bh"] < alpha]
         if not s.empty:
             best = s.loc[s["p_bh"].idxmin()]
-            hits.append(f"{v} (lag {int(best['lag'])}, corrected p = {_fmt_p(best['p_bh'])})")
+            hits.append(f"{v} (lag {int(best['lag'])}, corrected p {theme.fmt_p(best['p_bh'])})")
     tested = t["variable"].nunique()
     text = (f"Past heatwaves improve the prediction of {len(hits)} of {tested} variables tested after the correction"
             + (": " + "; ".join(hits) + "." if hits else "."))
@@ -103,7 +111,10 @@ def ardl_sentence(ardl: pd.DataFrame, label: str, unit: str, direction: str) -> 
     last = ardl.dropna(subset=["cumul"]).iloc[-1]
     lo, hi = last["cumul_ci_low"], last["cumul_ci_high"]
     text = (f"Summed over lags 0–{int(last['lag'])}, 1 °C more of monthly peak heatwave intensity goes with a change of "
-            f"{last['cumul']:+.3g} {unit} in {label} (95% interval {lo:+.3g} to {hi:+.3g}, {int(last['n_obs'])} months)")
+            f"{last['cumul']:+.3g} {unit} in {label} ({int(last['n_obs'])} months)")
+    if not (np.isfinite(lo) and np.isfinite(hi)):
+        return text + "; the 95% interval is not available (a coefficient of the sum has no standard error)."
+    text = text[:-1] + f", 95% interval {lo:+.3g} to {hi:+.3g})"
     if lo <= 0 <= hi:
         return text + "; the interval includes 0: no cumulative effect is shown."
     return text + f"; the interval excludes 0, toward a {_worse(direction, last['cumul'])} {label}."
@@ -126,7 +137,7 @@ def profile_figure(diff_rows: pd.DataFrame, level_rows: pd.DataFrame, alpha: flo
             fig.add_trace(go.Scatter(x=diff_rows["lag"], y=sign * rmin, mode="lines", line=dict(color=theme.NEUTRAL, dash="dash", width=1),
                                      name="smallest detectable |r|", showlegend=sign == 1, hoverinfo="skip"))
     if context is not None:
-        fig.add_trace(go.Scatter(x=context["lag"], y=context["spearman_r"], name="SST anomaly (context)", mode="lines",
+        fig.add_trace(go.Scatter(x=context["lag"], y=context["spearman_r"], name="SST anomaly change (context)", mode="lines",
                                  line=dict(color=theme.HEAT_DARK, width=1, dash="longdash")))
     fig.add_hline(y=0, line_color="#495057", line_width=0.8)
     fig.update_xaxes(title_text="lag (months after the heatwave month)", dtick=1)
@@ -134,15 +145,15 @@ def profile_figure(diff_rows: pd.DataFrame, level_rows: pd.DataFrame, alpha: flo
     return fig
 
 
-def heatmap_figure(diff: pd.DataFrame, alpha: float, value: str = "spearman_r", marks: str = "p_bh") -> go.Figure:
+def heatmap_figure(diff: pd.DataFrame, label: str, alpha: float, value: str = "spearman_r", marks: str = "p_bh") -> go.Figure:
     order = list(dict.fromkeys(diff["variable"]))
     z = diff.pivot(index="variable", columns="lag", values=value).reindex(order)
     p = diff.pivot(index="variable", columns="lag", values=marks).reindex(order)
     text = np.where(p.to_numpy() < alpha, STAR, "")
     lim = float(np.nanmax(np.abs(z.to_numpy()))) if np.isfinite(z.to_numpy()).any() else 1.0
-    fig = go.Figure(go.Heatmap(z=z.to_numpy(), x=[str(c) for c in z.columns], y=list(z.index), text=text, texttemplate="%{text}",
-                               textfont=dict(size=16, color="black"), colorscale="RdBu_r", zmid=0, zmin=-lim, zmax=lim,
-                               colorbar=dict(title="r"), hoverongaps=False,
+    fig = go.Figure(go.Heatmap(z=z.to_numpy(), x=[str(c) for c in z.columns], y=[theme.series_name(v, label) for v in z.index],
+                               text=text, texttemplate="%{text}", textfont=dict(size=16, color="black"), colorscale="RdBu_r",
+                               zmid=0, zmin=-lim, zmax=lim, colorbar=dict(title="r"), hoverongaps=False,
                                hovertemplate="%{y}, lag %{x}: r = %{z:+.2f}<extra></extra>"))
     fig.update_xaxes(title_text="lag (months)")
     fig.update_layout(hovermode="closest")
@@ -191,29 +202,31 @@ def render(out: Path, state: dict) -> None:
     st.info(headline(d["diff"], label, direction, alpha))
 
     variables = list(dict.fromkeys(d["diff"]["variable"]))
-    choice = st.selectbox("Variable", variables, index=variables.index(label) if label in variables else 0, key=f"{KEY}_variable")
+    choice = st.selectbox("Variable", variables, index=variables.index(RESPONSE) if RESPONSE in variables else 0,
+                          format_func=lambda v: theme.series_name(v, label), key=f"{KEY}_variable")
+    name = theme.series_name(choice, label)
     rows_d = d["diff"][d["diff"]["variable"] == choice]
     rows_l = d["levels"][d["levels"]["variable"] == choice]
-    context = d["context"] if choice == label else None
+    context = d["context"] if choice == RESPONSE else None
     theme.show(profile_figure(rows_d, rows_l, alpha, context), height=380,
-               title=f"Heatwave intensity (month t−k) and {choice} (month t)", key=f"{KEY}_profile")
+               title=f"Heatwave intensity (month t−k) and {name} (month t)", key=f"{KEY}_profile")
     st.write(variable_sentence(rows_d, choice, label, direction, alpha))
     st.caption("How to read it: each bar is the rank correlation between the month-to-month change of the heatwave intensity "
                "and the change of the variable k months later (for the response, only between two consecutive measured "
                f"months). {STAR} and the warm colour mark the lags that pass the correction for the {len(rows_d)} lags tested; the "
                "dashed grey lines are the smallest correlation the pairs available could detect. The diamonds are the same "
                "correlation on the raw values: trend and season are shared, so it describes and does not test."
-               + (" The dark dashed line is the correlation of the monthly sea-surface temperature anomaly with the response, "
-                  "for context." if context is not None else ""))
+               + (" The dark dashed line is the correlation of the month-to-month change of the sea-surface temperature "
+                  "anomaly with the change of the response, for context." if context is not None else ""))
 
-    theme.show(heatmap_figure(d["diff"], alpha), height=110 + 38 * len(variables),
+    theme.show(heatmap_figure(d["diff"], label, alpha), height=110 + 38 * len(variables),
                title="Every variable at every lag (month-to-month changes)", key=f"{KEY}_heatmap")
     st.caption(f"Red: heatwaves go with an increase k months later; blue: with a decrease. {STAR}: passes the correction "
                "within its row. Empty cells had too few pairs to be tested.")
 
     st.markdown("**Granger causality**: do past heatwaves help to predict a variable beyond its own past?")
-    gt = granger_table(d["granger"])
-    st.write(granger_sentence(d["granger"], s["granger"]["variables"], alpha))
+    gt = granger_table(d["granger"], label)
+    st.write(granger_sentence(d["granger"], s["granger"]["variables"], label, alpha))
     if not gt.empty:
         theme.show(granger_figure(gt, alpha), height=110 + 38 * gt["variable"].nunique(),
                    title="Granger test, by variable and number of past months", key=f"{KEY}_granger")
@@ -233,14 +246,17 @@ def render(out: Path, state: dict) -> None:
     else:
         st.info(f"Not fitted: {a['reason']}.")
 
-    st.caption("Limits: on month-to-month changes the rate of false positives of this correlation runs 1 to 3 points above "
-               "the nominal level (autocorrelation left in the differences).")
+    limits = ["on month-to-month changes the rate of false positives of this correlation runs 1 to 3 points above the "
+              "nominal level (autocorrelation left in the differences)"]
+    limits += [f"the {x['variable'].lower()} is {x['reason']}" for x in s.get("excluded", [])]
+    st.caption("Limits: " + "; ".join(limits) + ".")
     with st.expander("Tables"):
         st.dataframe(d["diff"], hide_index=True, use_container_width=True)
         _download(d["diff"], "ccf_results_diff.csv", "dl_diff")
         st.dataframe(d["levels"], hide_index=True, use_container_width=True)
         _download(d["levels"], "ccf_results.csv", "dl_levels")
-        g = pd.DataFrame([{"variable": v, **{k: x.get(k) for k in ("status", "run_start", "run_end", "months", "reason")}}
+        g = pd.DataFrame([{"variable": theme.series_name(v, label),
+                           **{k: x.get(k) for k in ("status", "run_start", "run_end", "months", "reason")}}
                           for v, x in s["granger"]["variables"].items()])
         st.dataframe(g, hide_index=True, use_container_width=True)
         if not gt.empty:

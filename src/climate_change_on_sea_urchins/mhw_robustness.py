@@ -361,8 +361,11 @@ def run(response=None, results=None) -> None:
 # ── The generic engine (M1.9, ADR-0025 family F1, PROVISIONAL) ────────────────
 
 MIN_SEVERE_EVENTS, MIN_SEVERE_MONTHS = 3, 3     # two events in two months produced tests above Bonferroni (ADR-0024)
+MIN_SEVERE_PAIRS = 10                           # pairs of a lag where the severe driver changes: below, the ranks are mostly ties
 MIN_ML_MONTHS = 100                             # real months with every lagged feature: 5 blocks, >= 20 to train, >= 5 to test
 MIN_RUN_MONTHS = 96                             # consecutive real months for cross mapping and wavelet coherence
+FAMILY_OF = {"severe": "severe events: first differences", "summer": "warm season", "ml": "machine learning",
+             "ccm": "convergent cross mapping", "wavelet": "wavelet coherence"}
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
                "December")
 
@@ -400,21 +403,21 @@ def run_in_study(run):
     4. convergent cross mapping and 5. wavelet coherence (circular-shift surrogates) on the longest run of consecutive real
        months, at least MIN_RUN_MONTHS; nothing filled.
     The analysis is off when no check can run."""
-    from .mhw_analysis import ALPHA, PREWHITENING_REASON, ccf_at_lags, heatwave_minimums
+    from .mhw_analysis import PREWHITENING_REASON, ccf_at_lags, heatwave_minimums, untested_reason
     from .run_study import consecutive_real_difference
     from .study_frames import AnalysisNotApplicable, AnalysisOutcome, longest_contiguous_run, min_detectable_r
     f, L, opts = run.frames, run.spec.analysis.max_lag_months, run.spec.analysis.mhw_lags
-    label, sign, seed = run.response.label, run.adverse_sign, run.seed
+    label, sign, seed, alpha = run.response.label, run.adverse_sign, run.seed, run.spec.analysis.alpha
     full = f.full.sort_values("Datetime").reset_index(drop=True)
     heatwave_minimums(full, f.events)
     real_flag = ~full[IMPUTED_COL].astype(bool) & full[RESPONSE_COL].notna()
     real = full[RESPONSE_COL].where(real_flag)
-    arms, writes = {}, {}
+    arms, writes, not_performed = {}, {}, []
 
     # 1. severe events
     sev = f.events[f.events["category"].isin(list(SEVERE))] if not f.events.empty else f.events
     sev_months = int(pd.to_datetime(sev["peak_date"]).dt.to_period("M").nunique()) if len(sev) else 0
-    arm = {"events": int(len(sev)), "months": sev_months,
+    arm = {"events": int(len(sev)), "months": sev_months, "min_pairs_changing": MIN_SEVERE_PAIRS,
            "arima": {"status": "not_performed", "reason": PREWHITENING_REASON}}
     if len(sev) < MIN_SEVERE_EVENTS or sev_months < MIN_SEVERE_MONTHS:
         arm.update(status="not_applicable", reason=(
@@ -428,16 +431,35 @@ def run_in_study(run):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             raw, diff = ccf_at_lags(lev, "d", [RESPONSE_COL], L), ccf_at_lags(dif, "d", [RESPONSE_COL], L)
+        # the pairs of each lag where the severe driver changes: most months have none, and a rank correlation over ties
+        # alone measures nothing
+        x, y = dif["d"].to_numpy(), dif[RESPONSE_COL].to_numpy()
+        moving = []
+        for k in range(L + 1):
+            xk, yk = (x, y) if k == 0 else (x[:-k], y[k:])
+            ok = ~(np.isnan(xk) | np.isnan(yk))
+            moving.append(int((xk[ok] != 0).sum()))
         table = pd.DataFrame({"lag": raw["lag"], "r_raw": raw["spearman_r"], "p_raw": raw["p_value"], "n_raw": raw["n"],
-                              "r_diff": diff["spearman_r"], "p_diff": diff["p_value"], "p_diff_bh": _bh(diff["p_value"]),
-                              "n_diff": diff["n"]})
+                              "r_diff": diff["spearman_r"], "p_diff": diff["p_value"], "n_diff": diff["n"],
+                              "n_diff_nonzero": moving})
+        short = table["n_diff_nonzero"] < MIN_SEVERE_PAIRS
+        for r in table[short | table["p_diff"].isna()].itertuples():
+            not_performed.append({"family": "severe events: first differences", "lag": int(r.lag), "n": int(r.n_diff),
+                                  "reason": f"{r.n_diff_nonzero} pairs where the severe heatwave value changes, and it needs "
+                                            f"{MIN_SEVERE_PAIRS}" if r.n_diff_nonzero < MIN_SEVERE_PAIRS else
+                                            untested_reason(int(r.n_diff))})
+        table.loc[short, ["r_diff", "p_diff"]] = np.nan
+        table["p_diff_bh"] = _bh(table["p_diff"])
         table["r_diff_toward_adverse"] = sign * table["r_diff"]
-        table["min_detectable_r"] = [min_detectable_r(int(n)) if n >= 10 else np.nan for n in table["n_diff"]]
+        table["min_detectable_r"] = [min_detectable_r(int(n)) if n >= MIN_SEVERE_PAIRS else np.nan for n in table["n_diff_nonzero"]]
         tests = int(table["p_diff"].notna().sum())
         if tests == 0:
-            arm.update(status="not_applicable", reason="no lag has 10 pairs of consecutive measured months")
+            not_performed[:] = [e for e in not_performed if e["family"] != "severe events: first differences"]
+            arm.update(status="not_applicable", reason=(
+                f"no lag has {MIN_SEVERE_PAIRS} pairs of consecutive measured months where the severe heatwave value changes "
+                f"(at most {max(moving)})"))
         else:
-            arm.update(status="runs", tests=tests, significant_bh=int((table["p_diff_bh"] < ALPHA).sum()))
+            arm.update(status="runs", tests=tests, significant_bh=int((table["p_diff_bh"] < alpha).sum()))
             writes["robustness_severe_ccf.csv"] = table
     arms["severe"] = arm
 
@@ -454,8 +476,11 @@ def run_in_study(run):
         summer["p_bh"] = _bh(summer["p"])
         summer["r_toward_adverse"] = sign * summer["r"]
         summer["min_detectable_r"] = [min_detectable_r(int(n)) for n in summer["n"]]
-        arm.update(status="runs", tests=int(len(summer)), significant_bh=int((summer["p_bh"] < ALPHA).sum()))
+        arm.update(status="runs", tests=int(len(summer)), significant_bh=int((summer["p_bh"] < alpha).sum()))
         writes["robustness_summer_temp.csv"] = summer
+        not_performed += [{"family": "warm season", "lag": k, "n": None,
+                           "reason": "fewer than 10 years with a complete warm season and a measured response"}
+                          for k in range(L + 1) if k not in set(summer["lag"])]
     arms["summer"] = arm
 
     # 3. machine learning
@@ -469,6 +494,7 @@ def run_in_study(run):
             f"it needs at least {MIN_ML_MONTHS} measured months with every lagged heatwave value (0..{L}), and the study has {n_ml}"))
     else:
         imp, ml = ml_battery(full, max_lag=L, seed=seed, n_repeats=opts.ml_permutation_repeats)
+        ml.pop("mhw_helps_out_of_sample")        # a verdict from the means alone; the panel says it from the blocks
         ml["permutation_repeats"] = opts.ml_permutation_repeats
         ml["blocks"] = len(ml["cv_r2_with_mhw"])
         ml["blocks_improved"] = int(sum(a > b for a, b in zip(ml["cv_r2_with_mhw"], ml["cv_r2_trend_only"])))
@@ -512,7 +538,29 @@ def run_in_study(run):
         raise AnalysisNotApplicable("none of its five checks can run on this study: " +
                                     "; ".join(f"{k}: {a['reason']}" for k, a in arms.items()))
     tests = sum(a.get("tests", 0) for a in arms.values() if a["status"] == "runs")
-    summary = {"max_lag_months": L, "alpha": ALPHA, "seed": seed, "arms": arms, "tests": tests}
+    for k in ("severe", "summer", "wavelet"):
+        if arms[k]["status"] != "runs":
+            not_performed.append({"family": FAMILY_OF[k], "lag": None, "n": None, "reason": arms[k]["reason"]})
+
+    def family(arm_id, inferential, declared, reason=None):
+        a = arms[arm_id]
+        out = {"id": FAMILY_OF[arm_id], "inferential": inferential, "declared": declared,
+               "performed": a.get("tests", 0) if a["status"] == "runs" else 0}
+        if inferential:
+            out.update(correction="Benjamini-Hochberg over the lags" if declared > 1 else None,
+                       significant=a.get("significant_bh", int(a.get("p_value", 1.0) < alpha)) if a["status"] == "runs" else 0)
+        if a["status"] != "runs":
+            out["reason"] = a["reason"]
+        elif reason:
+            out["reason"] = reason
+        return out
+    families = [family("severe", True, L + 1), family("summer", True, L + 1), family("wavelet", True, 1),
+                {"id": "severe events: levels", "inferential": False, "declared": 0, "performed": 0,
+                 "reason": "descriptive: trend and season are shared"},
+                family("ml", False, 0, "descriptive: out-of-sample R² and importances, no test"),
+                family("ccm", False, 0, "descriptive: cross-map skill by library length, no test")]
+    summary = {"max_lag_months": L, "alpha": alpha, "seed": seed, "arms": arms,
+               "tests": {"declared": 2 * (L + 1) + 1, "performed": tests, "not_performed": not_performed, "families": families}}
     writes["mhw_robustness_summary.json"] = summary
     for name, obj in writes.items():
         if isinstance(obj, pd.DataFrame):
