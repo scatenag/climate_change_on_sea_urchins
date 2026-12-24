@@ -1,0 +1,170 @@
+"""Panel of the events analysis of the engine: the superposed epoch analysis around the heatwave peaks (`sea_results.csv`) and
+the mixed-effects model of the response in the months after an event (`mixed_effects_summary.json`,
+`mixed_effects_predictions.csv`). Mirrors the two charts of the dashboard of the case, drawn from the files."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+from plotly.subplots import make_subplots
+
+from ..study_frames import adverse_sign
+from . import theme
+
+SECTION = "Heatwaves and response"
+TERMS = {"lag_post_end": "months after the event", "intensity_max": "peak intensity of the event",
+         "lag_post_end:intensity_max": "months after × intensity"}
+INTENSITY_COLORS = {10: "#f4a261", 50: theme.HEAT, 90: theme.HEAT_DARK}
+
+
+def _parameters(out: Path) -> dict:
+    return json.loads((out / "run.json").read_text())["parameters"]
+
+
+def _unit(unit: str | None) -> str:
+    return "" if unit in ("1", "", None) else f" {unit}"
+
+
+def _months(n: int) -> str:
+    return f"{n} month{'s' if n != 1 else ''}"
+
+
+def sea_sentence(sea: pd.DataFrame, info: dict, unit: str, sign: int, alpha: float) -> str:
+    """What the composite says, from the values: events, lags tested, lags below the corrected threshold, and the lag where the
+    composite is farthest from what chance gives (said in the adverse direction or not)."""
+    tested = sea[sea["tested"].astype(bool)]
+    if tested.empty:
+        return (f"{info['events_used']} heatwave events have a measurement in their window, but no lag has at least "
+                f"{info['min_events_per_lag']} of them: nothing was tested.")
+    sig = tested[tested["p_bh"] < alpha]
+    pick = (sig if not sig.empty else tested).assign(gap=lambda d: (d["mean_response"] - d["null_mean"]).abs())
+    top = pick.sort_values(["p_bh", "gap"], ascending=[True, False]).iloc[0]
+    gap = float(top["mean_response"] - top["null_mean"])
+    lag = int(top["lag"])
+    way = "the adverse direction" if sign * gap > 0 else "the favourable direction"
+    when = "in the month of the peak" if lag == 0 else f"{_months(abs(lag))} {'after' if lag > 0 else 'before'} the peak"
+    head = (f"{info['events_used']} heatwave events; {len(sig)} of {len(tested)} lags tested differ from chance after the "
+            f"correction for {len(tested)} tests (Benjamini-Hochberg, p < {alpha:g}).")
+    if sig.empty:
+        return (f"{head} The largest departure, not significant, is {when}: {abs(gap):.3g}{_unit(unit)} "
+                f"{'above' if gap > 0 else 'below'} what the same calendar months of other years give ({way}).")
+    return (f"{head} The strongest is {when}: the response is {abs(gap):.3g}{_unit(unit)} {'above' if gap > 0 else 'below'} "
+            f"what the same calendar months of other years give ({way}).")
+
+
+def model_sentence(summary: dict, unit: str, sign: int) -> str:
+    """What the mixed-effects model says, from the values; the reason when it was not fitted."""
+    if summary["status"] != "fitted":
+        return f"The mixed-effects model was not fitted: {summary['reason']}."
+    tests = {t["term"]: t for t in summary["tests"]}
+    lag, inten = tests["lag_post_end"], tests["intensity_max"]
+    way = "toward the adverse direction" if sign * lag["coef"] > 0 else "away from the adverse direction"
+    return (f"{summary['n_obs']} measurements in the {_months(summary['max_lag_months'])} after {summary['n_events']} events. "
+            f"For an event of typical intensity, month after month the response moves {abs(lag['slope_at_median']):.3g}"
+            f"{_unit(unit)} per month "
+            f"{'toward the adverse direction' if sign * lag['slope_at_median'] > 0 else 'away from the adverse direction'}; "
+            f"the months-after term is {'significant' if lag['significant'] else 'not significant'} (Bonferroni p = "
+            f"{lag['p_bonferroni']:.3g}, its coefficient points {way}). Each °C more of peak intensity shifts the response by "
+            f"{inten['coef']:+.3g}{_unit(unit)} at the end of the event ({'significant' if inten['significant'] else 'not significant'}, "
+            f"Bonferroni p = {inten['p_bonferroni']:.3g}).")
+
+
+def sea_figure(sea: pd.DataFrame, label: str, unit: str, alpha: float) -> go.Figure:
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.78, 0.22], vertical_spacing=0.05)
+    band = sea.dropna(subset=["boot_p025", "boot_p975"])
+    sig = (sea["p_bh"] < alpha).to_numpy()
+    fig.add_trace(go.Scatter(x=pd.concat([band["lag"], band["lag"][::-1]]), y=pd.concat([band["boot_p975"], band["boot_p025"][::-1]]),
+                             fill="toself", fillcolor="rgba(173,181,189,0.35)", line=dict(width=0), hoverinfo="skip",
+                             name="what chance gives (95%)"), row=1, col=1)
+    fig.add_trace(go.Scatter(x=sea["lag"], y=sea["null_mean"], mode="lines", line=dict(color=theme.NEUTRAL, dash="dash"),
+                             name="chance, mean"), row=1, col=1)
+    fig.add_trace(go.Scatter(x=sea["lag"], y=sea["mean_response"], mode="lines+markers", name=f"{label} around the peaks",
+                             line=dict(color=theme.RESPONSE, width=2.5),
+                             error_y=dict(type="data", symmetric=False, array=sea["ci_upper"] - sea["mean_response"],
+                                          arrayminus=sea["mean_response"] - sea["ci_lower"], color="rgba(42,157,143,0.4)"),
+                             marker=dict(size=[12 if s else 7 for s in sig], color=[theme.BAD if s else theme.RESPONSE for s in sig],
+                                         line=dict(color="white", width=1)),
+                             customdata=np.c_[sea["n"], sea["p_bh"]],
+                             hovertemplate="lag %{x}<br>%{y:.3g}<br>%{customdata[0]} events<br>p (BH) %{customdata[1]:.3g}<extra></extra>"),
+                  row=1, col=1)
+    fig.add_trace(go.Bar(x=sea["lag"], y=sea["n"], marker_color=[theme.HEAT if t else theme.NEUTRAL for t in sea["tested"]],
+                         name="events with a measurement", showlegend=False), row=2, col=1)
+    for yref in ("y domain", "y2 domain"):
+        fig.add_shape(type="line", x0=0, x1=0, y0=0, y1=1, xref="x", yref=yref, line=dict(color=theme.HEAT_DARK, dash="dot"))
+    fig.update_yaxes(title_text=f"{label}{f' ({unit})' if _unit(unit) else ''}", row=1, col=1)
+    fig.update_yaxes(title_text="events", row=2, col=1)
+    fig.update_xaxes(title_text="months from the heatwave peak (0 = the month of the peak)", dtick=1, row=2, col=1)
+    return fig
+
+
+def predictions_figure(pred: pd.DataFrame, label: str, unit: str) -> go.Figure:
+    fig = go.Figure()
+    for (pct, inten), g in pred.groupby(["intensity_percentile", "intensity_max"], sort=True):
+        fig.add_trace(go.Scatter(x=g["lag_post_end"], y=g["predicted_response"], mode="lines+markers",
+                                 name=f"{inten:.2f} °C ({int(pct)}th percentile of the events)",
+                                 line=dict(color=INTENSITY_COLORS.get(int(pct), theme.HEAT), width=2.5)))
+    fig.update_xaxes(title_text="months after the end of the event", dtick=1)
+    fig.update_yaxes(title_text=f"predicted {label}{f' ({unit})' if _unit(unit) else ''}")
+    return fig
+
+
+def coefficients(summary: dict) -> pd.DataFrame:
+    interest = {t["term"]: t for t in summary["tests"]}
+    rows = []
+    for term, coef in summary["params"].items():
+        t = interest.get(term)
+        rows.append({"term": TERMS.get(term, term), "coefficient": coef, "standard error": summary["bse"].get(term, np.nan),
+                     "p": summary["pvalues"].get(term, np.nan), "p (Bonferroni, 3 tests)": t["p_bonferroni"] if t else np.nan,
+                     "tested": "yes" if t else "no (adjustment)"})
+    return pd.DataFrame(rows)
+
+
+def render(out: Path, state: dict) -> None:
+    p = _parameters(out)
+    label, unit, sign = p["response_label"], p["response_unit"], adverse_sign(p["adverse_direction"])
+    sea = pd.read_csv(out / "sea_results.csv")
+    summary = json.loads((out / "mixed_effects_summary.json").read_text())
+    info, alpha = summary["sea"], summary["alpha"]
+    st.markdown("##### What happens to the response around a heatwave?")
+    st.write("Each heatwave is lined up on the month of its peak, and the response is averaged month by month, from "
+             f"{info['lags'][0]} to +{info['lags'][-1]} months (the green line). The grey band is what the same calendar months "
+             "of other years give, picked at random: where the line leaves the band, the months around heatwaves differ from "
+             "ordinary months of the same season. " + sea_sentence(sea, info, unit, sign, alpha))
+    theme.show(sea_figure(sea, label, unit, alpha), height=460, key="mhw_lag_extra_sea")
+    st.caption(f"Superposed epoch analysis (lag 0 = the calendar month of the peak). Larger red points: lags below p = {alpha:g} "
+               f"after the Benjamini-Hochberg correction over the {int(sea['tested'].sum())} lags tested; whiskers: 95% interval "
+               f"of the mean; bars below: how many events have a measurement at each lag (a lag with fewer than "
+               f"{info['min_events_per_lag']} is not tested, grey). The chance band comes from {info['bootstrap']} random draws "
+               f"(seed {info['seed']}) of the same calendar month in another year, one per event, so the seasonal cycle of the "
+               "response cannot pass for an effect.")
+    st.caption(f"Limits: events close in time share the same measurements ({info['shared_measurements']} measurements count for "
+               "more than one event), so the events are not independent; the composite describes, it is not a model of the "
+               "response.")
+    with st.expander("Data of the chart"):
+        st.dataframe(sea, hide_index=True, use_container_width=True)
+        st.download_button("Download CSV", sea.to_csv(index=False), "sea_results.csv", "text/csv", key="mhw_lag_extra_sea_csv")
+
+    st.markdown("##### After the event: does the response depend on how strong it was?")
+    st.write("A mixed-effects model follows each event for the months after it ends, and asks whether the response changes "
+             "with the months passed and with the event's peak intensity (each event has its own baseline level). "
+             + model_sentence(summary, unit, sign))
+    if summary["status"] != "fitted":
+        return
+    pred = pd.read_csv(out / "mixed_effects_predictions.csv")
+    theme.show(predictions_figure(pred, label, unit), height=380, key="mhw_lag_extra_model")
+    weights = ", ".join(f"{k} {v:.0%}" for k, v in summary["season_weights"].items())
+    st.caption("Predicted response after a weak, a typical and a strong event (10th, 50th and 90th percentile of the peak "
+               "intensity of the events, °C above the 90th-percentile threshold, not above the climatology), for an event of "
+               f"median duration ({summary['duration_days_median']:.0f} days), averaged over the seasons as often as they occur "
+               f"in the measurements ({weights}; northern-hemisphere meteorological seasons). Three terms are tested (months "
+               "after, intensity, their interaction), with Bonferroni over three; the others adjust the model and are not tested.")
+    with st.expander("Coefficients of the model"):
+        t = coefficients(summary)
+        st.dataframe(t.style.format({"coefficient": "{:.4g}", "standard error": "{:.3g}", "p": "{:.3g}",
+                                     "p (Bonferroni, 3 tests)": "{:.3g}"}, na_rep="—"), hide_index=True, use_container_width=True)
+        st.download_button("Download CSV", pred.to_csv(index=False), "mixed_effects_predictions.csv", "text/csv",
+                           key="mhw_lag_extra_pred_csv")

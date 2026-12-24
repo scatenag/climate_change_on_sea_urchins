@@ -56,6 +56,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The engine runs the family F4, events and years (M1.9, ADR-0025, choices PROVISIONAL): `mhw_lag_extra` (superposed epoch analysis
+  around the heatwave peaks, matched to the calendar month, against a null of the same calendar month in other years, lags corrected
+  with Benjamini-Hochberg; mixed-effects model of the months after each event, three tested terms with Bonferroni, predicted curves at
+  the 10th/50th/90th percentile of the events' intensity averaged over the seasons, no coefficient when the fit does not converge or is
+  on the boundary) and `mhw_lag_annual` (annual metrics of the complete years against the annual response of the years with enough
+  measured months, lags 0..k years by the year, the strongest cell searched only in the study's adverse direction, said when there is
+  none). New optional fields `analysis.sea` (`lags_before_months` 6, `bootstrap` 999) and `analysis.annual` (`years`,
+  `min_response_months` 6, `max_lag_years` 3). Panels in "Heatwaves and response" with the charts of the case's dashboard (composite
+  with the chance band, predicted curves by intensity, grid of detrended correlations, the strongest pair year by year and without
+  trend). Livorno's numbers do not change (golden master).
 - The engine of `ccsu-run-study` runs the analyses of the pipeline on a study's own dataset (M1.9, ADR-0025): `study_frames.py` gives
   them the columns of Livorno's loader from the dataset (the response filled only as declared, the heatwave metrics of a month without
   temperature missing), each analysis is a `run_in_study` listed in `run_study.RUNNERS`, with its own progress step, and a failure is

@@ -18,9 +18,62 @@
           "minimum": 0,
           "title": "Seed",
           "type": "integer"
+        },
+        "sea": {
+          "$ref": "#/$defs/SeaSpec"
+        },
+        "annual": {
+          "$ref": "#/$defs/AnnualSpec"
         }
       },
       "title": "AnalysisSpec",
+      "type": "object"
+    },
+    "AnnualSpec": {
+      "additionalProperties": false,
+      "description": "The annual analyses of the generic engine (`mhw_lag_annual`, M1.9, PROVISIONAL): which years, how many measured\nmonths make a year of the response, and the lags in years.",
+      "properties": {
+        "years": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[first, last] year of the response; absent: every complete year (the daily SST covers it in full) with enough measured months.",
+          "title": "Years"
+        },
+        "min_response_months": {
+          "default": 6,
+          "description": "Measured months a year of the response needs.",
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Min Response Months",
+          "type": "integer"
+        },
+        "max_lag_years": {
+          "default": 3,
+          "description": "Lags 0..max_lag_years are tested.",
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Max Lag Years",
+          "type": "integer"
+        }
+      },
+      "title": "AnnualSpec",
       "type": "object"
     },
     "ContaminantSpec": {
@@ -470,6 +523,30 @@
         "source"
       ],
       "title": "ResponseSpec",
+      "type": "object"
+    },
+    "SeaSpec": {
+      "additionalProperties": false,
+      "description": "The superposed epoch analysis around the heatwave peaks (`mhw_lag_extra` in the generic engine, M1.9, PROVISIONAL).",
+      "properties": {
+        "lags_before_months": {
+          "default": 6,
+          "description": "Months before the peak in the composite; the months after it are `max_lag_months`.",
+          "maximum": 12,
+          "minimum": 0,
+          "title": "Lags Before Months",
+          "type": "integer"
+        },
+        "bootstrap": {
+          "default": 999,
+          "description": "Random draws of the seasonal null (the same calendar month of another year, one per event).",
+          "maximum": 9999,
+          "minimum": 199,
+          "title": "Bootstrap",
+          "type": "integer"
+        }
+      },
+      "title": "SeaSpec",
       "type": "object"
     },
     "SiteSpec": {

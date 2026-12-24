@@ -90,3 +90,29 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
 
 MILESTONE-M1 §6: la classificazione di ADR-0023 resta come storia; M1.9 copre ora sedici analisi, per famiglie. Le stime della
 milestone non sono rifatte qui. Ogni PR di famiglia aggiunge a questo ADR, o a uno suo, le scelte che fa, marcate PROVVISORIE.
+
+### Famiglia F4 (mhw_lag_extra, mhw_lag_annual)
+
+Scelte PROVVISORIE, da M1-9-METODO §6 e §10; la pipeline di Livorno (`run`) chiama le stesse funzioni con i propri valori e i suoi
+numeri non cambiano (golden master).
+
+- **Epoche sovrapposte.** Ritardi da −`analysis.sea.lags_before_months` (6) a `analysis.max_lag_months`; una misura è abbinata al
+  mese di calendario del picco + k (il «ritardo 0» non è mai il mese dopo). Nullo stagionale: per ogni picco lo stesso mese di
+  calendario di un altro anno, estratto a caso dentro il periodo misurato, `analysis.sea.bootstrap` (999) estrazioni con
+  `analysis.seed`. Entrano solo gli eventi con almeno una misura nella finestra (composito e nullo). Un ritardo con meno di 5 eventi
+  non si prova; BH sui ritardi provati, «significativo» = p_BH < 0.05. Minimi: 10 eventi, 30 mesi misurati. Le misure condivise da
+  più eventi sono contate e dette.
+- **Modello misto.** Stessa formula di Livorno (intercetta casuale per evento), mesi 1..`max_lag_months` dopo il mese di fine, stagione
+  e tempo del mese misurato. Tre termini provati (mesi dopo, intensità, interazione) con Bonferroni su 3; gli altri sono di
+  aggiustamento, senza verdetto. Curve previste al 10°, 50° e 90° percentile dell'intensità degli eventi, durata mediana, stagioni
+  mediate con il peso delle misure. Non stimato, con il motivo, sotto 10 eventi, 60 misure o 5 misure in una stagione, quando non
+  converge o quando la varianza fra eventi è stimata a zero (errori standard non calcolabili). Stagioni meteorologiche dell'emisfero
+  nord, fisse nel codice (nota nel registro).
+- **Anni.** Anni completi di `study_frames.complete_years` (0 eventi in un anno tranquillo, nessun picco); la risposta di un anno è la
+  media dei mesi misurati con almeno `analysis.annual.min_response_months` (6) mesi, dentro `analysis.annual.years` se dichiarato; ogni
+  anno escluso è scritto con il motivo. Ritardi 0..`analysis.annual.max_lag_years` (3; il formato accetta fino a 5, Livorno resta a
+  0–3), spostati per anno e non per riga (un anno mancante non è mai riempito da quello dopo: per Livorno, anni consecutivi, è lo
+  stesso). Minimo 12 anni; una cella con meno di 8 anni o con una serie costante non si prova. Il migliore si cerca solo nel verso
+  avverso dello studio; se nessuna cella va in quel verso lo si dice («no_association_in_the_adverse_direction»), senza errore.
+  Pearson, jackknife e verso inverso sono descrittivi (dopo la selezione). L'effetto minimo rilevabile accompagna ogni cella.
+- **Soglia α = 0.05** fissa come nella pipeline (nessun campo nuovo), scritta nelle uscite.

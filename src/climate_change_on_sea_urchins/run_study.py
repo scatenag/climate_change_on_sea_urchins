@@ -46,7 +46,8 @@ import numpy as np
 import pandas as pd
 from statsmodels.stats.multitest import multipletests
 
-from . import analyses, catalog, dataset_builder, download, mhw_analysis, response_csv, stationarity, study_frames
+from . import (analyses, catalog, dataset_builder, download, mhw_analysis, mhw_lag_annual, mhw_lag_extra, response_csv, stationarity,
+               study_frames)
 from .study_spec import load_study
 
 STEPS = ["load_study", "read_response", "read_sst", "build_dataset", "correlate", "write_results"]
@@ -57,7 +58,9 @@ SST_MANIFEST = "sst_daily.manifest.json"
 # The analyses of the pipeline the command runs (M1.9), by registry id: each module's `run_in_study` (study_frames.py says the
 # contract). An analysis is run when the registry marks it `in_command` and the study allows it; its progress step is
 # ANALYSIS_STEP + its id.
-RUNNERS = {"stationarity": stationarity.run_in_study}
+RUNNERS = {"stationarity": stationarity.run_in_study,
+           "mhw_lag_extra": mhw_lag_extra.run_in_study,
+           "mhw_lag_annual": mhw_lag_annual.run_in_study}
 ANALYSIS_STEP = "analysis:"
 
 

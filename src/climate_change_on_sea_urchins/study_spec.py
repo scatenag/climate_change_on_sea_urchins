@@ -335,6 +335,31 @@ class MhwClimatologySpec(BaseModel):
     baseline_end_year: int
 
 
+class SeaSpec(BaseModel):
+    """The superposed epoch analysis around the heatwave peaks (`mhw_lag_extra` in the generic engine, M1.9, PROVISIONAL)."""
+    model_config = ConfigDict(extra="forbid")
+    lags_before_months: int = Field(default=6, ge=0, le=12, description="Months before the peak in the composite; the "
+                                    "months after it are `max_lag_months`.")
+    bootstrap: int = Field(default=999, ge=199, le=9999, description="Random draws of the seasonal null (the same "
+                           "calendar month of another year, one per event).")
+
+
+class AnnualSpec(BaseModel):
+    """The annual analyses of the generic engine (`mhw_lag_annual`, M1.9, PROVISIONAL): which years, how many measured
+    months make a year of the response, and the lags in years."""
+    model_config = ConfigDict(extra="forbid")
+    years: tuple[int, int] | None = Field(default=None, description="[first, last] year of the response; absent: every "
+                                          "complete year (the daily SST covers it in full) with enough measured months.")
+    min_response_months: int = Field(default=6, ge=1, le=12, description="Measured months a year of the response needs.")
+    max_lag_years: int = Field(default=3, ge=0, le=5, description="Lags 0..max_lag_years are tested.")
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        if self.years is not None and self.years[0] > self.years[1]:
+            raise ValueError(f"analysis.annual.years: the first year {self.years[0]} is after the last {self.years[1]}")
+        return self
+
+
 class AnalysisSpec(BaseModel):
     """Choices of the lagged-correlation analysis that were constants in the code (invariant 6)."""
     model_config = ConfigDict(extra="forbid")
@@ -342,6 +367,8 @@ class AnalysisSpec(BaseModel):
                                 "number of tests declared in the results comes from it.")
     seed: int = Field(default=0, ge=0, description="The one seed of every random step of the analyses (bootstrap, "
                       "surrogates, machine learning) of the generic engine.")
+    sea: SeaSpec = Field(default_factory=SeaSpec)
+    annual: AnnualSpec = Field(default_factory=AnnualSpec)
 
 
 class StudySpec(BaseModel):
