@@ -211,6 +211,15 @@ def test_the_multiplicative_model_is_refused_per_series_with_values_of_zero_or_b
     s = json.loads((out / "timeseries_summary.json").read_text())
     assert s["model"] == "multiplicative" and s["series"]["Temperature"]["decomposed"]
     assert not s["series"]["pH"]["decomposed"] and "values above 0" in s["series"]["pH"]["reason"]
+    # the values of the multiplicative model: a product, and the series without its seasonal part is a ratio
+    series = _monthly(out)["Temperature"].dropna().asfreq("MS")
+    expected = seasonal_decompose(series, model="multiplicative", period=12, extrapolate_trend="freq")
+    got = pd.read_csv(out / "decomposition.csv", parse_dates=["Datetime"])
+    got = got[(got["series"] == "Temperature") & (got["period"] == "all")]
+    assert np.allclose(got["seasonal"], expected.seasonal) and np.allclose(got["trend"], expected.trend)
+    assert np.allclose(got["deseasonalised"], series.to_numpy() / expected.seasonal.to_numpy())
+    slope, p = _mk_by_loops(series.to_numpy() / expected.seasonal.to_numpy(), np.arange(len(series), dtype=float))
+    assert s["series"]["Temperature"]["trend_test"]["p_value"] == pytest.approx(p, rel=1e-9)
 
 
 def test_the_pca_needs_two_variables_and_120_complete_months(tmp_path):
@@ -235,6 +244,26 @@ def test_the_pca_needs_two_variables_and_120_complete_months(tmp_path):
     out = _run(_make(tmp_path / "c", environment=("sst_daily",)))
     pca = json.loads((out / "timeseries_summary.json").read_text())["pca"]
     assert not pca["performed"] and "at least 2 environmental variables" in pca["reason"]
+
+
+def test_the_pca_reads_measured_months_only_and_the_moving_average_only_where_there_is_a_value(tmp_path):
+    out = _run(_make(tmp_path, years=16, missing=0.2, seed=6, imputation=True))
+    monthly = _monthly(out)
+    real = ~monthly["response_imputed"].astype(bool) & monthly["response"].notna()
+    filled = monthly["response_imputed"].astype(bool) & monthly["response"].notna()
+    assert filled.sum() > 0                                                     # the premise: filled months exist
+    complete = real & monthly[["Temperature", "pH", "Salinity"]].notna().all(axis=1)
+    pca = json.loads((out / "timeseries_summary.json").read_text())["pca"]
+    assert pca["performed"] and pca["complete_months"] == int(complete.sum())
+    scored = set(pd.read_csv(out / "pca_anomaly.csv", parse_dates=["Datetime"])["Datetime"])
+    assert not scored & set(monthly.index[filled])                             # a filled month is never scored
+    shown = pd.read_csv(out / "timeseries_series.csv", parse_dates=["Datetime"]).set_index("Datetime")
+    for col in ("response", "Temperature"):
+        no_value = shown[col].isna()
+        assert no_value.any() or col == "Temperature"
+        assert shown.loc[no_value, f"{col}_rolling"].isna().all(), col          # never a value where the series has none
+    first, last = shown["response"].first_valid_index(), shown["response"].last_valid_index()
+    assert shown["response_rolling"].first_valid_index() >= first and shown["response_rolling"].last_valid_index() <= last
 
 
 def test_before_after_decompositions_only_with_a_split_date(tmp_path):
@@ -346,10 +375,14 @@ def test_the_contrast_is_mann_whitney_on_each_series_own_months_and_on_the_deter
 @pytest.mark.parametrize("adverse, sign", [("decrease", -1), ("increase", 1)])
 def test_the_change_toward_the_adverse_direction_follows_the_study(tmp_path, adverse, sign):
     out = _run(_make(tmp_path, adverse=adverse))
-    e = json.loads((out / "period_tests.json").read_text())["series"]["response"]
-    assert e["change_pct"] < 0 and e["change_toward_adverse_pct"] == pytest.approx(sign * e["change_pct"])
-    text = split_panel.contrast_sentence("R", e, "u", response=True, adverse_direction=adverse)
-    assert ("toward the adverse direction" in text) == (adverse == "decrease")
+    t = json.loads((out / "period_tests.json").read_text())
+    for e in (t["series"]["response"], t["trials"]):                         # the monthly series and the determinations
+        assert e["change_pct"] < 0 and e["change_toward_adverse_pct"] == pytest.approx(sign * e["change_pct"])
+        text = split_panel.contrast_sentence("R", e, "u", response=True, adverse_direction=adverse)
+        assert ("toward the adverse direction" in text) == (adverse == "decrease")
+    assert "pseudoreplication" in t["trials"]["caveat"] and t["trials"]["months_pre"] < t["trials"]["n_pre"]
+    means = pd.read_csv(out / "period_means.csv").set_index("series")
+    assert means.loc["response", "change_toward_adverse_pct"] == pytest.approx(sign * means.loc["response", "change_pct"])
 
 
 def test_without_a_split_date_the_contrast_is_off_and_a_side_too_short_is_said(tmp_path):
@@ -390,13 +423,18 @@ def test_the_trend_sentences_come_from_the_values():
 
 
 def test_the_correlation_cells_and_sentence_come_from_the_values():
-    assert corr_panel.cell_text(0.81, 0.01, 0.05) == "0.81" and corr_panel.cell_text(0.81, 0.2, 0.05) == "0.81 ns"
-    assert corr_panel.cell_text(0.5, float("nan"), 0.05) == "0.50 ns" and corr_panel.cell_text(float("nan"), 0.1, 0.05) == "—"
+    # descriptive: the cell is r alone, never a mark of significance
+    assert corr_panel.cell_text(0.81) == "0.81" and corr_panel.cell_text(-0.2) == "-0.20" and corr_panel.cell_text(float("nan")) == "—"
     pairs = pd.DataFrame({"period": "all", "a": ["A", "A"], "b": ["B", "C"], "n": [100, 90], "spearman_r": [0.9, -0.2],
                           "n_eff": [2.5, 40.0], "p_value": [np.nan, 0.01]})
-    text = corr_panel.summary_sentence(pairs, "all", 0.05)
-    assert text == ("2 pairs; effective number of pairs from 2.5 to 40.0 (of 90 to 100 months in common). 1 of 1 pairs with a p "
-                    "value have p below 0.05; 1 have too few effective pairs for a p value. Strongest: A and B, r = +0.90.")
+    assert corr_panel.summary_sentence(pairs, "all") == (
+        "2 pairs; effective number of pairs from 2.5 to 40.0 (of 90 to 100 months in common); 1 with too few effective pairs for "
+        "a p value. Largest |r|: A and B, r = +0.90 (too few effective pairs for a p value); descriptive, without a correction "
+        "for the many pairs.")
+    other = pairs.assign(p_value=[0.2, 0.01], n_eff=[12.0, 40.0])
+    assert "r = +0.90 (p = 0.2 on 12.0 effective pairs)" in corr_panel.summary_sentence(other, "all")
+    fig = corr_panel.heatmap(corr_panel.matrices(other, "all", ["A", "B", "C"]), {"A": "A", "B": "B", "C": "C"})
+    assert not any("ns" in t or "*" in t for row in fig.data[0].text for t in row)
 
 
 def test_the_contrast_sentence_says_the_seasons_when_they_are_mixed():
@@ -406,6 +444,14 @@ def test_the_contrast_sentence_says_the_seasons_when_they_are_mixed():
     text = split_panel.contrast_sentence("R", e, "u", response=True, adverse_direction="decrease")
     assert text.startswith("R: mean 10 → 8 u (-20.0%, 20.0% toward the adverse direction: the study says a decrease is adverse)")
     assert "Mann-Whitney p = 0.03 (after Benjamini-Hochberg p = 0.06)" in text and "mix different seasons" in text
+    flat = split_panel.contrast_sentence("R", {**e, "change_pct": 0.01, "change_toward_adverse_pct": -0.01}, "u", response=True,
+                                         adverse_direction="decrease")
+    assert "(+0.0%, no change in the adverse direction (the study says a decrease is adverse))" in flat
+    # the overview counts the p values after the correction the file declares, not the raw ones
+    tests = {"split_date": "2009-01-01", "alpha": 0.05, "basis_text": "b",
+             "series": {"x": {**e, "mannwhitney_p": 0.03, "p_bh": 0.06}, "y": {**e, "mannwhitney_p": 0.001, "p_bh": 0.002}}}
+    assert split_panel.overview(tests).startswith("Split date 2009-01-01: 2 of 2 series compared, 1 with a Mann-Whitney p below "
+                                                  "0.05 after Benjamini-Hochberg")
 
 
 def test_the_panels_of_the_family_render_from_a_real_run(tmp_path):

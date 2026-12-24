@@ -266,7 +266,9 @@ def run_in_study(run):
         if c in full.columns:
             shown[c] = full[c].where(real)
     for c in columns:
-        shown[f"{c}_rolling"] = shown[c].rolling(ROLLING_MONTHS, center=True, min_periods=ROLLING_MIN).mean()
+        # shown on the months with a value only: never on a month without one, nor beyond the first or the last
+        rolling = shown[c].rolling(ROLLING_MONTHS, center=True, min_periods=ROLLING_MIN).mean()
+        shown[f"{c}_rolling"] = rolling.where(shown[c].notna())
 
     files = list(TIMESERIES_FILES)
     has_trials = run.observations is not None and getattr(response.source, "granularity", None) == "per_trial"

@@ -304,7 +304,8 @@ def test_a_module_that_uses_the_split_date_declares_it_or_says_in_a_note_that_pa
 def _fixed_splits(source):
     out = []
     for n in ast.walk(ast.parse(source)):
-        if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "TimeSeriesSplit":
+        # TimeSeriesSplit itself, or timeseries.pca_anomaly, which passes its splits to it (M1.9)
+        if isinstance(n, ast.Call) and getattr(n.func, "id", None) in ("TimeSeriesSplit", "pca_anomaly"):
             kw = {k.arg: k.value.value for k in n.keywords if isinstance(k.value, ast.Constant)}
             if isinstance(kw.get("n_splits"), int) and isinstance(kw.get("test_size"), int):
                 out.append(kw["n_splits"] * kw["test_size"] + 1)
@@ -314,7 +315,16 @@ def _fixed_splits(source):
 @pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
 def test_the_months_below_which_a_module_stops_are_declared(analysis):
     fixed = _fixed_splits(_source(analysis))                  # a cross-validation with a fixed number of splits of a fixed size needs this many
-    assert analysis.needs.min_months == (max(fixed) if fixed else None), analysis.id
+    if analysis.in_command and fixed:
+        # M1.9: a fixed cross-validation is the one of Livorno's run(); the generic version checks its own minimum with the
+        # reason (timeseries: 120 complete months for its PCA, a part of it), so the registry declares none for the command
+        assert analysis.needs.min_months is None, analysis.id
+    else:
+        assert analysis.needs.min_months == (max(fixed) if fixed else None), analysis.id
+
+
+def test_the_fixed_cross_validation_of_livornos_timeseries_is_still_seen():
+    assert _fixed_splits(_source(BY_ID["timeseries"])) == [20 * 11 + 1]
 
 
 def test_a_study_with_too_few_months_has_the_analysis_off_with_the_numbers_and_one_with_enough_does_not(monkeypatch):
@@ -358,8 +368,8 @@ def test_the_notes_say_the_fixed_choices_the_review_found():
     for analysis_id in ("mhw_analysis", "mhw_robustness", "forecast"):
         assert "lags go to 12" in notes[analysis_id], analysis_id
     assert "June to August" in notes["mhw_robustness"] and "fixed alkalinity" in notes["cu_speciation"]
-    assert "ctrl_neg_rep1" in notes["negative_control"] and "ID column" in notes["changepoint"]
-    assert not notes["period_split"]           # the generic contrast per determination needs no order (M1.9)
+    assert "ctrl_neg_rep1" in notes["negative_control"] and "ID column" in notes["changepoint"] and "ID column" in notes["period_split"]
+    assert "needs no order" in notes["period_split"]         # the generic contrast per determination (M1.9)
 
 
 def test_a_study_of_another_format_is_refused_not_guessed():

@@ -236,6 +236,10 @@ def run_in_study(run):
         if trials["tested"]:
             if trials["change_pct"] is not None:
                 trials["change_toward_adverse_pct"] = sign * trials["change_pct"]
+            trials["months_pre"] = int(before["Datetime"].dt.to_period("M").nunique())
+            trials["months_post"] = int(after["Datetime"].dt.to_period("M").nunique())
+            trials["caveat"] = ("the test treats the determinations as independent, also those of the same month "
+                                "(pseudoreplication): its p is lower than one on the months")
             for side, part in (("before", before), ("after", after)):
                 dist.append(pd.DataFrame({"series": "response_trials", "Datetime": part["Datetime"], "value": part["value"],
                                           "side": side, "period": trials["label_pre" if side == "before" else "label_post"]}))

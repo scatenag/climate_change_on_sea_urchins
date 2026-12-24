@@ -32,33 +32,31 @@ def matrices(pairs: pd.DataFrame, period: str, order: list[str]):
     return out
 
 
-def cell_text(r: float, p: float, alpha: float) -> str:
-    """What a cell shows: r, with 'ns' when its p (effective pairs) is not below alpha or could not be computed."""
-    if r != r:
-        return "—"
-    return f"{r:.2f}" if (p == p and p < alpha) else f"{r:.2f} ns"
+def cell_text(r: float) -> str:
+    """What a cell shows: r only. The correlations are descriptive (no correction, no marks); the p is in the hover."""
+    return "—" if r != r else f"{r:.2f}"
 
 
-def summary_sentence(pairs: pd.DataFrame, period: str, alpha: float) -> str:
+def summary_sentence(pairs: pd.DataFrame, period: str) -> str:
     part = pairs[(pairs["period"] == period) & pairs["spearman_r"].notna()]
     if part.empty:
         return "No pair of series has enough months in common in this period."
-    with_p = part[part["p_value"].notna()]
-    low = int((with_p["p_value"] < alpha).sum())
-    strongest = part.loc[part["spearman_r"].abs().idxmax()]
+    without_p = int(part["p_value"].isna().sum())
+    largest = part.loc[part["spearman_r"].abs().idxmax()]
+    p = largest["p_value"]
+    p_text = "too few effective pairs for a p value" if p != p else f"p {theme.fmt_p(p)} on {largest['n_eff']:.1f} effective pairs"
     text = (f"{len(part)} pairs; effective number of pairs from {part['n_eff'].min():.1f} to {part['n_eff'].max():.1f} "
-            f"(of {int(part['n'].min())} to {int(part['n'].max())} months in common). {low} of {len(with_p)} pairs with a p value "
-            f"have p below {alpha:g}")
-    if len(with_p) < len(part):
-        text += f"; {len(part) - len(with_p)} have too few effective pairs for a p value"
-    return text + f". Strongest: {strongest['a']} and {strongest['b']}, r = {strongest['spearman_r']:+.2f}."
+            f"(of {int(part['n'].min())} to {int(part['n'].max())} months in common)")
+    if without_p:
+        text += f"; {without_p} with too few effective pairs for a p value"
+    return text + (f". Largest |r|: {largest['a']} and {largest['b']}, r = {largest['spearman_r']:+.2f} ({p_text}); "
+                   "descriptive, without a correction for the many pairs.")
 
 
-def heatmap(m: dict, names: dict, alpha: float) -> go.Figure:
+def heatmap(m: dict, names: dict) -> go.Figure:
     r = m["spearman_r"]
     labels = [names[s] for s in r.index]
-    text = [[cell_text(r.iloc[i, j], m["p_value"].iloc[i, j] if i != j else 0.0, alpha) if i != j else "1"
-             for j in range(len(r))] for i in range(len(r))]
+    text = [[cell_text(r.iloc[i, j]) if i != j else "1" for j in range(len(r))] for i in range(len(r))]
     custom = np.dstack([m["n"].to_numpy(), m["n_eff"].to_numpy(), m["p_value"].to_numpy()])
     fig = go.Figure(go.Heatmap(z=r.to_numpy(), x=labels, y=labels, zmin=-1, zmax=1, colorscale="RdBu_r", text=text,
                                texttemplate="%{text}", customdata=custom, colorbar=dict(title="r"),
@@ -71,7 +69,7 @@ def heatmap(m: dict, names: dict, alpha: float) -> go.Figure:
 
 def render(out: Path, state: dict) -> None:
     pairs, summary = read(out)
-    label, alpha = summary["response_label"], summary["alpha"]
+    label = summary["response_label"]
     order = list(summary["periods"]["all"]["series"])
     names = {s: theme.series_name(s, label) for s in order}
     shown = pairs.assign(a=pairs["a"].map(names), b=pairs["b"].map(names))
@@ -84,16 +82,16 @@ def render(out: Path, state: dict) -> None:
     period = st.radio("Period", periods, format_func=period_names.get, horizontal=True, key=f"{KEY}_period") if len(periods) > 1 else "all"
     m = matrices(pairs, period, order)
     if len(m["spearman_r"]) >= 2:
-        theme.show(heatmap(m, names, alpha), height=max(380, 70 * len(m["spearman_r"]) + 120), key=f"{KEY}_heatmap")
-    st.write(summary_sentence(shown, period, alpha))
+        theme.show(heatmap(m, names), height=max(380, 70 * len(m["spearman_r"]) + 120), key=f"{KEY}_heatmap")
+    st.write(summary_sentence(shown, period))
     left = [f"{names[s]} ({v['reason']})" for s, v in summary["periods"][period]["series"].items() if not v["included"]]
     if left:
         st.caption("Left out in this period: " + "; ".join(left) + ".")
-    st.caption(f"How to read it: red, the two rise and fall together; blue, one rises when the other falls. 'ns': the p value, "
-               f"computed on the effective number of pairs (Pyper & Peterman 1998: smooth trends carry far fewer independent "
-               f"values than months), is not below {alpha:g} or could not be computed. Two series that both grow or both fall are "
-               "correlated even without any link between them: these correlations describe co-movement, they do not show a cause, "
-               "and no correction for the many pairs is applied."
+    st.caption("How to read it: red, the two rise and fall together; blue, one rises when the other falls. Point at a cell for "
+               "its months in common, its effective number of pairs and its p value, computed on the effective pairs (Pyper & "
+               "Peterman 1998: smooth trends carry far fewer independent values than months). Two series that both grow or both "
+               "fall are correlated even without any link between them: these correlations describe co-movement, they do not "
+               "show a cause, and no cell is marked: no correction for the many pairs is applied."
                + (f" The response was smoothed with a {summary['response_presmoothing_months']}-month moving average before its "
                   "decomposition, as the study declares." if summary["response_presmoothing_months"] else ""))
     with st.expander("Table and download"):

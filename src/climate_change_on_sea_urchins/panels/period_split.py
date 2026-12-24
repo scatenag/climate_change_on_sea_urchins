@@ -32,24 +32,29 @@ def contrast_sentence(name: str, e: dict, unit: str, *, response: bool, adverse_
     if e.get("change_pct") is not None:
         change = f" ({e['change_pct']:+.1f}%"
         if response and e.get("change_toward_adverse_pct") is not None:
-            worse = e["change_toward_adverse_pct"]
-            word = "toward the adverse direction" if worse > 0 else "away from the adverse direction" if worse < 0 else "no change"
-            change += f", {abs(worse):.1f}% {word}: the study says a {adverse_direction} is adverse"
+            worse = round(e["change_toward_adverse_pct"], 1)
+            if worse == 0:
+                change += f", no change in the adverse direction (the study says a {adverse_direction} is adverse)"
+            else:
+                word = "toward" if worse > 0 else "away from"
+                change += f", {abs(worse):.1f}% {word} the adverse direction: the study says a {adverse_direction} is adverse"
         change += ")"
     bh = f" (after Benjamini-Hochberg p {theme.fmt_p(e['p_bh'])})" if "p_bh" in e else ""
     seasons = (" The two sides do not cover the same months of the year: the means mix different seasons."
                if e.get("mixes_seasons") else "")
+    caveat = f" Note: {e['caveat']}." if e.get("caveat") else ""
     return (f"{name}: mean {e['mean_pre']:.3g} → {e['mean_post']:.3g}{u}{change}, median {e['median_pre']:.3g} → "
             f"{e['median_post']:.3g}; {e['n_pre']} values before ({e['label_pre']}), {e['n_post']} after ({e['label_post']}); "
-            f"Mann-Whitney p {theme.fmt_p(e['mannwhitney_p'])}{bh}.{seasons}")
+            f"Mann-Whitney p {theme.fmt_p(e['mannwhitney_p'])}{bh}.{seasons}{caveat}")
 
 
 def overview(tests: dict) -> str:
+    """How many series were compared and how many differ after the Benjamini-Hochberg correction the file declares."""
     done = [e for e in tests["series"].values() if e["tested"]]
-    low = sum(1 for e in done if e["mannwhitney_p"] < tests["alpha"])
+    low = sum(1 for e in done if e["p_bh"] < tests["alpha"])
     return (f"Split date {tests['split_date']}: {len(done)} of {len(tests['series'])} series compared, {low} with a Mann-Whitney "
-            f"p below {tests['alpha']:g}. Descriptive, not a proof: {tests['basis_text']}; consecutive months are not "
-            "independent draws.")
+            f"p below {tests['alpha']:g} after Benjamini-Hochberg over the series. Descriptive, not a proof: {tests['basis_text']}; "
+            "consecutive months are not independent draws.")
 
 
 def box_figure(part: pd.DataFrame, name: str, unit: str) -> go.Figure:

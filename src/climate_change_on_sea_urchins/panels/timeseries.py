@@ -63,8 +63,9 @@ def pca_sentence(pca: dict) -> str:
         return f"PCA anomaly not computed: {pca['reason']}."
     above = pca["months_above"]
     months = ", ".join(above[:8]) + (" …" if len(above) > 8 else "")
-    return (f"{pca['months_scored']} months scored ({pca['first']}–{pca['last']}), each reconstructed from the {pca['splits']} "
-            f"blocks of {pca['block_months']} months before it; {len(above)} month(s) above the 95th percentile of the error"
+    return (f"{pca['months_scored']} months scored ({pca['first']}–{pca['last']}) in {pca['splits']} blocks of "
+            f"{pca['block_months']} complete months; each block is rebuilt by a PCA learnt on all the complete months before it "
+            f"(at least {pca['min_train_months']}); {len(above)} month(s) above the 95th percentile of the error"
             + (f": {months}." if above else "."))
 
 
@@ -198,9 +199,11 @@ def render(out: Path, state: dict) -> None:
     st.write(pca_sentence(summary["pca"]))
     if summary["pca"]["performed"]:
         theme.show(pca_figure(pca, summary["pca"]["threshold_p95"]), height=300, key=f"{KEY}_pca")
-        st.caption("Each month is described by all the series together; a principal component analysis learnt on the months "
-                   "before it keeps 70% of their variance and rebuilds the month. A large error: the series moved together in a "
-                   "way not seen before. It is a flag to look at, not a test, and it depends on which series the study lists.")
+        st.caption("Each month is described by all the series together; only complete months count (every series and a measured "
+                   "response), so a block of 12 may span more than a year when months are missing. A principal component analysis "
+                   "learnt on all the complete months before the block keeps 70% of their variance and rebuilds each month. A large "
+                   "error: the series moved together in a way not seen before. It is a flag to look at, not a test, and it depends "
+                   "on which series the study lists.")
 
     with st.expander("Tables and downloads"):
         rows = []

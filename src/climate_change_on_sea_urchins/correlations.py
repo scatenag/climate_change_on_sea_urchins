@@ -181,7 +181,7 @@ def run_in_study(run):
     """The generic engine (M1.9): Spearman correlations between the trend components of the study's series (and the raw
     monthly heatwave metrics), for the whole record and, when the study declares a split date, before and after it, with p
     values from the effective number of pairs. Writes CORRELATION_FILES into `run.out`. Descriptive: no correction."""
-    from .study_frames import MHW_SHOWN, AnalysisNotApplicable, AnalysisOutcome, RESPONSE, min_detectable_r
+    from .study_frames import MHW_SHOWN, AnalysisNotApplicable, AnalysisOutcome, RESPONSE, longest_contiguous_run, min_detectable_r
     f, spec, response = run.frames, run.spec, run.response
     model, alpha = spec.analysis.decomposition, spec.analysis.alpha
     presmooth = spec.analysis.correlations.response_presmoothing_months
@@ -207,12 +207,17 @@ def run_in_study(run):
                 info["series"][col] = {"included": True, "as": "trend", "first": f"{series[col].index[0]:%Y-%m}",
                                        "last": f"{series[col].index[-1]:%Y-%m}"}
         for col in raw:
-            s = part.set_index("Datetime")[col].dropna()
-            if s.nunique() < 2:
+            # the monthly values on their longest run of consecutive months, as the trends: never months far apart side by side
+            s = longest_contiguous_run(part[["Datetime", col]], [col]).set_index("Datetime")[col]
+            if len(s) < MIN_MONTHS:
+                info["series"][col] = {"included": False, "reason": f"its longest run of consecutive months is {len(s)}, "
+                                                                    f"fewer than {MIN_MONTHS}"}
+            elif s.nunique() < 2:
                 info["series"][col] = {"included": False, "reason": "the same value in every month"}
             else:
                 series[col] = s
-                info["series"][col] = {"included": True, "as": "raw monthly values"}
+                info["series"][col] = {"included": True, "as": "raw monthly values", "first": f"{s.index[0]:%Y-%m}",
+                                       "last": f"{s.index[-1]:%Y-%m}"}
         names = list(series)
         for i, a in enumerate(names):
             for b in names[i + 1:]:

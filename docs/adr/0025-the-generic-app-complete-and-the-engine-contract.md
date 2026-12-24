@@ -96,16 +96,22 @@ Scelte PROVVISORIE della PR di famiglia (metodo: M1-9-METODO.md §1–3):
 - **Trend:** pendenza di Sen della serie destagionalizzata e Mann-Kendall modificato (Hamed & Rao 1998; ritardi dell'autocorrelazione
   dei ranghi significativi al 5%, costante del metodo), solo sui mesi misurati; per la risposta con buchi la pendenza è per mese reale e
   l'autocorrelazione è quella della sequenza (approssimazione, detto). BH sulle serie. Una serie = un test.
-- **PCA:** mesi completi (ogni variabile e la risposta misurata), blocchi di 12, almeno 60 di addestramento e 5 blocchi: minimo 120
-  mesi e 2 variabili oltre la risposta; 70% della varianza. Livorno → 20 blocchi da 11.
+- **PCA:** mesi completi (ogni variabile e la risposta misurata, mai un mese riempito), in ordine di tempo; blocchi di 12 mesi
+  completi (non consecutivi quando mancano mesi), ciascuno ricostruito da una PCA addestrata su tutti i mesi completi che lo precedono
+  (almeno 60); almeno 5 blocchi: minimo 120 mesi completi e 2 variabili oltre la risposta; 70% della varianza. Livorno → 20 blocchi
+  da 11.
+- **Approssimazioni dette:** con l'imputazione dichiarata la componente stagionale della risposta è stimata anche sui mesi riempiti
+  (il test del trend resta sui mesi misurati); la media mobile a 13 mesi dei grafici si mostra solo sui mesi con un valore.
 - **Correlazioni:** trend di ogni serie nel periodo sulla sua corsa contigua (≥ 36 mesi), stesso trend a due lati della scheda delle
   serie (Livorno: a un lato, con interpolazione); metriche delle ondate (picco, giorni) come valori mensili; coppie con ≥ 36 mesi in
   comune; p da gradi di libertà efficaci (Pyper & Peterman 1998, autocorrelazioni di Chelton sui ranghi, somma fino a N/5); sotto 3
-  coppie efficaci nessun p. Descrittive: nessuna correzione; nella mappa «ns» per p ≥ α o non calcolato (la scheda del caso segna i
-  non significativi; il metodologo proponeva nessun segno: tenuto il segno, con il p corretto). Pre-lisciatura della risposta
+  coppie efficaci nessun p. Descrittive: nessuna correzione e nessun segno di significatività nella mappa; la cella
+  mostra r, il p corretto sta solo nel passaggio del mouse e nella tabella. Le metriche delle ondate entrano sulla loro corsa contigua
+  più lunga, come i trend. Pre-lisciatura della risposta
   (`analysis.correlations.response_presmoothing_months`) assente di norma; Livorno → 12.
 - **Prima/dopo:** solo con `split_date`; Mann-Whitney bilaterale (Kruskal non ripetuto), ogni serie sui propri mesi, la risposta sui
-  mesi misurati, ≥ 12 per lato; per prova (solo `per_trial`) ≥ 10 per lato, nessun ordine; BH sulle serie mensili riportato senza
+  mesi misurati, ≥ 12 per lato; per prova (solo `per_trial`) ≥ 10 per lato, nessun ordine, e detto che il test tratta come
+  indipendenti anche le prove dello stesso mese (pseudoreplicazione); BH sulle serie mensili riportato senza
   verdetto; variazione verso il peggioramento con il verso avverso; avviso se un lato non copre i 12 mesi dell'anno;
   `split_date_basis` (stimata dai dati: p ottimistici / esterna / non dichiarato) detto nel testo. Medie delle due metriche delle ondate,
   senza test.
