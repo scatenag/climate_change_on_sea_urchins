@@ -182,7 +182,9 @@ def test_the_decomposition_and_the_trend_test_are_those_of_independent_code_on_t
     assert summary["series"]["response"]["trend_test"]["sen_slope_per_decade"] < 0
     ps = [summary["series"][c]["trend_test"]["p_value"] for c in summary["series"]]
     from statsmodels.stats.multitest import multipletests
-    assert [summary["series"][c]["trend_test"]["p_bh"] for c in summary["series"]] == pytest.approx(list(multipletests(ps, method="fdr_bh")[1]))
+    expected_bh = list(multipletests(ps, method="fdr_bh")[1])
+    assert expected_bh != pytest.approx(ps, rel=1e-6, abs=0)                       # the premise: the correction changes something
+    assert [summary["series"][c]["trend_test"]["p_bh"] for c in summary["series"]] == pytest.approx(expected_bh, rel=1e-9, abs=0)
     assert state["tests"] == 4 == summary["trend_tests"]["performed"]
 
 
@@ -318,7 +320,7 @@ def test_correlations_are_off_when_no_two_series_have_36_months(tmp_path):
 # --- period_split ---------------------------------------------------------------------------------------------------------
 
 def test_the_contrast_is_mann_whitney_on_each_series_own_months_and_on_the_determinations(tmp_path):
-    case = _make(tmp_path, missing=0.2, seed=3, basis="estimated_from_this_series")
+    case = _make(tmp_path, missing=0.2, seed=3, basis="estimated_from_this_series", imputation=True)    # filled months are not values
     out = _run(case)
     t = json.loads((out / "period_tests.json").read_text())
     monthly = _monthly(out)

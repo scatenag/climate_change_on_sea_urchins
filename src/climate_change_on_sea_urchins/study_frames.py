@@ -26,6 +26,7 @@ import pandas as pd
 from . import analyses, catalog
 
 MHW_METRICS = ("mhw_days", "mhw_peak_intensity", "mhw_cum_intensity")
+MHW_SHOWN = ("mhw_peak_intensity", "mhw_days")      # the two monthly metrics the descriptive analyses set beside the series
 RESPONSE, IMPUTED = "response", "response_imputed"
 
 

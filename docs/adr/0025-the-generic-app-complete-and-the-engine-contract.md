@@ -86,6 +86,31 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
    precoci con surrogati, errori HAC nella regressione della dose, Sen e Mann-Kendall modificato in `timeseries`, gradi di libertà
    efficaci in `correlations`.
 
+### Famiglia F2 (timeseries, correlations, period_split)
+
+Scelte PROVVISORIE della PR di famiglia (metodo: M1-9-METODO.md §1–3):
+
+- **Decomposizione** (`analysis.decomposition`, predefinito `additive`): periodo 12, due lati, trend estrapolato ai bordi; ogni serie
+  sulla propria corsa contigua più lunga (minimo 24 mesi); la moltiplicativa rifiuta, serie per serie e con il motivo, valori ≤ 0. La
+  risposta usa i mesi riempiti solo se lo studio dichiara l'imputazione (detto: quanti). Livorno → `multiplicative` sulle righe complete.
+- **Trend:** pendenza di Sen della serie destagionalizzata e Mann-Kendall modificato (Hamed & Rao 1998; ritardi dell'autocorrelazione
+  dei ranghi significativi al 5%, costante del metodo), solo sui mesi misurati; per la risposta con buchi la pendenza è per mese reale e
+  l'autocorrelazione è quella della sequenza (approssimazione, detto). BH sulle serie. Una serie = un test.
+- **PCA:** mesi completi (ogni variabile e la risposta misurata), blocchi di 12, almeno 60 di addestramento e 5 blocchi: minimo 120
+  mesi e 2 variabili oltre la risposta; 70% della varianza. Livorno → 20 blocchi da 11.
+- **Correlazioni:** trend di ogni serie nel periodo sulla sua corsa contigua (≥ 36 mesi), stesso trend a due lati della scheda delle
+  serie (Livorno: a un lato, con interpolazione); metriche delle ondate (picco, giorni) come valori mensili; coppie con ≥ 36 mesi in
+  comune; p da gradi di libertà efficaci (Pyper & Peterman 1998, autocorrelazioni di Chelton sui ranghi, somma fino a N/5); sotto 3
+  coppie efficaci nessun p. Descrittive: nessuna correzione; nella mappa «ns» per p ≥ α o non calcolato (la scheda del caso segna i
+  non significativi; il metodologo proponeva nessun segno: tenuto il segno, con il p corretto). Pre-lisciatura della risposta
+  (`analysis.correlations.response_presmoothing_months`) assente di norma; Livorno → 12.
+- **Prima/dopo:** solo con `split_date`; Mann-Whitney bilaterale (Kruskal non ripetuto), ogni serie sui propri mesi, la risposta sui
+  mesi misurati, ≥ 12 per lato; per prova (solo `per_trial`) ≥ 10 per lato, nessun ordine; BH sulle serie mensili riportato senza
+  verdetto; variazione verso il peggioramento con il verso avverso; avviso se un lato non copre i 12 mesi dell'anno;
+  `split_date_basis` (stimata dai dati: p ottimistici / esterna / non dichiarato) detto nel testo. Medie delle due metriche delle ondate,
+  senza test.
+- `analysis.alpha` (predefinito 0.05) entra con questa famiglia (testi e verdetti).
+
 ## Conseguenze
 
 MILESTONE-M1 §6: la classificazione di ADR-0023 resta come storia; M1.9 copre ora sedici analisi, per famiglie. Le stime della

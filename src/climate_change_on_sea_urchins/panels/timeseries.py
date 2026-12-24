@@ -115,10 +115,11 @@ def series_figure(series: pd.DataFrame, obs, columns: list[str], names: dict, un
 def decomposition_figure(part: pd.DataFrame, color: str) -> go.Figure:
     fig = make_subplots(rows=4, cols=1, shared_xaxes=True, vertical_spacing=0.05,
                         subplot_titles=["Observed and Sen's trend line", "Trend", "Seasonal part", "Residual"])
-    measured = part[~part["filled"].astype(bool)]
-    filled = part[part["filled"].astype(bool)]
-    fig.add_trace(go.Scatter(x=measured["Datetime"], y=measured["observed"], mode="lines+markers", marker=dict(size=3),
-                             line=dict(color=color, width=1), name="observed"), row=1, col=1)
+    is_filled = part["filled"].astype(bool)
+    filled = part[is_filled]
+    # measured values on every month of the run, a filled one left empty: the line breaks there, never joins months apart
+    fig.add_trace(go.Scatter(x=part["Datetime"], y=part["observed"].where(~is_filled), mode="lines+markers", marker=dict(size=3),
+                             line=dict(color=color, width=1), name="observed", connectgaps=False), row=1, col=1)
     if not filled.empty:
         fig.add_trace(go.Scatter(x=filled["Datetime"], y=filled["observed"], mode="markers", name="filled (declared)",
                                  marker=dict(size=4, color="white", line=dict(color=theme.IMPUTED, width=1))), row=1, col=1)

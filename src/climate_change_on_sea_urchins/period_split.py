@@ -196,7 +196,7 @@ def run_in_study(run):
     Mann-Whitney per series; Benjamini-Hochberg over the monthly series, reported without a verdict: the months are
     autocorrelated and the split may come from the same data (descriptive). Writes PERIOD_FILES into `run.out`."""
     from statsmodels.stats.multitest import multipletests
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, RESPONSE, catalog_units
+    from .study_frames import MHW_SHOWN, AnalysisNotApplicable, AnalysisOutcome, RESPONSE, catalog_units
     f, spec, response = run.frames, run.spec, run.response
     if not response.split_date:
         raise AnalysisNotApplicable("it needs a split date, and the study declares none")
@@ -243,7 +243,7 @@ def run_in_study(run):
             notes.append(f"individual determinations: not compared, {trials['reason']}")
 
     means = []
-    for col in [*f.variables, RESPONSE, *[c for c in MHW_COLS if c in f.full.columns]]:
+    for col in [*f.variables, RESPONSE, *[c for c in MHW_SHOWN if c in f.full.columns]]:
         src = (f.real if col == RESPONSE else f.full)[["Datetime", col]].dropna()
         pre, post = src.loc[src["Datetime"] < split, col].mean(), src.loc[src["Datetime"] >= split, col].mean()
         change = 100 * (post - pre) / abs(pre) if pre and not np.isnan(pre) else np.nan
