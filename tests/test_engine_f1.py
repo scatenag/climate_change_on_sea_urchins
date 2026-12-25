@@ -397,6 +397,14 @@ def test_the_fields_of_the_family_have_documented_defaults_and_are_validated():
             MhwLagsSpec(**bad)
 
 
+def test_the_landing_and_the_glossary_say_the_family_runs():
+    from climate_change_on_sea_urchins import glossary, landing
+    assert {"mhw_analysis", "mhw_robustness"} <= set(landing.ANALYSIS_LINES)
+    notes = dict(glossary.terms_with_availability(glossary.SECTION_TERMS))
+    for term in ("Granger causality", "ARDL model", "Convergent cross mapping (CCM)", "Wavelet coherence", "Out-of-sample R²"):
+        assert glossary.NOT_RUN_NOTE not in notes[term], term
+
+
 def test_livornos_study_still_loads():
     root = Path(__file__).resolve().parent.parent
     assert load_study(root / "examples" / "livorno_paracentrotus" / "study.yaml").analysis.mhw_lags == MhwLagsSpec()
