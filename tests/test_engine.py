@@ -246,10 +246,12 @@ def test_the_panels_render_from_the_files_of_a_real_run(study):
               f"panels.render_sections(out, states)\n")
     at = AppTest.from_string(script, default_timeout=60).run()
     assert not at.exception, [e.value for e in at.exception]
-    # only the sections with something to show (before/after and the heatwave analyses are there to say why they are off: this
-    # study has no split date and no heatwave)
-    assert at.radio[0].options == ["Data", "Time series", "Marine heatwaves", "Heatwaves and response", "Before / after",
-                                   "Correlations", "Stationarity", "Regime shift"]
+    # only the sections with something to show (before/after is there to say why it is off: this study has no split date; the
+    # heatwave and events analyses are off for this short study, and said there)
+    grouped = panels.by_section(json.loads((out / "analyses.json").read_text())["analyses"])
+    assert at.radio[0].options == [s for s in panels.SECTIONS if s in ("Data", "Marine heatwaves") or grouped[s]]
+    assert {"Time series", "Heatwaves and response", "Before / after", "Correlations", "Stationarity", "Regime shift"} <= set(at.radio[0].options)
+    assert "Forecast" not in at.radio[0].options
     assert [m.label for m in at.metric][:2] == ["Months with a measurement", "Period of the response"]
     at.radio[0].set_value("Stationarity").run()
     shown = " ".join(str(m.value) for m in at.markdown)
