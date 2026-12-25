@@ -29,9 +29,11 @@ import time
 from pathlib import Path
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
-from . import analyses, catalog, known_truth, panels
+from . import analyses, catalog, chrome, glossary, known_truth, panels
+from .panels import theme
 
 MAX_CONCURRENT = 2
 MAX_SECONDS = 600                     # an analysis that takes longer is stopped (the real ones take seconds)
@@ -337,6 +339,38 @@ def describe_verdict(verdict: dict) -> str:
     return text
 
 
+def ccf_figure(ccf: pd.DataFrame, alpha: float = 0.05, *, adverse_direction: str | None = None,
+               known_lag: int | None = None) -> go.Figure:
+    """Spearman r by lag: the lags that pass the Benjamini-Hochberg correction in the app's colour and marked with a tick (not by
+    colour alone), the others in grey; a lag not tested has no bar (the table says why). The y axis says which side of 0 goes toward
+    the declared adverse direction; for a test series, a dashed line marks the lag it was generated with."""
+    tested = ccf[ccf["p_value"].notna()]
+    passing = set(significant_lags(ccf, alpha)["lag"])
+    fig = go.Figure()
+    for name, color, mark, rows in ((f"✓ passes the Benjamini-Hochberg correction (p corrected < {alpha:g})", theme.OCEAN, "✓",
+                                     tested[tested["lag"].isin(passing)]),
+                                    ("does not pass it", theme.MUTED, None, tested[~tested["lag"].isin(passing)])):
+        if len(rows):
+            fig.add_bar(x=rows["lag"], y=rows["spearman_r"], name=name, marker_color=color,
+                        text=[mark] * len(rows) if mark else None, textposition="outside",
+                        customdata=rows[["p_bh", "n"]], hovertemplate="lag %{x}: r = %{y:+.2f}, p corrected = %{customdata[0]:.3g}, "
+                                                                      "%{customdata[1]} pairs<extra></extra>")
+    fig.add_hline(y=0, line_color="#6c757d", line_width=1)
+    if known_lag is not None:
+        fig.add_shape(type="line", x0=known_lag, x1=known_lag, xref="x", y0=0, y1=1, yref="paper",
+                      line=dict(color=theme.DEEP, width=2, dash="dash"))
+        fig.add_annotation(x=known_lag, y=1, xref="x", yref="paper", text=f"known lag ({known_lag})", showarrow=False,
+                           yanchor="bottom", font=dict(color=theme.DEEP, size=12))
+    fig.update_layout(showlegend=True)              # also with one trace: grey means "does not pass"
+    fig.update_xaxes(title_text="lag (months)", dtick=1)
+    title = "Spearman r"
+    if adverse_direction in ("decrease", "increase"):
+        side = "below" if adverse_direction == "decrease" else "above"
+        title += f"<br><sup>adverse direction: {adverse_direction}; {side} 0 = toward it</sup>"
+    fig.update_yaxes(title_text=title)
+    return fig
+
+
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
 
 def _show_result(ctx) -> None:
@@ -348,13 +382,25 @@ def _show_result(ctx) -> None:
     else:
         st.success("The analysis finished.")
     st.write(describe_result(ccf, run))
+    known_lag = None
     if run.get("response_manifest"):
-        st.info(describe_verdict(known_truth.verify(out)) + " (The response of this study was generated with that lag.)")
-    st.caption("Spearman r between the first difference of the temperature anomaly k months earlier and of the response, by lag.")
-    st.bar_chart(ccf.set_index("lag")["spearman_r"], height=220)
-    table = ccf.rename(columns={"n": "pairs", "spearman_r": "r", "r_toward_adverse": "r toward adverse", "p_value": "p", "p_bh": "p corrected"})
-    st.dataframe(table[["lag", "pairs", "r", "r toward adverse", "p", "p corrected"]], hide_index=True)
+        verdict = known_truth.verify(out)
+        known_lag = verdict["known_lag"]
+        st.info(describe_verdict(verdict) + " (The response of this study was generated with that lag.)")
     p = run["parameters"]
+    st.caption("Spearman r between the first difference of the temperature anomaly k months earlier and of the response, by lag.")
+    fig = theme.style(ccf_figure(ccf, adverse_direction=p.get("adverse_direction"), known_lag=known_lag), height=320)
+    fig.update_layout(margin=dict(t=80))                  # room for the legend and the known lag's label above the bars
+    st.plotly_chart(fig, use_container_width=True, key="s3_ccf",
+                    config={"displaylogo": False, "toImageButtonOptions": {"format": "png", "scale": 2}})
+    table = ccf.rename(columns={"n": "pairs", "spearman_r": "r", "r_toward_adverse": "r toward adverse", "p_value": "p", "p_bh": "p corrected"})
+    help_of = {"lag": glossary.definition("Lag"), "r": glossary.definition("Correlation (Spearman's r)"),
+               "r toward adverse": "r with its sign set so that a positive value means: after a rise of the anomaly the response "
+                                   "moves toward the adverse direction you declared.",
+               "p": glossary.definition("p value"), "p corrected": glossary.definition("Benjamini-Hochberg (BH) correction"),
+               "pairs": "Pairs of first differences at this lag: each needs two consecutive months with a measurement."}
+    st.dataframe(table[["lag", "pairs", "r", "r toward adverse", "p", "p corrected"]], hide_index=True,
+                 column_config={c: st.column_config.Column(help=h) for c, h in help_of.items()})
     st.caption(f"Driver: {p['driver']} against the climatology {p['climatology_baseline'][0]}–{p['climatology_baseline'][1]}; "
                f"response: `{p['response_label']}` (adverse direction: {p['adverse_direction']}); lags 0 to {p['max_lag_months']}; "
                f"transform: {p['transform']}; pairs: {p['pairs']}; correction: {p['correction']}.")
@@ -370,6 +416,7 @@ def _show_result(ctx) -> None:
     st.markdown("### Explore the results")
     st.caption("The data, the heatwaves and every analysis the tool ran on this study, in sections like those of the dashboard of "
                "the case the tool was born from.")
+    glossary.render()
     panels.render_sections(out, states)
     st.divider()
     st.markdown("**All the analyses of this tool**")
@@ -397,9 +444,9 @@ def _follow(ctx) -> None:
 
 
 def render(ctx) -> None:
-    st.markdown("**Step 3 — Run and read the result**")
+    chrome.step_title(3)
     if not (ctx.workdir / "study" / "study.yaml").is_file():
-        st.info("Build the study in step 2 first.")
+        st.info("Build the study in step 2 first: then the button that runs every analysis your data allow appears here.")
         return
     state = read_state(ctx)
     if state["status"] in ("none", "interrupted", "failed", "done"):
@@ -412,9 +459,11 @@ def render(ctx) -> None:
     if state["status"] in ("starting", "running"):
         _follow(ctx)
     elif state["status"] == "interrupted":
-        st.warning("The analysis was interrupted.")
+        st.warning("The analysis was interrupted: press *Run the analysis again* to start it over.")
     elif state["status"] == "failed":
         st.error(f"The analysis did not complete at the step {step_label(state.get('step'))}:")
         st.code(str(state["error"])[-1500:], language=None)
+        st.caption("The message above is the analysis's own. What it names comes from step 1 (the temperature) or step 2 (the "
+                   "study and your file): change it there, then press *Run the analysis again*.")
     elif state["status"] == "done":
         _show_result(ctx)

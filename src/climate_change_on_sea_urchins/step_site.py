@@ -31,7 +31,7 @@ import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
 
-from . import RERUN_LOCK, analyses, baseline, catalog, dataset_builder, download, step_run
+from . import RERUN_LOCK, analyses, baseline, catalog, chrome, dataset_builder, download, step_run
 from .study_spec import AnalysisSpec, SiteSpec
 
 CATALOG_ID = "sst_daily"
@@ -377,7 +377,7 @@ def _show_result(ctx, current_key) -> None:
 
 
 def render(ctx) -> None:
-    st.markdown("**Step 1 — Site, period and credentials**")
+    chrome.step_title(1)
     if not acquisition_available():
         st.error("The download is not available on this server: the packages of the `acquisition` extra "
                  "(copernicusmarine, xarray, h5netcdf, h5py) are not installed.")

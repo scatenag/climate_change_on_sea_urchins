@@ -68,6 +68,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   embedding, wavelet band and surrogates, permutation repeats). Two panels under "Heatwaves and response" with every chart of the
   case's lag tab (lag profile, lag map, Granger map, ARDL, the five checks) and sentences from the values. Livorno's numbers unchanged
   (the pipeline calls the same functions with its values).
+- M1.9, the experience of use (ADR-0025): a landing page for the generic app (the question, an illustration of environment → delay →
+  response drawn as SVG in code, the three steps, what you need, what you get with the sections of the results, the limits), a guided
+  example that opens the own-data way with a hint for the next thing to do at every step (a download with Copernicus credentials is
+  still needed in step 1), a glossary of the words of the results (on the landing page and on the results page), the progress across
+  the three steps, the step titles and the chart of the lagged correlation in the theme's style (the lags that pass the correction in
+  colour and with a tick, the adverse direction on the axis, the known lag of a test series as a dashed line). The cards of the
+  sections of the results come from the registry: a section appears when an analysis of it runs in the command. The glossary says
+  which words belong to an analysis this version does not run yet. No analysis, number or credentials handling changes.
 - Family F6 of the engine (M1.9, ADR-0025, PROVISIONAL): `forecast` and `dlnm` run in `ccsu-run-study`, each with its panel
   ("Forecast", "Heatwaves and response"). The forecast is off unless the study declares `analysis.forecast` (exogenous variables,
   horizon, scenarios as change per decade from the recent monthly climatology, with their source); persistence and trend continuation
