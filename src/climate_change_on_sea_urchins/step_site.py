@@ -15,7 +15,14 @@ once per download.
 
 The map (M1.14). A click on it writes the clicked latitude and longitude into the two coordinate fields, in the map's own
 callback, before the fields are drawn; the fields stay, so the user can correct them, and a point outside the product is
-refused by the same validation as a typed one. The map's state holds the last click only: it never sees the credentials."""
+refused by the same validation as a typed one. The map's state holds the last click only: it never sees the credentials.
+
+The world ocean (ADR-0026). The map shows the whole world: the Mediterranean products' box, the seas inside it that they do not
+model, and the global products everywhere else. For the chosen point the page says, variable by variable, which product
+`catalog.source_for` takes, its grid spacing and its first day (read from the public Copernicus catalogue, cached in the
+session's context per dataset); the baseline is checked against the first day of the temperature product of that point, and a
+monthly variable whose product starts after the baseline's first year is said, never cut silently. A point on land is not moved:
+the download stops and names the nearest sea cell (provisional, ADR-0026)."""
 from __future__ import annotations
 
 import dataclasses
@@ -75,15 +82,13 @@ def chosen_variables(labels) -> tuple[str, ...]:
 
 
 def with_variables(inputs: SiteInputs, ids: tuple[str, ...]) -> tuple[SiteInputs, list[str]]:
-    """The inputs with the chosen variables, and the errors: a site outside the domain of a chosen variable's product is refused
-    before any download."""
+    """The inputs with the chosen variables, and the errors: a site outside the domain of every product of a chosen variable is
+    refused before any download."""
     errors = []
     for i in ids:
         v = catalog.get(i)
-        if not catalog.covers(v, inputs.site.lat, inputs.site.lon):
-            d = v.domain
-            errors.append(f"The site is outside the domain of the {v.label} product ({i}): latitude {d.lat_min:.2f} to {d.lat_max:.2f}, "
-                          f"longitude {d.lon_min:.2f} to {d.lon_max:.2f}.")
+        if catalog.source_for(v, inputs.site.lat, inputs.site.lon) is None:
+            errors.append(f"The site is outside the domain of every {v.label} product ({i}): {download.outside_message(v)}.")
     return dataclasses.replace(inputs, variables=tuple(ids)), errors
 
 
@@ -146,11 +151,9 @@ def parse_inputs(lat, lon, name, base_start, base_end, first_year, coverage) -> 
         errors.append("Enter both years of the baseline.")
     if "latitude" in values and "longitude" in values:
         variable = catalog.get(CATALOG_ID)
-        if not catalog.covers(variable, values["latitude"], values["longitude"]):
-            d = variable.domain
+        if catalog.source_for(variable, values["latitude"], values["longitude"]) is None:
             errors.append(f"The site (latitude {values['latitude']}, longitude {values['longitude']}) is outside the domain of "
-                          f"the sea-surface temperature product (latitude {d.lat_min:.2f} to {d.lat_max:.2f}, longitude "
-                          f"{d.lon_min:.2f} to {d.lon_max:.2f}): this version covers the Mediterranean only.")
+                          f"every sea-surface temperature product ({download.outside_message(variable)}).")
     if base_start is not None and base_end is not None:
         base_errors, base_warnings = baseline.check_baseline(int(base_start), int(base_end), coverage)
         errors += base_errors
@@ -166,7 +169,7 @@ def clicked_coordinates(value) -> tuple[str, str] | None:
     click = (value or {}).get("last_clicked")
     if not click:
         return None
-    return f"{click['lat']:.4f}", f"{click['lng']:.4f}"
+    return f"{click['lat']:.4f}", f"{catalog.wrap_longitude(click['lng']):.4f}"
 
 
 def apply_click(state, value) -> None:
@@ -189,11 +192,18 @@ def _point(lat, lon) -> tuple[float, float] | None:
 
 
 def _site_map(variable) -> None:
-    """The map to click: the product's domain, and the chosen point with the box whose sea cells are averaged."""
+    """The map to click: the whole world, the box of the Mediterranean products (the entry's own) with the seas inside it that
+    they do not model, the southern limit of the global models, and the chosen point with the box whose sea cells are averaged."""
     d = variable.domain
-    fig = folium.Map(location=[(d.lat_min + d.lat_max) / 2, (d.lon_min + d.lon_max) / 2], zoom_start=5)
-    folium.Rectangle([[d.lat_min, d.lon_min], [d.lat_max, d.lon_max]], color="#555555", weight=2, dash_array="6",
-                     interactive=False).add_to(fig)
+    fig = folium.Map(location=[25.0, 10.0], zoom_start=2, min_zoom=1)
+    folium.Rectangle([[d.lat_min, d.lon_min], [d.lat_max, d.lon_max]], color="#0077b6", weight=2, fill=True, fill_opacity=0.08,
+                     tooltip=f"Mediterranean products ({variable.resolution})", interactive=False).add_to(fig)
+    for x in variable.excludes:
+        folium.Rectangle([[x.lat_min, x.lon_min], [x.lat_max, x.lon_max]], color="#777777", weight=1, dash_array="4",
+                         tooltip="Inside the box, not modelled by the Mediterranean products: the global ones", interactive=False).add_to(fig)
+    south = min(s.domain.lat_min for i in catalog.monthly_ids() for s in catalog.sources(catalog.get(i))[1:])
+    folium.PolyLine([[south, -180.0], [south, 180.0]], color="#777777", weight=1, dash_array="4",
+                    tooltip=f"South of {-south:g}° S only the sea-surface temperature has a product", interactive=False).add_to(fig)
     chosen = folium.FeatureGroup(name="site")
     point = _point(st.session_state.get("s1_lat"), st.session_state.get("s1_lon"))
     if point is not None:
@@ -203,10 +213,63 @@ def _site_map(variable) -> None:
                          interactive=False).add_to(chosen)
     st_folium(fig, key=MAP_KEY, feature_group_to_add=chosen, returned_objects=["last_clicked"], on_change=_on_map_click,
               height=450, use_container_width=True, wrap_longitude=True)
-    st.caption(f"Click on the sea to choose the site, or type its coordinates below. The dashed rectangle is the domain of the "
-               f"product: a point outside it is refused, and so is, inside it, a point on land or in a sea the product does not "
-               f"cover (the Black Sea, for example). The red square is the box of {BBOX_DELTA} degrees around the site whose "
-               f"sea cells are averaged.")
+    st.caption(f"Click on the sea to choose the site, or type its coordinates below. Inside the blue rectangle the data come "
+               f"from the Mediterranean products ({variable.resolution}); everywhere else, and in the seas of the grey dashed "
+               f"boxes (the Black Sea, the Bay of Biscay), from the global products, coarser. A point on land is refused at the "
+               f"download, which names the nearest sea cell. The red square is the box of {BBOX_DELTA} degrees around the site "
+               f"whose sea cells are averaged.")
+
+
+def _when(entry, coverage_of) -> str:
+    """'from <first day>' of the entry's product, or why it is not known."""
+    try:
+        return f"from {coverage_of(entry).start}"
+    except Exception as e:      # the catalogue is public: nothing secret in the message
+        return f"first day not read ({type(e).__name__}: {e})"
+
+
+def source_lines(lat: float, lon: float, coverage_of, baseline_start: int | None = None) -> list[str]:
+    """One sentence per variable of the catalogue for the point: the product `catalog.source_for` takes, its grid spacing and
+    its first day (`coverage_of(entry)`), or that no product covers the point; a monthly product that starts after the first
+    year of the baseline is said (its earlier months will have no value)."""
+    lines = []
+    for catalog_id in [CATALOG_ID, *catalog.monthly_ids()]:
+        base = catalog.get(catalog_id)
+        entry = catalog.source_for(base, lat, lon)
+        if entry is None:
+            lines.append(f"{base.label}: no product covers this point ({download.outside_message(base)}).")
+            continue
+        where = "Mediterranean" if entry is base else "global"
+        depth = ("its surface value" if entry.depth_min_m is None
+                 else f"depth {entry.depth_min_m:g} to {entry.depth_max_m:g} m")
+        line = f"{base.label}: {where} product {entry.product} ({entry.dataset_multiyear}), {entry.resolution}, {depth}, {_when(entry, coverage_of)}."
+        if baseline_start is not None and catalog_id != CATALOG_ID:
+            try:
+                first = coverage_of(entry).start
+            except Exception:
+                first = None
+            if first is not None and first.year > baseline_start:
+                line += (f" It starts after the first year of the baseline ({baseline_start}): its months before "
+                         f"{first:%Y-%m} will have no value.")
+        lines.append(line)
+    return lines
+
+
+def assumption_notes(lat: float, lon: float) -> list[str]:
+    """What the analyses assume that does not hold at the point (from the registry's own notes): outside the Mediterranean
+    products, the analyses whose note names the Mediterranean; in the southern hemisphere, those whose note names the northern one."""
+    def which(word):
+        named = [f"“{a.label}”" for a in analyses.ANALYSES if word in (a.note or "")]
+        return None if not named else (f"the analysis {named[0]} uses" if len(named) == 1 else f"the analyses {', '.join(named)} use")
+    notes = []
+    sst = catalog.get(CATALOG_ID)
+    if catalog.source_for(sst, lat, lon) is not sst and (named := which("Mediterranean")):
+        notes.append(f"This point is outside the Mediterranean products: {named} a choice made for the Mediterranean "
+                     "(its note on the results page says which).")
+    if lat < 0 and (named := which("northern hemisphere")):
+        notes.append(f"This point is in the southern hemisphere: {named} the seasons of the northern hemisphere "
+                     "(their notes on the results page say so).")
+    return notes
 
 
 # ── the download ─────────────────────────────────────────────────────────────────────────────────
@@ -220,7 +283,7 @@ def download_sst(ctx, inputs: SiteInputs, credentials: download.Credentials, cli
     # is refused before the temperature is downloaded, and one that starts later starts at its product's first month.
     var_starts, var_notes = {}, {}
     for catalog_id in inputs.variables:
-        variable = catalog.get(catalog_id)
+        variable = catalog.source_for(catalog.get(catalog_id), inputs.site.lat, inputs.site.lon)      # the product of this site
         cov = download._call(lambda v=variable: client.coverage_of(v), credentials, f"reading the coverage of {variable.label}")
         if cov.end < start:
             raise download.DownloadError(f"The {variable.label} product ends in {cov.end:%Y-%m}, before the period starts ({start:%Y-%m}).")
@@ -243,10 +306,12 @@ def download_sst(ctx, inputs: SiteInputs, credentials: download.Credentials, cli
         written = download.write_result(got, ctx.workdir / "inputs")
         gm = got.manifest
         variables[catalog_id] = {"label": catalog.get(catalog_id).label, "column": catalog.get(catalog_id).column,
+                                 "dataset": gm["dataset"]["id"], "product": gm["product"],
                                  "n_months": gm["n_months"], "missing_months": gm["missing_months"]["count"],
                                  "start": gm["period"]["obtained"]["start"], "end": gm["period"]["obtained"]["end"],
                                  "seconds": round(took, 1), "csv": str(written["csv"]), "note": var_notes.get(catalog_id)}
     return {"inputs_key": inputs.key, "site": m["site"], "baseline": inputs.baseline, "start_note": note,
+            "dataset": m["dataset"]["id"], "product": m["product"],
             "n_days": m["n_days"], "missing_days": m["missing_days"]["count"],
             "start": m["period"]["obtained"]["start"], "end": m["period"]["obtained"]["end"],
             "seconds": round(seconds, 1), "csv": str(paths["csv"]), "variables": variables}
@@ -286,7 +351,11 @@ def _on_submit(ctx) -> None:
     for key in ("step1", "step1_view", "step1_error", "step1_errors", "step2"):      # a new series: the study built on the old one goes
         ctx.data.pop(key, None)
     shutil.rmtree(ctx.workdir / "study", ignore_errors=True)
-    coverage = ctx.data["coverage"]
+    try:
+        coverage = site_coverage(ctx, st.session_state.get("s1_lat"), st.session_state.get("s1_lon"))
+    except Exception as e:                                                      # the catalogue is public: nothing secret in it
+        ctx.data["step1_errors"] = [f"The Copernicus catalogue could not be read ({type(e).__name__}: {e})."]
+        return
     inputs, errors, _ = parse_inputs(st.session_state.get("s1_lat"), st.session_state.get("s1_lon"), st.session_state.get("s1_name"),
                                      st.session_state.get("s1_bl_start"), st.session_state.get("s1_bl_end"),
                                      st.session_state.get("s1_first_year"), coverage)
@@ -311,6 +380,24 @@ def _on_submit(ctx) -> None:
 
 
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
+
+def coverage_for(ctx, entry) -> download.Coverage:
+    """The coverage of the entry's product, read from the Copernicus catalogue (public: no credentials) once per session and
+    dataset; a failure is raised, and read again at the next run."""
+    cache = ctx.data.setdefault("coverages", {})
+    key = (entry.dataset_multiyear, entry.variable)
+    if key not in cache:
+        cache[key] = make_client().coverage_of(entry)
+    return cache[key]
+
+
+def site_coverage(ctx, lat, lon) -> download.Coverage:
+    """The coverage of the temperature product of the point in the coordinate fields: the session's first one (the entry's own
+    product) when the point takes it or is not valid, otherwise the one `catalog.source_for` takes there."""
+    variable, point = catalog.get(CATALOG_ID), _point(lat, lon)
+    entry = catalog.source_for(variable, *point) if point is not None else None
+    return ctx.data["coverage"] if entry is None or entry is variable else coverage_for(ctx, entry)
+
 
 def _coverage(ctx):
     """The product's coverage, read from the Copernicus catalogue once per session (no credentials needed)."""
@@ -345,14 +432,16 @@ def _show_result(ctx, current_key) -> None:
     if current_key != done["inputs_key"]:
         st.warning("The inputs changed since this download (or are not valid now): what is shown below is for the earlier inputs.")
     st.success(f"{done['n_days']} days of daily sea-surface temperature, {done['start']} to {done['end']}, downloaded in "
-               f"{done['seconds']} seconds ({done['missing_days']} days without a value).")
+               f"{done['seconds']} seconds ({done['missing_days']} days without a value), from {done['dataset']} "
+               f"({done['product']['id']}, {done['product']['resolution']}).")
     if done["start_note"]:
         st.info(done["start_note"])
     st.line_chart(view["sst"].set_index("Datetime")["Temperature"], height=220)
     for v in done.get("variables", {}).values():
         series = pd.read_csv(v["csv"], parse_dates=["Datetime"])
         st.success(f"{v['n_months']} months of {v['label']}, {v['start']} to {v['end']}, downloaded in {v['seconds']} seconds "
-                   f"({v['missing_months']} months without a value).")
+                   f"({v['missing_months']} months without a value), from {v['dataset']} ({v['product']['id']}, "
+                   f"{v['product']['resolution']}).")
         if v.get("note"):
             st.info(v["note"])
         st.line_chart(series.set_index("Datetime")[v["column"]], height=180)
@@ -388,7 +477,8 @@ def render(ctx) -> None:
     coverage = _coverage(ctx)
     if coverage is None:
         return
-    st.write(f"The sea-surface temperature product covers {coverage.start} to {coverage.end} (read from the Copernicus catalogue).")
+    st.write(f"The Mediterranean sea-surface temperature product covers {coverage.start} to {coverage.end} (read from the "
+             "Copernicus catalogue); a point elsewhere takes a global product, said below once the point is chosen.")
     suggestion = baseline.suggest_baseline(coverage)
     if suggestion.note:
         st.info(suggestion.note)
@@ -397,6 +487,19 @@ def render(ctx) -> None:
     _site_map(variable)
     lat = st.text_input("Latitude (degrees north)", key="s1_lat", placeholder="e.g. 43.43")
     lon = st.text_input("Longitude (degrees east)", key="s1_lon", placeholder="e.g. 10.40")
+    point = _point(lat, lon)
+    if point is not None:
+        try:
+            with st.spinner("Reading the coverage of the products of this point from the Copernicus catalogue…"):
+                coverage = site_coverage(ctx, lat, lon)
+                lines = source_lines(*point, lambda e: coverage_for(ctx, e), st.session_state.get("s1_bl_start", suggestion.start))
+        except Exception as e:                                                  # the catalogue is public: nothing secret in it
+            st.error(f"The Copernicus catalogue could not be read for this point ({type(e).__name__}: {e}).")
+            st.button("Try again")
+            return
+        st.markdown("**Where the data of this point come from**\n\n" + "\n".join(f"- {line}" for line in lines))
+        for note in assumption_notes(*point):
+            st.info(note)
     name = st.text_input("Name of the site", key="s1_name")
     c1, c2 = st.columns(2)
     base_start = c1.number_input("Baseline: first year", value=suggestion.start, step=1, key="s1_bl_start")
@@ -406,13 +509,14 @@ def render(ctx) -> None:
     first_year = st.text_input("First year of your measurements (optional)", key="s1_first_year",
                                help="If your measurements start before the baseline, the download starts earlier, so the lagged "
                                     "temperature of the first months is available.")
-    st.caption(f"The temperature of the site is the mean over the sea cells within {BBOX_DELTA} degrees of it and over depth "
-               f"{variable.depth_min_m} to {variable.depth_max_m} m (from the catalogue). The download starts early enough "
-               f"for lags up to {max_lag_months()} months.")
+    st.caption(f"The temperature of the site is the mean over the sea cells within {BBOX_DELTA} degrees of it (and over the depths "
+               f"the product has, said above for the point; {variable.depth_min_m} to {variable.depth_max_m} m in the Mediterranean). "
+               f"The download starts early enough for lags up to {max_lag_months()} months.")
     labels = variable_labels()
     chosen = st.multiselect(VARIABLES_LABEL, list(labels), key=VARIABLES_KEY,
-                            help="Each one is the mean over the sea cells within the same box and over depth 0 to 10 m, one value per "
-                                 "month. It is downloaded with the temperature, in the same step, with the same credentials.")
+                            help="Each one is the mean over the sea cells within the same box and over depth 0 to 10 m (the CO2 of the "
+                                 "global product has no depth), one value per month. It is downloaded with the temperature, in the same "
+                                 "step, with the same credentials.")
     for catalog_id in chosen_variables(chosen):
         if catalog_id in analyses.IN_DATASET_ONLY:
             st.caption(f"{catalog.get(catalog_id).label}: {analyses.IN_DATASET_ONLY_NOTE}.")

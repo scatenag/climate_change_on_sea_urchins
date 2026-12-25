@@ -136,7 +136,7 @@ def render(on_choose, own: str, case: str, on_tour) -> None:
     with need:
         st.markdown("### What you need")
         st.markdown(
-            "- **A site in the Mediterranean**: click it on the map, or type its latitude and longitude.\n"
+            "- **A site at sea, anywhere in the world** (the Mediterranean has finer products): click it on the map, or type its latitude and longitude.\n"
             f"- **Your measurements as a CSV file**: a date and a value per row (one row per measurement or per month), up to "
             f"{response_csv.MAX_BYTES // 1_000_000} MB. From Excel: *Save as CSV UTF-8*. No file yet? A test series with a known "
             "lag is generated for you.\n"

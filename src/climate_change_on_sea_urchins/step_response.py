@@ -117,13 +117,19 @@ def response_entry(a: dict) -> dict:
     return entry
 
 
+def _ref(catalog_id: str, dataset: str | None) -> dict:
+    """An environment entry of the study: the catalogue id, and the dataset the series came from when step 1 recorded it (ADR-0026)."""
+    return {"catalog_id": catalog_id} if dataset is None else {"catalog_id": catalog_id, "dataset": dataset}
+
+
 def study_dict(step1: dict, response: dict) -> dict:
     b0, b1 = step1["baseline"]
     site = step1["site"]
     return {"format_version": 2, "id": "own-study", "description": "A study built in the app from the user's own data.",
             "mhw_climatology": {"baseline_start_year": b0, "baseline_end_year": b1},
             "sites": [{k: site[k] for k in ("id", "name", "lat", "lon", "bbox_delta")}],
-            "environment": [{"catalog_id": step_site.CATALOG_ID}, *({"catalog_id": i} for i in step1.get("variables", {}))],
+            "environment": [_ref(step_site.CATALOG_ID, step1.get("dataset")),
+                            *(_ref(i, v.get("dataset")) for i, v in step1.get("variables", {}).items())],
             "responses": [response]}
 
 

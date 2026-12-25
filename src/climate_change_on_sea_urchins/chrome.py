@@ -8,7 +8,7 @@ import streamlit as st
 from .panels import theme
 
 STEPS = [
-    ("Step 1", "Site, period and credentials", "Choose a point in the Mediterranean and the years to cover; the sea-surface "
+    ("Step 1", "Site, period and credentials", "Choose a point at sea, anywhere in the world, and the years to cover; the sea-surface "
                                                "temperature is downloaded from Copernicus Marine with your credentials."),
     ("Step 2", "Your response series", "Upload the CSV of your measurements (or a test series with a known lag) and answer "
                                        "a few questions about it."),
