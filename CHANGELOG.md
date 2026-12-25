@@ -102,6 +102,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tested). Shared rules: adverse sign, longest run of consecutive real months, complete years with 0 for a quiet one, minimum detectable
   r, one seed (`analysis.seed`). The results page has sections like the dashboard of the case (data, heatwaves, stationarity, …), one
   panel per analysis (`panels/`), charts in one style. Livorno's pipeline and numbers are unchanged.
+- **The change points in the engine** (M1.9, family F3, ADR-0025, choices PROVISIONAL): `changepoint` (QLR with AR(1) on the
+  response's real months, and on the individual determinations ordered on date then line of the file), `regime_shift` (Pettitt,
+  descriptive, on the response, on three annual heatwave series over the complete years and on the yearly mean of each variable the
+  study lists, with Benjamini-Hochberg in the file; PC1 of the variables present, oriented by time and with no "stress" sign;
+  early-warning signals on the longest run of consecutive real months, detrended with the kernel of R's `ksmooth` as in Dakos et al.,
+  with AR(1) surrogates), `mhw_annual_changepoint` (one range: the complete years, a quiet year 0, within `analysis.annual.years`
+  when the study declares it) and `negative_control` (any number
+  of control columns, contrast only at a declared split date and with its `split_date_basis`, replicate check only with three columns
+  or more, a p that cannot be computed written as null and said). Significance at `analysis.alpha`. New study fields:
+  `analysis.breaks.bootstrap` (999), `analysis.breaks.negative_control_qlr_trims` ([0.15]), `responses[].source.tie_order`,
+  `control_label`, `control_unit`. Panels in "Regime shift", "Marine heatwaves" and "Before / after", with the charts of the case's
+  regime-shift tab; a break is shown as a number or a line only when a test that allows for autocorrelation finds it significant, and
+  the years between the breaks come from the two QLR tests. Livorno's numbers are unchanged (golden master).
 - **The site of a new study chosen on a map** (milestone M1.14, decision of the project owner on the two new dependencies). Step 1 of
   the user's own data shows a map (`folium` and `streamlit-folium`, in place of the preview with `st.map`): a click writes its latitude
   and longitude, to four decimals, into the two coordinate fields, which stay so the user can correct them. The map shows the domain of

@@ -80,7 +80,6 @@ class Analysis:
 NOTE_ID = "it orders the individual determinations on their date and an ID column, which the study format has no field for yet"
 NOTE_LAGS = "its lags go to 12, fixed in the code, not the study's maximum lag"
 
-_ALL = VARIABLES
 ANALYSES: tuple[Analysis, ...] = (
     Analysis("ccf_sst_anomaly", "Lagged correlation of the SST anomaly with the response (first differences)",
              Needs(daily_sst=True), ("ccf.csv",), in_command=True),
@@ -123,18 +122,17 @@ ANALYSES: tuple[Analysis, ...] = (
     Analysis("thermal_legacy", "Cumulative thermal dose above a stress threshold", Needs(daily_sst=True),
              ("thermal_legacy.csv", "thermal_legacy_summary.json", "thermal_threshold_sensitivity.csv"), module="thermal_legacy",
              in_command=True),
-    Analysis("regime_shift", "Environmental stress index and its change points", Needs(variables=_ALL, heatwaves=True),
+    Analysis("regime_shift", "Environmental index, breaks of each series and early-warning signals", Needs(heatwaves=True),
              ("regime_shift_changepoints.csv", "regime_shift_stress_index.csv", "regime_shift_summary.json"), module="regime_shift",
-             note="it reads the split date (a year) but does not use it"),
-    Analysis("changepoint", "Change point of the response (autocorrelation-aware QLR)", Needs(per_trial=True),
-             ("changepoint_response.json",), module="changepoint", note=NOTE_ID),
-    Analysis("negative_control", "Stability of the negative controls", Needs(per_trial=True, controls=True, split_date=True),
-             ("negative_control.json",), module="negative_control",
-             note="it reads three replicate columns with fixed names (ctrl_neg_rep1 to 3) and also reports the contrast at 2016-01-01, a date of the case; " + NOTE_ID),
+             in_command=True),
+    Analysis("changepoint", "Change point of the response (autocorrelation-aware QLR)", Needs(),
+             ("changepoint_response.json",), module="changepoint", in_command=True),
+    Analysis("negative_control", "Stability of the negative controls", Needs(per_trial=True, controls=True),
+             ("negative_control.json",), module="negative_control", in_command=True),
     Analysis("mhw_lag_annual", "Annual heatwave metrics against the response, by lag in years", Needs(heatwaves=True),
              ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual", in_command=True),
     Analysis("mhw_annual_changepoint", "Change point of the annual heatwave series", Needs(heatwaves=True),
-             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint"),
+             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint", in_command=True),
     Analysis("forecast", "Forecast of the response under environmental scenarios", Needs(variables=("ph", "temperature"), heatwaves=True),
              ("forecast_bad.csv", "forecast_env_bad.csv", "forecast_env_good.csv", "forecast_env_mean.csv", "forecast_good.csv",
               "forecast_mean.csv", "forecast_meta.json"), module="forecast",

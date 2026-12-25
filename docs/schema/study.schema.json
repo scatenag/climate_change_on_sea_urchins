@@ -44,6 +44,10 @@
         "correlations": {
           "$ref": "#/$defs/CorrelationsSpec"
         },
+        "breaks": {
+          "$ref": "#/$defs/BreaksSpec",
+          "description": "The change-point analyses (M1.9)."
+        },
         "sea": {
           "$ref": "#/$defs/SeaSpec"
         },
@@ -99,6 +103,31 @@
         }
       },
       "title": "AnnualSpec",
+      "type": "object"
+    },
+    "BreaksSpec": {
+      "additionalProperties": false,
+      "description": "Choices of the change-point analyses of the engine (changepoint, mhw_annual_changepoint, negative_control; M1.9, family\nF3, PROVISIONAL in ADR-0025).",
+      "properties": {
+        "bootstrap": {
+          "default": 999,
+          "description": "Bootstrap draws of the QLR change-point test, for its p value and for the interval of the break's position.",
+          "maximum": 10000,
+          "minimum": 499,
+          "title": "Bootstrap",
+          "type": "integer"
+        },
+        "negative_control_qlr_trims": {
+          "description": "The share of the control series left out at each end when the QLR test looks for a break; one test per value.",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1,
+          "title": "Negative Control Qlr Trims",
+          "type": "array"
+        }
+      },
+      "title": "BreaksSpec",
       "type": "object"
     },
     "ContaminantSpec": {
@@ -372,6 +401,42 @@
           ],
           "default": null,
           "title": "Control Columns"
+        },
+        "control_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the control columns measure, in words (e.g. 'malformed larvae'); without it the results say 'negative control'.",
+          "title": "Control Label"
+        },
+        "control_unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The unit of the control columns; without it none is shown.",
+          "title": "Control Unit"
+        },
+        "tie_order": {
+          "default": "file_order",
+          "description": "How rows with the same date are ordered when the individual determinations are read as a sequence (change points, negative controls): file_order, the order of the lines of the file; none, no order is implied, so a sequence with repeated dates is not analysed.",
+          "enum": [
+            "file_order",
+            "none"
+          ],
+          "title": "Tie Order",
+          "type": "string"
         },
         "delimiter": {
           "default": ",",

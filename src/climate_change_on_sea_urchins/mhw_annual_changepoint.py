@@ -106,5 +106,63 @@ def run(B=DEFAULT_B, seed=DEFAULT_SEED, results=None):
     print(f"✓ mhw_annual_changepoint: {len(variants)} variants computed")
 
 
+# --- the generic engine (M1.9, family F3; choices PROVISIONAL in ADR-0025) ---------------------------------------------
+
+MIN_YEARS = 15      # with trim 0.15, about 10 candidate years are left
+METRICS = ("composite_zscore_4_descriptors", "total_mhw_days_only")
+
+
+def annual_table(frames) -> pd.DataFrame:
+    """The complete years of the study (study_frames.complete_years) with every descriptor as a column, also when the site
+    had no heatwave at all and the dataset's annual table is empty: then the counts are 0 and the intensities missing."""
+    from .study_frames import complete_years
+    ann = frames.mhw_annual if "year" in frames.mhw_annual.columns else pd.DataFrame({"year": pd.Series(dtype=int)})
+    out = complete_years(ann, frames.sst_daily)
+    for c in DESCRIPTOR_COLS:
+        if c not in out.columns:
+            out[c] = 0.0 if c != "max_intensity" else np.nan
+    return out
+
+
+def run_in_study(run):
+    """The generic engine (M1.9): the QLR/AR(1) change-point test on the study's annual heatwave series, written to
+    `mhw_annual_changepoint.json` in `run.out`.
+
+    One year range: the years the daily SST covers in full (study_frames.complete_years, a quiet year counts 0 events and 0
+    days), instead of the pipeline's fixed ranges. The same two metrics, neither primary; a Bonferroni p over the two is
+    reported next to each. In the composite a year without an event has no maximum intensity: its mean is over the three
+    other descriptors. Bootstrap draws from `analysis.breaks.bootstrap`, seed from `analysis.seed`. With
+    `analysis.annual.years` declared, only the complete years within it."""
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    alpha, declared = run.spec.analysis.alpha, run.spec.analysis.annual.years
+    ann = annual_table(run.frames).set_index("year")
+    if declared is not None:
+        ann = ann.loc[(ann.index >= declared[0]) & (ann.index <= declared[1])]
+    if len(ann) < MIN_YEARS:
+        within = " within the declared years" if declared is not None else ""
+        raise AnalysisNotApplicable(f"it needs at least {MIN_YEARS} years fully covered by the daily sea-surface temperature, "
+                                    f"and the study has {len(ann)}{within}")
+    if not (ann["total_mhw_days"] > 0).any():
+        raise AnalysisNotApplicable(f"no heatwave in the {len(ann)} complete years: the annual series is 0 in every year")
+    lo, hi = int(ann.index.min()), int(ann.index.max())
+    label = f"{lo}-{hi}"
+    B, seed = run.spec.analysis.breaks.bootstrap, run.seed
+    variants = []
+    for metric in METRICS:
+        series = _composite_zscore(ann, lo, hi) if metric == METRICS[0] else ann.loc[lo:hi, "total_mhw_days"]
+        v = _variant(series, metric, label, B, seed)
+        v.update(p_bonferroni=min(1.0, 2 * v["bootstrap_p"]), alpha=alpha, significant=bool(v["bootstrap_p"] < alpha),
+                 years=[int(y) for y in series.index], values=[float(x) for x in series.values])
+        variants.append(v)
+    missing = sorted(set(range(lo, hi + 1)) - set(int(y) for y in ann.index))
+    summary = {"variants": variants, "years": [lo, hi], "years_left_out": missing,
+               "declared_years": None if declared is None else list(declared),
+               "note": ("The years the daily sea-surface temperature covers in full; a year without a heatwave counts 0. "
+                        "Both metrics are reported side by side, none is primary; the Bonferroni p is over the two.")}
+    (run.out / "mhw_annual_changepoint.json").write_text(json.dumps(summary, indent=2))
+    notes = [f"{len(missing)} year(s) inside {label} are not complete and are left out: {', '.join(map(str, missing))}"] if missing else []
+    return AnalysisOutcome(files=["mhw_annual_changepoint.json"], tests=len(variants), notes=notes)
+
+
 if __name__ == "__main__":
     run()
