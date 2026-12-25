@@ -174,11 +174,38 @@ def test_environment_must_not_repeat_a_catalogue_id(tmp_path):
         load_study(_write(tmp_path, text))
 
 
-def test_a_site_outside_the_catalogue_domain_is_refused_with_the_reason(tmp_path):
+def test_a_site_outside_the_catalogue_domain_is_refused_with_the_reason(tmp_path, monkeypatch):
+    # since ADR-0026 the point takes the global SST (below): here the entry keeps its own product only
+    from climate_change_on_sea_urchins import catalog
+    monkeypatch.setitem(catalog.CATALOG, "sst_daily", catalog.get("sst_daily").model_copy(update={"other_sources": ()}))
+
     def move(d):
         d["sites"][0].update(lat=60.0, lon=5.0)
     with pytest.raises(StudySpecError, match=r"Somewhere.*sst_daily.*outside"):
         load_study(_write(tmp_path, _modified(move)))
+
+
+def test_a_site_anywhere_in_the_ocean_is_accepted_and_one_no_product_covers_is_refused(tmp_path):
+    def move(lat, lon, *extra):
+        def f(d):
+            d["sites"][0].update(lat=lat, lon=lon)
+            d["environment"] += [{"catalog_id": i} for i in extra]
+        return f
+    assert load_study(_write(tmp_path, _modified(move(60.0, 5.0, "ph_monthly")))).sites[0].lat == 60.0      # North Sea: global
+    with pytest.raises(StudySpecError, match=r"Somewhere.*ph_monthly.*outside the domain of each of its products"):
+        load_study(_write(tmp_path, _modified(move(-85.0, 170.0, "ph_monthly"))))                         # south of the models
+
+
+def test_the_dataset_an_entry_declares_must_be_the_one_the_catalogue_takes_for_the_site(tmp_path):
+    def declare(lat, lon, dataset):
+        def f(d):
+            d["sites"][0].update(lat=lat, lon=lon)
+            d["environment"] = [{"catalog_id": "sst_daily", "dataset": dataset}]
+        return f
+    assert load_study(_write(tmp_path, _modified(declare(43.43, 10.40, "cmems_mod_med_phy-temp_my_4.2km_P1D-m")))).environment[0].dataset
+    assert load_study(_write(tmp_path, _modified(declare(36.6, -122.2, "METOFFICE-GLO-SST-L4-REP-OBS-SST"))))
+    with pytest.raises(StudySpecError, match=r"declares the dataset 'METOFFICE-GLO-SST-L4-REP-OBS-SST'.*cmems_mod_med_phy-temp"):
+        load_study(_write(tmp_path, _modified(declare(43.43, 10.40, "METOFFICE-GLO-SST-L4-REP-OBS-SST"))))
 
 
 def test_format_2_refuses_the_format_1_style_environment_entry(tmp_path):

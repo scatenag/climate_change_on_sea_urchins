@@ -245,6 +245,19 @@
         "catalog_id": {
           "title": "Catalog Id",
           "type": "string"
+        },
+        "dataset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The Copernicus dataset the series was downloaded from, as the app records it (ADR-0026): when given it must be the one the catalogue chooses for every site of the study.",
+          "title": "Dataset"
         }
       },
       "required": [
