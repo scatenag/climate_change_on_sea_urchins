@@ -31,7 +31,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from . import analyses, catalog, known_truth, panels
+from . import analyses, catalog, chrome, glossary, known_truth, panels
 
 MAX_CONCURRENT = 2
 MAX_SECONDS = 600                     # an analysis that takes longer is stopped (the real ones take seconds)
@@ -339,6 +339,7 @@ def _show_result(ctx) -> None:
     st.markdown("### Explore the results")
     st.caption("The data, the heatwaves and every analysis the tool ran on this study, in sections like those of the dashboard of "
                "the case the tool was born from.")
+    glossary.render()
     panels.render_sections(out, states)
     st.divider()
     st.markdown("**All the analyses of this tool**")
@@ -367,9 +368,9 @@ def _follow(ctx) -> None:
 
 
 def render(ctx) -> None:
-    st.markdown("**Step 3 — Run and read the result**")
+    chrome.step_title(3)
     if not (ctx.workdir / "study" / "study.yaml").is_file():
-        st.info("Build the study in step 2 first.")
+        st.info("Build the study in step 2 first: then the button that runs every analysis your data allow appears here.")
         return
     state = read_state(ctx)
     if state["status"] in ("none", "interrupted", "failed", "done"):
@@ -382,9 +383,11 @@ def render(ctx) -> None:
     if state["status"] in ("starting", "running"):
         _follow(ctx)
     elif state["status"] == "interrupted":
-        st.warning("The analysis was interrupted.")
+        st.warning("The analysis was interrupted: press *Run the analysis again* to start it over.")
     elif state["status"] == "failed":
         st.error(f"The analysis did not complete at the step {step_label(state.get('step'))}:")
         st.code(str(state["error"])[-1500:], language=None)
+        st.caption("The message above is the analysis's own. What it names comes from step 1 (the temperature) or step 2 (the "
+                   "study and your file): change it there, then press *Run the analysis again*.")
     elif state["status"] == "done":
         _show_result(ctx)

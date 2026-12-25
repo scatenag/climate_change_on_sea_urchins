@@ -537,3 +537,13 @@ def test_a_study_with_a_chosen_variable_runs_and_the_result_says_it_is_in_the_da
     reasons = {r["analysis"]: r["why"] for _, r in _analyses_table(at).iterrows()}
     cu = next(v for k, v in reasons.items() if k.startswith("Copper speciation"))
     assert "pH" not in cu and "salinity" in cu                                          # the pH is there now; the salinity is not
+
+
+def test_the_results_page_offers_the_glossary_of_its_terms(after_step1):
+    from climate_change_on_sea_urchins import glossary
+    at = _run_to_the_end(_generate(after_step1))
+    assert not at.exception, [e.value for e in at.exception]
+    assert any(e.label == glossary.EXPANDER_LABEL for e in at.expander)
+    shown = _shown(at)
+    for term, _ in glossary.TERMS:
+        assert f"**{term}**" in shown, term

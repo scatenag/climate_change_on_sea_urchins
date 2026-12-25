@@ -27,7 +27,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from . import RERUN_LOCK, dataset_builder, known_truth, response_csv, step_run, step_site
+from . import RERUN_LOCK, chrome, dataset_builder, known_truth, response_csv, step_run, step_site
 from .study_spec import StudySpec, StudySpecError, load_study
 
 SOURCE_UPLOAD = "Upload a CSV file"
@@ -366,7 +366,7 @@ def _show_study(ctx, step1: dict, current_key) -> None:
 
 
 def render(ctx) -> None:
-    st.markdown("**Step 2 — Your response series**")
+    chrome.step_title(2)
     step1 = ctx.data.get("step1")
     if not step1 or not (ctx.workdir / "inputs" / "sst_daily.csv").is_file():
         st.info("Complete step 1 first: the response series is read against the site, the baseline and the temperature of step 1.")
