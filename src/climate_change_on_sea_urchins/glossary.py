@@ -81,6 +81,13 @@ SECTION_TERMS = (
      "past. Despite the name, it shows predictive information, not a cause.", ("mhw_analysis",)),
     ("ARDL model", "Autoregressive distributed-lag model: a regression of the response on its own past values and on past values "
      "of an environmental series, to estimate how the effect is spread over lags.", ("mhw_analysis",)),
+    ("Convergent cross mapping (CCM)", "A test from non-linear dynamics (Sugihara et al. 2012): if heatwaves drive the response, "
+     "the response's own history carries a trace of the heatwaves, and the skill of recovering them grows as more months are "
+     "used.", ("mhw_robustness",)),
+    ("Wavelet coherence", "How much two series oscillate together at a given period (here a few months), time by time; compared "
+     "with copies of the response shifted in time, which keep its rhythm but lose any link.", ("mhw_robustness",)),
+    ("Out-of-sample R²", "How well a model predicts months it has not been fitted on (later blocks of the series): 1 is perfect, "
+     "0 is no better than the mean, below 0 is worse.", ("mhw_robustness",)),
     ("Superposed epoch analysis", "The response is lined up on the peak month of every heatwave (month 0) and averaged month by "
      "month before and after, then compared with the same months in years shifted away from the events. It shows a typical "
      "response around an event.", ("mhw_lag_extra",)),

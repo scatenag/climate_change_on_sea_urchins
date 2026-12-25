@@ -391,7 +391,8 @@ def test_a_study_with_too_few_months_has_the_analysis_off_with_the_numbers_and_o
     assert short["status"] == "not_applicable" and any("221 months" in r and "study has 220" in r for r in short["reasons"])
     assert _state(evaluate(**{**EVERYTHING, "months": 221}), "timeseries")["status"] == "pending"
     assert _state(evaluate(**EVERYTHING), "timeseries")["status"] == "pending"            # unknown: not checked
-    assert _state(evaluate(**{**EVERYTHING, "months": 10}), "mhw_analysis")["status"] == "pending"       # not in the command
+    # in the command, with no minimum in the registry: the analysis checks its own data when it runs (M1.9)
+    assert _state(evaluate(**{**EVERYTHING, "months": 10}), "mhw_analysis")["status"] == "runs"
 
 
 def test_the_r_script_is_declared_as_it_reads_the_heatwaves_and_nothing_else():
@@ -419,10 +420,10 @@ def test_the_temperature_of_0_10_m_does_not_stand_in_for_the_sea_surface_tempera
 
 def test_the_notes_say_the_fixed_choices_the_review_found():
     notes = {a.id: a.note or "" for a in ANALYSES}
-    for analysis_id in ("mhw_analysis", "mhw_robustness"):
-        assert "lags go to 12" in notes[analysis_id], analysis_id
+    for analysis_id in ("mhw_analysis", "mhw_robustness"):     # in the engine (M1.9, F1): the study's lags, the warm season derived
+        assert "lags go to 12" not in notes[analysis_id] and "June to August" not in notes[analysis_id], analysis_id
     assert "lags go to 12" not in notes["forecast"] and "AR(1) errors" in notes["forecast"]     # the engine's own method (M1.9)
-    assert "June to August" in notes["mhw_robustness"] and "fixed alkalinity" in notes["cu_speciation"]
+    assert "fixed alkalinity" in notes["cu_speciation"]
     assert "ID column" in notes["period_split"]
     assert "needs no order" in notes["period_split"]         # the generic contrast per determination (M1.9)
     for analysis_id in ("changepoint", "negative_control", "regime_shift"):     # their generic version declares what Livorno's fixed in code

@@ -46,8 +46,8 @@ import pandas as pd
 from statsmodels.stats.multitest import multipletests
 
 from . import (analyses, catalog, changepoint, correlations, cu_speciation, dataset_builder, dlnm, download, forecast, mhw_analysis,
-               mhw_annual_changepoint, mhw_lag_annual, mhw_lag_extra, negative_control, period_split, regime_shift, response_csv,
-               stationarity, study_frames, thermal_legacy, timeseries)
+               mhw_annual_changepoint, mhw_lag_annual, mhw_lag_extra, mhw_robustness, negative_control, period_split, regime_shift,
+               response_csv, stationarity, study_frames, thermal_legacy, timeseries)
 from .study_spec import load_study
 
 STEPS = ["load_study", "read_response", "read_sst", "build_dataset", "correlate", "write_results"]
@@ -60,6 +60,7 @@ SST_MANIFEST = "sst_daily.manifest.json"
 # ANALYSIS_STEP + its id.
 RUNNERS = {"stationarity": stationarity.run_in_study, "timeseries": timeseries.run_in_study,
            "correlations": correlations.run_in_study, "period_split": period_split.run_in_study,
+           "mhw_analysis": mhw_analysis.run_in_study, "mhw_robustness": mhw_robustness.run_in_study,
            "mhw_lag_extra": mhw_lag_extra.run_in_study, "mhw_lag_annual": mhw_lag_annual.run_in_study,
            "cu_speciation": cu_speciation.run_in_study, "thermal_legacy": thermal_legacy.run_in_study,
            "changepoint": changepoint.run_in_study,

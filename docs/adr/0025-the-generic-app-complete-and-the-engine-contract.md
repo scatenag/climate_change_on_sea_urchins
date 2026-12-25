@@ -213,6 +213,51 @@ Scelte PROVVISORIE della PR di famiglia (metodo: M1-9-METODO.md §1–3):
 MILESTONE-M1 §6: la classificazione di ADR-0023 resta come storia; M1.9 copre ora sedici analisi, per famiglie. Le stime della
 milestone non sono rifatte qui. Ogni PR di famiglia aggiunge a questo ADR, o a uno suo, le scelte che fa, marcate PROVVISORIE.
 
+### Famiglia F1 (mhw_analysis, mhw_robustness)
+
+Scelte **PROVVISORIE** (M1-9-METODO §5 e §7); la pipeline di Livorno chiama le stesse funzioni con i suoi valori e non cambia.
+
+- **Metrica e minimi.** Il driver è il picco mensile dell'intensità sopra la soglia (`mhw_peak_intensity`, fisso nel codice e detto
+  nella nota). Entrambe le analisi sono spente sotto 5 ondate o con un valore sopra 0 in meno del 10% dei mesi.
+- **Ritardi** 0..`analysis.max_lag_months` in tutte le parti (non più 12 fisso).
+- **Variabili.** Tutte quelle del dataset tranne la temperatura mensile, esclusa con il motivo (è la media della stessa SST
+  giornaliera da cui si rilevano le ondate: la correlazione sarebbe circolare). Nei file le variabili hanno il loro
+  identificativo e la risposta è `response`; il nome che si legge lo mette il pannello.
+- **Correlazione ritardata.** Livelli: descrittiva, senza correzione. Differenze prime: per la risposta solo fra due mesi
+  consecutivi entrambi misurati (come `ccf.csv`); BH dentro ogni variabile e, accanto, BH su tutti i test della tabella
+  insieme: la frase in testa al pannello li dice entrambi. Un ritardo sotto 10 coppie, o con una serie costante sulle sue
+  coppie, non è provato ed è detto con il motivo; accanto a ogni ritardo l'effetto minimo rilevabile e, per la risposta, r nel
+  verso avverso.
+- **Conteggio dei test.** Entrambi i riepiloghi scrivono `tests = {declared, performed, not_performed[], families[]}`:
+  dichiarati (mhw_analysis: (L+1) + L per serie; batteria: (L+1) + (L+1) + 1), eseguiti, ogni test non eseguito con il motivo, e
+  ogni famiglia con correzione, numero e significativi, comprese quelle descrittive (livelli, apprendimento automatico, CCM)
+  con 0 test. `analysis.alpha` decide i significativi e i testi.
+- **Granger** sulla corsa più lunga di mesi consecutivi con driver e variabile (niente `ffill`), almeno max(3L, 2L+31) mesi; BH
+  dentro ogni variabile. **ARDL** sulla corsa più lunga di mesi misurati, almeno 5(L+5) mesi; ritardi della risposta da
+  `analysis.mhw_lags.ardl_response_lags` (3); effetto cumulato con intervallo al 95% dalla covarianza HC1; descrittivo.
+- **Prewhitening ARIMA non eseguito** (decisione 4), scritto con il motivo nel riepilogo e nelle note.
+- **Batteria.** (1) Ondate Severe ed Extreme (categorie di Hobday et al. 2018), almeno 3 eventi in 3 mesi; braccio sulle differenze
+  con BH sui ritardi, livelli descrittivi, braccio ARIMA non eseguito. Quasi tutti i mesi non hanno un'ondata severa: un ritardo
+  è provato solo con almeno 10 coppie in cui il valore severo cambia (`n_diff_nonzero`, scritto per ritardo; **PROVVISORIO**),
+  e l'effetto minimo rilevabile si calcola su quelle coppie; sotto, il ritardo non è provato ed è detto; se nessun ritardo
+  arriva al minimo il braccio è spento con il motivo. (2) Stagione calda: `analysis.mhw_lags.warm_season_months`
+  o i tre mesi consecutivi più caldi della climatologia della baseline; riferimento il 15 del mese centrale; una stagione con un mese
+  senza temperatura è esclusa; BH sui ritardi; n conta anni. (3) Apprendimento automatico: almeno 100 mesi misurati con tutti i
+  ritardi; descrittivo, con i blocchi migliorati; ripetizioni della permutation importance `analysis.mhw_lags.ml_permutation_repeats`
+  (20, contro 100 di Livorno: era la parte lenta, circa 1 s ciascuna su 20 anni). (4) CCM e (5) wavelet sulla corsa più lunga di mesi
+  misurati, almeno 96; E e τ, banda (default 2–8 mesi) e surrogati (default 999) dichiarabili; p della wavelet = (k+1)/(n+1). Sono
+  provati solo (1), (2) e (5). L'analisi è spenta solo se nessun braccio può girare. Il JSON dell'apprendimento automatico del
+  motore non porta il verdetto `mhw_helps_out_of_sample` (dato dalle sole medie): il pannello lo dice dai blocchi.
+- **Limiti noti, detti.** (a) Nella stagione calda il ritardo 0 confronta la risposta del mese centrale con una stagione che
+  comprende anche il mese successivo: quella coppia non è tutta precedente alla risposta (detto nel pannello). (b) La
+  stagione più calda si sceglie sulle medie mensili della baseline; a parità vince la finestra che comincia prima, e un mese
+  senza alcun valore nella baseline non entra nella media della sua finestra. (c) La SST non può avere buchi interni (il
+  dataset li rifiuta, #41), quindi una stagione incompleta capita solo ai bordi della serie; è esclusa.
+- **Imputazione dichiarata.** Nessuna parte delle due analisi legge i mesi riempiti: con o senza imputazione i file sono
+  identici byte per byte (verificato da un test).
+- **File del solo motore.** `mhw_analysis_summary.json` e `mhw_robustness_summary.json` dicono che cosa è girato, su quale periodo e
+  perché una parte no; non sono fra i file di Livorno, e il registro li dichiara come uscite di un'analisi che il comando esegue.
+
 ### Famiglia F6 (forecast, dlnm)
 
 Scelte PROVVISORIE, da confermare:
