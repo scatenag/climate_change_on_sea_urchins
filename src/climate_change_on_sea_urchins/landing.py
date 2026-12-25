@@ -30,10 +30,12 @@ ANALYSIS_LINES = {
     "correlations": "How the trends of the series move together (Spearman), descriptive, with p values from effective degrees of "
                     "freedom.",
     "stationarity": "Whether each series keeps a stable mean and variability over time (ADF and KPSS).",
-    "mhw_analysis": "Each heatwave metric against each variable: lagged correlation, Granger causality, ARDL.",
+    "mhw_analysis": "The monthly heatwave intensity against your response and each variable: lagged correlation, Granger "
+                    "causality, ARDL.",
     "mhw_lag_extra": "What your response does in the months after a heatwave: superposed epochs and a mixed-effects model.",
     "mhw_lag_annual": "Yearly heatwave metrics against the yearly response, with lags in years.",
-    "mhw_robustness": "The heatwave-to-response lag checked with other methods.",
+    "mhw_robustness": "The heatwave-to-response lag checked five other ways: severe heatwaves only, warm-season temperature, "
+                      "machine learning, cross mapping, wavelet coherence.",
     "changepoint": "Whether your response changes level at some date, with a test that allows for autocorrelation.",
     "regime_shift": "Where the environmental series split most (descriptive), an environmental index, and early-warning signals.",
     "thermal_legacy": "The heat accumulated above a stress threshold, against your response.",

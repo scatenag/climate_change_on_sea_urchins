@@ -64,6 +64,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (so the before/after analyses run). Every step, the results and the provenance table say that the data are synthetic; the manifests
   of the series carry `synthetic` with the generator and its seed, and the run copies them into `run.json`. The demo's step 3 takes
   about 20 seconds on the development machine. No analysis, number, golden-master file or credentials handling changes.
+- Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
+  heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
+  response, lags 0..`analysis.max_lag_months`: correlation on levels (descriptive) and on month-to-month changes (response pairs only
+  between consecutive measured months, BH within each variable and over all the tests together), Granger and ARDL on the longest run
+  of consecutive months (nothing filled, nothing put side by side), the ARIMA pre-whitening not performed with its reason; both
+  summaries count declared, performed and not performed tests with the reasons, at `analysis.alpha`. The robustness battery: severe
+  events only (off below 3 Severe/Extreme events in 3 months; a lag tested only with 10 pairs where the severe value changes), the warm-season temperature (the
+  three warmest months of the baseline climatology unless declared), machine learning, cross mapping and wavelet coherence, each off
+  with its reason when the data cannot carry it. New optional study fields `analysis.mhw_lags` (ARDL response lags, warm season, CCM
+  embedding, wavelet band and surrogates, permutation repeats). Two panels under "Heatwaves and response" with every chart of the
+  case's lag tab (lag profile, lag map, Granger map, ARDL, the five checks) and sentences from the values. Livorno's numbers unchanged
+  (the pipeline calls the same functions with its values).
 - M1.9, the experience of use (ADR-0025): a landing page for the generic app (the question, an illustration of environment → delay →
   response drawn as SVG in code, the three steps, what you need, what you get with the sections of the results, the limits), a guided
   example that opens the own-data way with a hint for the next thing to do at every step (a download with Copernicus credentials is

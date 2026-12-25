@@ -527,8 +527,13 @@ def test_the_result_page_lists_the_analyses_that_are_off_with_the_same_reasons_a
 def test_the_page_says_that_an_analysis_that_is_off_wrote_nothing_and_one_that_is_possible_is_not_yet_run(after_step1):
     at = _run_to_the_end(_generate(after_step1))
     shown = _shown(at)
-    assert "does not run it yet" in " ".join(_analyses_table(at)["why"]) and "wrote no file" in shown
-    assert 'possible, not run": the data are there' in shown.replace("\\", "")        # the word is defined where it is shown
+    # every analysis of the registry is in the command (M1.9): none is "possible, not run", and the page does not define the word
+    assert "does not run it yet" not in " ".join(_analyses_table(at)["why"]) and "wrote no file" in shown
+    assert "possible, not run" not in shown and step_run.STATE_WORDS["pending"] not in set(_analyses_table(at)["state"])
+    # the word is defined where it is shown, when an analysis is in that state
+    pending = [{"id": "x", "status": "pending"}, {"id": "y", "status": "runs"}]
+    assert 'possible, not run": the data are there' in step_run.analyses_caption(pending)
+    assert "possible, not run" not in step_run.analyses_caption(pending[1:])
 
 
 def test_the_states_are_the_same_words_in_the_table_and_in_the_function():

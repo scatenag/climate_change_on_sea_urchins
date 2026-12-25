@@ -44,6 +44,10 @@
         "correlations": {
           "$ref": "#/$defs/CorrelationsSpec"
         },
+        "mhw_lags": {
+          "$ref": "#/$defs/MhwLagsSpec",
+          "description": "Monthly heatwave -> response analyses (F1)."
+        },
         "breaks": {
           "$ref": "#/$defs/BreaksSpec",
           "description": "The change-point analyses (M1.9)."
@@ -143,6 +147,30 @@
         }
       },
       "title": "BreaksSpec",
+      "type": "object"
+    },
+    "CcmEmbeddingSpec": {
+      "additionalProperties": false,
+      "description": "The delay embedding of convergent cross mapping (Sugihara et al. 2012): E dimensions, tau months apart.",
+      "properties": {
+        "E": {
+          "default": 3,
+          "description": "Embedding dimension.",
+          "maximum": 10,
+          "minimum": 2,
+          "title": "E",
+          "type": "integer"
+        },
+        "tau": {
+          "default": 1,
+          "description": "Delay between the coordinates, in months.",
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Tau",
+          "type": "integer"
+        }
+      },
+      "title": "CcmEmbeddingSpec",
       "type": "object"
     },
     "ContaminantSpec": {
@@ -392,6 +420,69 @@
         "baseline_end_year"
       ],
       "title": "MhwClimatologySpec",
+      "type": "object"
+    },
+    "MhwLagsSpec": {
+      "additionalProperties": false,
+      "description": "Choices of the monthly heatwave -> response analyses of the generic engine (mhw_analysis, mhw_robustness; M1.9,\nADR-0025 family F1, PROVISIONAL). Every field has a documented default, written into the outputs that use it.",
+      "properties": {
+        "ardl_response_lags": {
+          "default": 3,
+          "description": "Lags of the response itself in the ARDL model.",
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Ardl Response Lags",
+          "type": "integer"
+        },
+        "warm_season_months": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Three consecutive calendar months (1-12; December to February is consecutive) of the warm season of the robustness battery. Absent: the three consecutive months with the highest mean temperature over the climatology baseline years.",
+          "title": "Warm Season Months"
+        },
+        "ccm_embedding": {
+          "$ref": "#/$defs/CcmEmbeddingSpec"
+        },
+        "wavelet_band_months": {
+          "default": [
+            2,
+            8
+          ],
+          "description": "[shortest, longest] period, in months, of the wavelet coherence band; the shortest is at least 2 (a monthly series cannot show a shorter period).",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Wavelet Band Months",
+          "type": "array"
+        },
+        "ml_permutation_repeats": {
+          "default": 20,
+          "description": "Shuffles per feature of the permutation importance of the random forest (the slowest step of the battery: about 1 s each on 20 years).",
+          "maximum": 200,
+          "minimum": 5,
+          "title": "Ml Permutation Repeats",
+          "type": "integer"
+        },
+        "wavelet_surrogates": {
+          "default": 999,
+          "description": "Circular-shift surrogates of the wavelet significance; the smallest p it can give is 1/(surrogates+1).",
+          "maximum": 9999,
+          "minimum": 99,
+          "title": "Wavelet Surrogates",
+          "type": "integer"
+        }
+      },
+      "title": "MhwLagsSpec",
       "type": "object"
     },
     "ResponseAggregationSpec": {
