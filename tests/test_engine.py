@@ -249,7 +249,7 @@ def test_the_panels_render_from_the_files_of_a_real_run(study):
     # only the sections with something to show (before/after and the heatwave analyses are there to say why they are off: this
     # study has no split date and no heatwave)
     assert at.radio[0].options == ["Data", "Time series", "Marine heatwaves", "Heatwaves and response", "Before / after",
-                                   "Correlations", "Stationarity"]
+                                   "Correlations", "Stationarity", "Regime shift"]
     assert [m.label for m in at.metric][:2] == ["Months with a measurement", "Period of the response"]
     at.radio[0].set_value("Stationarity").run()
     shown = " ".join(str(m.value) for m in at.markdown)
