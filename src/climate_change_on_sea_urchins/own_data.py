@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import chrome, step_response, step_run, step_site
+from . import chrome, demo, step_response, step_run, step_site
 
 STEPS = chrome.STEPS
 TOUR_KEY = "ccsu_tour"
@@ -25,16 +25,19 @@ def step_status(ctx) -> tuple[str, str, str]:
     return tuple("done" if d else "current" if i == first_open else "todo" for i, d in enumerate(done))
 
 
-def tour_hint(status: tuple[str, str, str], download_available: bool = True) -> str:
-    """What to do next in the guided example. A name in *stars* is the label of a button or choice of the steps."""
+def tour_hint(status: tuple[str, str, str], download_available: bool = True, demo: bool = False) -> str:
+    """What to do next in the guided example (`demo`: on the synthetic data of the demo). A name in *stars* is the label of a
+    button or choice of the steps."""
     if status[0] != "done" and not download_available:
-        return ("**Guided example, 1 of 3.** The download of the sea temperature is not available on this server, so the example "
-                "cannot go further here. The sea-urchin case, on the first page, shows complete results.")
+        return ("**Guided example, 1 of 3.** The download of the sea temperature is not available on this server: press "
+                f"*{step_site.DEMO_BUTTON}* to go on with synthetic data. The sea-urchin case, on the first page, shows complete "
+                "results.")
     if status[0] != "done":
         return ("**Guided example, 1 of 3.** Click on the sea on the map (or type a latitude and a longitude), give the site a "
                 "name and keep the suggested baseline; the optional fields can be left empty. Then type your Copernicus Marine username and password (a free account, "
                 "from marine.copernicus.eu) and press *Download the sea-surface temperature*: the download can take a few "
-                "minutes. No account? The sea-urchin case, on the first page, shows complete results without one.")
+                f"minutes. No account? Press *{step_site.DEMO_BUTTON}* to go through the steps with synthetic data, or open the sea-urchin "
+                "case, on the first page, for complete results.")
     if status[1] != "done":
         return (f"**Guided example, 2 of 3.** In step 2 choose *{step_response.SOURCE_TEST}*, keep the suggested values and "
                 "press *Generate the test series*: the tool makes a response that follows your site's temperature with a lag "
@@ -42,6 +45,10 @@ def tour_hint(status: tuple[str, str, str], download_available: bool = True) -> 
     if status[2] != "done":
         return ("**Guided example, 3 of 3.** In step 3 press *Run the analysis* and wait: the page follows the analysis as it "
                 "runs, step by step.")
+    if demo:
+        return ("**Guided example, done.** The first lines of the result say whether the known lag was found; below them, each "
+                "section of results shows one family of analyses, all on synthetic data. To use your own site and measurements, "
+                "press \"← Change choice\" at the top and choose \"Your own data\".")
     return ("**Guided example, done.** The first lines of the result say whether the known lag was found. Below them, each "
             "section of results shows one family of analyses; open the glossary for any word you do not know. To use your own "
             f"measurements, choose *{step_response.SOURCE_UPLOAD}* in step 2.")
@@ -66,5 +73,5 @@ def render(ctx) -> None:
         st.markdown(chrome.progress_html(status), unsafe_allow_html=True)
         if st.session_state.get(TOUR_KEY):
             with st.container(border=True):
-                st.info(tour_hint(status, step_site.acquisition_available()), icon="🧭")
+                st.info(tour_hint(status, step_site.acquisition_available(), demo.is_demo(ctx)), icon="🧭")
                 st.button(END_TOUR_BUTTON, on_click=_end_tour)
