@@ -1,6 +1,8 @@
 name: Verify download
 
 # Manual verification of ccsu-download-sst against the real Copernicus service (milestone M1.2).
+# The cases are in scripts/verify_download.py: Livorno, Pisa, an inland point, and since ADR-0026 the global
+# products (Black Sea, Atlantic, Pacific; with the third argument the monthly variables at the Atlantic point).
 # Runs by hand (workflow_dispatch) or when a pull request from this repository gets the label
 # `verifica-download`. It uses the repository's Copernicus secrets: they are given only to the step that
 # runs the script, which passes them to the download as arguments and checks they appear in no output.
