@@ -40,6 +40,7 @@ Outputs:
     results/cu_speciation_summary.json       — pre/post decomposition + literature-anchored cross-check
 """
 import json
+import re
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -107,17 +108,32 @@ def run(response=None, results=None):
     if response is None:
         response = default_response_spec()
     label = response.label  # display identity for output columns below
-    bio_col, bio_lit_col = f"{label}_bio", f"{label}_bio_lit"
 
     df_full, df_real, _, _ = load_data()
 
     d = df_real.dropna(subset=[RESPONSE_COL, "pH", "Temperature", "Salinity"]).copy()
     d = d[~d[IMPUTED_COL]].reset_index(drop=True)
 
+    out, summary = decompose(d, SPLIT_DATE, RESPONSE_COL, label)
+    out.to_csv(results / "cu_speciation_decomposition.csv", index=False)
+    with (results / "cu_speciation_summary.json").open("w") as f:
+        json.dump(summary, f, indent=2)
+
+    s = summary
+    print(f"✓ cu_speciation: nominal {label} decline {s['response_decline_nominal_pct']:.1f}% | "
+          f"geochemical share {s['geochemical_share_literature_pct']:.0f}% (lit) / {s['geochemical_share_carbonate_pct']:.0f}% (carbonate); "
+          f"residual biological decline {s['response_decline_corrected_literature_pct']:.1f}% "
+          f"(p={s['biological_residual_mannwhitney_p_literature']:.1e} lit, p={s['biological_residual_mannwhitney_p']:.1e} carbonate)")
+
+
+def decompose(d, split, resp_col, label):
+    """The decomposition on the months of `d` (a real measured response in `resp_col`, pH, Temperature, Salinity), with
+    the reference before `split`: the per-month table (columns of the response named from `label`) and the summary."""
+    bio_col, bio_lit_col = f"{label}_bio", f"{label}_bio_lit"
+
     # Carbonate ion the embryos experienced each assay month
     d["CO3"] = carbonate_ion(d["pH"].values, d["Temperature"].values, d["Salinity"].values)
 
-    split = SPLIT_DATE
     pre_mask = d["Datetime"] < split
     post_mask = ~pre_mask
 
@@ -129,25 +145,24 @@ def run(response=None, results=None):
     d["fCu_amplification"] = co3_ref / d["CO3"]
 
     # Free-Cu2+-equivalent ("biological") response: constant biology -> flat series.
-    d[bio_col] = d[RESPONSE_COL] * d["fCu_amplification"]
+    d[bio_col] = d[resp_col] * d["fCu_amplification"]
 
     # Independent literature-anchored correction (log-linear in pH).
     # amplification = fCu2+(t)/fCu2+(ref) = exp(S_pH * (pH_t - pH_ref)), with the
     # negative sensitivity S_pH this exceeds 1 when pH falls below the baseline.
     ph_ref = d.loc[pre_mask, "pH"].mean()
     d["fCu_amplification_lit"] = np.exp(LIT_SENSITIVITY * (d["pH"] - ph_ref))
-    d[bio_lit_col] = d[RESPONSE_COL] * d["fCu_amplification_lit"]
+    d[bio_lit_col] = d[resp_col] * d["fCu_amplification_lit"]
 
     # Output identity: response columns are named from the display label,
     # never RESPONSE_COL (see common.py) -- for Livorno label == "EC50", so
     # this file's columns are unchanged.
     out = d[["Datetime", "pH", "Temperature", "Salinity", "CO3",
              "fCu_amplification", "fCu_amplification_lit",
-             RESPONSE_COL, bio_col, bio_lit_col]].rename(columns={RESPONSE_COL: label})
-    out.to_csv(results / "cu_speciation_decomposition.csv", index=False)
+             resp_col, bio_col, bio_lit_col]].rename(columns={resp_col: label})
 
     # ---- Decomposition summary ----
-    ec50_pre, ec50_post = d.loc[pre_mask, RESPONSE_COL], d.loc[post_mask, RESPONSE_COL]
+    ec50_pre, ec50_post = d.loc[pre_mask, resp_col], d.loc[post_mask, resp_col]
     dec_nom = _decline_pct(ec50_pre, ec50_post)
 
     def geochem_share(col):
@@ -188,13 +203,138 @@ def run(response=None, results=None):
         "biological_residual_mannwhitney_p": float(p_bio_carb),
         "biological_residual_mannwhitney_p_literature": float(p_bio_lit),
     }
-    with (results / "cu_speciation_summary.json").open("w") as f:
-        json.dump(summary, f, indent=2)
+    return out, summary
 
-    print(f"✓ cu_speciation: nominal {label} decline {dec_nom:.1f}% | "
-          f"geochemical share {share_lit:.0f}% (lit) / {share_carb:.0f}% (carbonate); "
-          f"residual biological decline {dec_bio_lit:.1f}% "
-          f"(p={p_bio_lit:.1e} lit, p={p_bio_carb:.1e} carbonate)")
+
+# --- the generic engine (M1.9, ADR-0025, PROVISIONAL choices of M1-9-METODO §12; conditions of MILESTONE-M1 §6) -----------
+
+# Units recognised as a concentration (a rule of recognition, no conversion: the correction is a ratio, independent of the
+# scale). Written after normalisation: spaces and middle dots removed, µ/μ as u, a litre as L, "L-1" as "/L".
+CONCENTRATION_UNITS = frozenset({"ng/L", "ug/L", "mg/L", "g/L", "nmol/L", "umol/L", "mmol/L", "mol/L", "nM", "uM", "mM", "M",
+                                 "ug/kg", "mg/kg", "nmol/kg", "umol/kg"})
+AMBIGUOUS_UNITS = frozenset({"ppb", "ppm", "ppt"})
+MIN_MONTHS_PER_SIDE = 12
+WATER = {"other_natural_seawater": "natural seawater from elsewhere", "artificial_seawater": "artificial seawater"}
+# Range of the carbonate constants used (Lueker et al. 2000, K1 and K2): outside it carbonate_ion is an extrapolation.
+LUEKER_SALINITY = (19.0, 43.0)
+LUEKER_TEMPERATURE_C = (2.0, 35.0)
+
+
+def normalise_unit(unit: str) -> str:
+    u = "".join(unit.split()).replace("µ", "u").replace("μ", "u").replace("·", "").replace("⁻¹", "-1")
+    if "/" not in u and (m := re.fullmatch(r"(.+?)(L|l|kg)-1", u)):
+        u = f"{m.group(1)}/{m.group(2)}"
+    if "/" in u:
+        num, den = u.split("/", 1)
+        u = f"{num}/{'L' if den == 'l' else den}"
+    return u
+
+
+def unit_problem(unit: str) -> str | None:
+    """Why the unit is not a concentration this version recognises (never repeating what the study wrote), or None."""
+    u = normalise_unit(unit)
+    if u in CONCENTRATION_UNITS:
+        return None
+    if u.lower() in AMBIGUOUS_UNITS:
+        return ("the unit of the response is ppb, ppm or ppt, which do not say whether it is mass per mass or mass per "
+                "volume (in seawater the two differ by its density): declare it as, for example, ug/L or ug/kg")
+    return ("the unit of the response is not a concentration this version recognises (accepted: "
+            + ", ".join(sorted(CONCENTRATION_UNITS)) + ")")
+
+
+def conditions(response) -> list[str]:
+    """The conditions of MILESTONE-M1 §6 on the response (the copper, the variables and the split date are checked by the
+    registry): a lower value is worse, a concentration, assays in natural seawater of the site. The reasons, in this order."""
+    reasons = []
+    if response.adverse_direction != "decrease":
+        reasons.append("the correction applies to a copper concentration that produces an effect, where a lower value is "
+                       "worse; this study declares that a higher value is worse")
+    if (why := unit_problem(response.unit)) is not None:
+        reasons.append(why)
+    if response.assay_water is None:
+        reasons.append("the study does not declare in which water the assays were run (assay_water): the pH of the site is "
+                       "the pH of the assays only in natural seawater of the site")
+    elif response.assay_water != "site_natural_seawater":
+        reasons.append(f"the assays were run in {WATER[response.assay_water]}: the pH of the site is not the pH of the assays")
+    return reasons
+
+
+def run_in_study(run):
+    """The generic engine: the free-copper change the pH of the site predicts through the speciation of copper, the
+    response corrected for it, and the share of the decline of the response (a copper effect concentration) that this
+    change could explain, with Livorno's decomposition (`decompose`). It runs only under the conditions of `conditions`,
+    with at least MIN_MONTHS_PER_SIDE measured months with pH, temperature and salinity on each side of the split date,
+    and with temperature and salinity inside the range of the carbonate constants. The chemistry and the corrected series
+    are always reported; the share and the decline left once corrected only when the mean of the response falls after the
+    split date (MILESTONE-M1 §6): without a decline there is nothing to share out. The p values are descriptive and decide
+    nothing: one on the decline as measured, two on the corrected series (Bonferroni over 2), the latter with the share."""
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    response = run.response
+    reasons = conditions(response)
+    if reasons:
+        raise AnalysisNotApplicable("; ".join(reasons))
+    split = pd.Timestamp(response.split_date)
+    d = run.frames.real.dropna(subset=["response", "pH", "Temperature", "Salinity"]).reset_index(drop=True)
+    n_pre, n_post = int((d["Datetime"] < split).sum()), int((d["Datetime"] >= split).sum())
+    if min(n_pre, n_post) < MIN_MONTHS_PER_SIDE:
+        raise AnalysisNotApplicable(f"it needs at least {MIN_MONTHS_PER_SIDE} measured months with pH, temperature and "
+                                    f"salinity on each side of the split date, and the study has {n_pre} before and {n_post} after")
+    (s_lo, s_hi), (t_lo, t_hi) = LUEKER_SALINITY, LUEKER_TEMPERATURE_C
+    outside = ~d["Salinity"].between(s_lo, s_hi) | ~d["Temperature"].between(t_lo, t_hi)
+    if outside.any():
+        raise AnalysisNotApplicable(
+            f"the carbonate constants (Lueker et al. 2000) hold for salinity {s_lo:g}–{s_hi:g} and temperature {t_lo:g}–{t_hi:g} "
+            f"°C, and {int(outside.sum())} of the measured months fall outside (salinity {d['Salinity'].min():.1f}–"
+            f"{d['Salinity'].max():.1f}, temperature {d['Temperature'].min():.1f}–{d['Temperature'].max():.1f} °C)")
+    pre, post = d.loc[d["Datetime"] < split, "response"], d.loc[d["Datetime"] >= split, "response"]
+    decline = float(_decline_pct(pre, post))
+    p_decline = float(stats.mannwhitneyu(pre, post, alternative="greater")[1])
+    with np.errstate(divide="ignore", invalid="ignore"):            # the share has no meaning without a decline: withheld below
+        out, summary = decompose(d, split, "response", response.label)
+    share = decline > 0
+    if share:
+        summary["biological_residual_mannwhitney_p_bonferroni"] = min(1.0, 2 * summary["biological_residual_mannwhitney_p"])
+        summary["biological_residual_mannwhitney_p_literature_bonferroni"] = min(
+            1.0, 2 * summary["biological_residual_mannwhitney_p_literature"])
+    else:
+        for k in ("geochemical_share_carbonate_pct", "geochemical_share_literature_pct", "response_decline_corrected_carbonate_pct",
+                  "response_decline_corrected_literature_pct", "biological_residual_mannwhitney_p",
+                  "biological_residual_mannwhitney_p_literature"):
+            summary[k] = None
+        summary["biological_residual_mannwhitney_p_bonferroni"] = None
+        summary["biological_residual_mannwhitney_p_literature_bonferroni"] = None
+    before = out["Datetime"] < split
+    label = response.label
+    performed = 3 if share else 1
+    summary.update({
+        "share_reported": share,
+        "means_before_after": {k: [float(out.loc[before, c].mean()), float(out.loc[~before, c].mean())]
+                               for k, c in (("nominal", label), ("carbonate", f"{label}_bio"), ("literature", f"{label}_bio_lit"))},
+        "response_unit": response.unit, "adverse_direction": response.adverse_direction, "assay_water": response.assay_water,
+        "split_date": response.split_date, "split_date_basis": response.split_date_basis,
+        "nominal_decline_mannwhitney_p": p_decline,
+        "first_month": f"{d['Datetime'].min():%Y-%m}", "last_month": f"{d['Datetime'].max():%Y-%m}",
+        "alkalinity": f"{TA_REF_38 * 1e6:.0f} umol/kg at salinity 38, scaled with salinity",
+        "pH_scale": "total", "temperature": "monthly mean of the sea-surface temperature",
+        "literature_factor": {"free_cu_factor": LIT_FCU_FACTOR, "per_delta_pH": LIT_DELTA_PH},
+        "tests": {"declared": 3, "performed": performed,
+                  "not_performed": [] if share else [{"family": "decline of the corrected series", "tests": 2,
+                                                      "reason": "the response does not fall after the split date"}],
+                  "families": [
+                      {"name": "decline of the response (one-sided Mann-Whitney, before > after)", "tests": 1, "inferential": False,
+                       "correction": "none"},
+                      {"name": "decline of the corrected series (carbonate, literature)", "tests": 2 if share else 0,
+                       "inferential": False, "correction": "Bonferroni over 2"}]},
+    })
+    out.to_csv(run.out / "cu_speciation_decomposition.csv", index=False)
+    (run.out / "cu_speciation_summary.json").write_text(json.dumps(summary, indent=2))
+    notes = ["The temperature is the monthly mean of the sea-surface temperature; pH and salinity are those of the model "
+             "cell nearest the site, not measured in the assays. Organic complexation of copper is not modelled.",
+             "The Mann-Whitney p values compare autocorrelated months on the two sides of a split date: descriptive."]
+    if not share:
+        notes.append(f"The mean of the response does not fall after the split date ({-decline:+.1f}%): the share of a decline "
+                     "and the decline left once corrected are not reported; the chemistry and the corrected series are.")
+    return AnalysisOutcome(files=["cu_speciation_decomposition.csv", "cu_speciation_summary.json"], tests=performed, notes=notes)
 
 
 if __name__ == "__main__":

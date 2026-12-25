@@ -250,7 +250,7 @@ def test_the_panels_render_from_the_files_of_a_real_run(study):
     # events analyses are off for this short study, and said there)
     grouped = panels.by_section(json.loads((out / "analyses.json").read_text())["analyses"])
     assert at.radio[0].options == [s for s in panels.SECTIONS if s in ("Data", "Marine heatwaves") or grouped[s]]
-    assert {"Time series", "Heatwaves and response", "Before / after", "Correlations", "Stationarity"} <= set(at.radio[0].options)
+    assert {"Time series", "Heatwaves and response", "Before / after", "Correlations", "Stationarity", "Regime shift"} <= set(at.radio[0].options)
     assert "Forecast" not in at.radio[0].options
     assert [m.label for m in at.metric][:2] == ["Months with a measurement", "Period of the response"]
     at.radio[0].set_value("Stationarity").run()

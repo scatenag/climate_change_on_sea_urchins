@@ -103,7 +103,7 @@ def test_the_declared_variables_cover_the_environment_columns_the_module_names(a
 
 @pytest.mark.parametrize("analysis", [a for a in ANALYSES if a.module], ids=lambda a: a.id)
 def test_what_the_module_reads_is_declared_and_what_is_declared_is_read(analysis):
-    src = _source(analysis)
+    src = _source(analysis).replace("mhw_climatology", "")       # the study's baseline years are not the heatwaves
     heat = "mhw_" in src or "MHW_COLS" in src or "load_mhw_annual" in src
     assert analysis.needs.heatwaves == heat, f"{analysis.id}: heatwaves declared {analysis.needs.heatwaves}, source reads them {heat}"
     reads_trials = "load_ec50_raw" in src
@@ -219,7 +219,8 @@ def test_the_generic_analysis_itself_is_off_when_the_study_has_no_daily_sst():
 
 
 def test_a_note_about_a_fixed_choice_travels_with_the_state():
-    assert "24" in (_state(evaluate(**EVERYTHING), "thermal_legacy")["note"] or "")
+    assert "2600" in (_state(evaluate(**EVERYTHING), "cu_speciation")["note"] or "")
+    assert _state(evaluate(**EVERYTHING), "thermal_legacy")["note"] is None          # its threshold is declared in the study now
     assert "fixed" in (_state(evaluate(**EVERYTHING), "forecast")["note"] or "")
     assert _state(evaluate(**EVERYTHING), "mhw_lag_annual")["note"] is None
 
@@ -229,7 +230,7 @@ def test_the_document_is_plain_data_with_the_outputs_and_no_path():
     assert doc["format"] == 1 and doc["machine"] == {"r_available": True} and len(doc["analyses"]) == len(ANALYSES)
     assert all("/" not in f and ".." not in f for a in doc["analyses"] for f in a["outputs"])      # names, never paths
     row = next(a for a in doc["analyses"] if a["id"] == "cu_speciation")
-    assert row["outputs"] == ["cu_speciation_decomposition.csv", "cu_speciation_summary.json"] and row["status"] == "pending"
+    assert row["outputs"] == ["cu_speciation_decomposition.csv", "cu_speciation_summary.json"] and row["status"] == "runs"
 
 
 def test_needs_are_data_that_cannot_be_extended_by_a_typo():
@@ -265,7 +266,7 @@ def _off(states):
 
 def test_the_contaminant_is_compared_without_regard_to_case_or_spaces():
     for name in ("Copper", " COPPER ", "copper"):
-        assert _state(evaluate(**{**EVERYTHING, "contaminant": name}), "cu_speciation")["status"] == "pending", name
+        assert _state(evaluate(**{**EVERYTHING, "contaminant": name}), "cu_speciation")["status"] == "runs", name
 
 
 def test_a_loaded_study_gives_the_same_states_as_the_values_it_holds():

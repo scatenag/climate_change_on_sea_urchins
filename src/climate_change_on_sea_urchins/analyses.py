@@ -80,7 +80,6 @@ class Analysis:
 NOTE_ID = "it orders the individual determinations on their date and an ID column, which the study format has no field for yet"
 NOTE_LAGS = "its lags go to 12, fixed in the code, not the study's maximum lag"
 
-_ALL = VARIABLES
 ANALYSES: tuple[Analysis, ...] = (
     Analysis("ccf_sst_anomaly", "Lagged correlation of the SST anomaly with the response (first differences)",
              Needs(daily_sst=True), ("ccf.csv",), in_command=True),
@@ -117,11 +116,12 @@ ANALYSES: tuple[Analysis, ...] = (
              note=NOTE_LAGS + "; its summer is June to August (northern hemisphere); its severe-event arm reports how many events fall after the split date"),
     Analysis("cu_speciation", "Copper speciation: share of the decline that a change of pH can explain",
              Needs(variables=("ph", "salinity", "temperature"), split_date=True, contaminant="copper"),
-             ("cu_speciation_decomposition.csv", "cu_speciation_summary.json"), module="cu_speciation",
-             note="it uses a fixed alkalinity of the Mediterranean, and does not read the response's nature, adverse direction or unit"),
+             ("cu_speciation_decomposition.csv", "cu_speciation_summary.json"), module="cu_speciation", in_command=True,
+             note="it uses a fixed alkalinity of the Mediterranean (2600 µmol/kg at salinity 38, scaled with salinity) and a "
+                  "literature factor of 2.3 times more free copper for 0.4 pH units less"),
     Analysis("thermal_legacy", "Cumulative thermal dose above a stress threshold", Needs(daily_sst=True),
              ("thermal_legacy.csv", "thermal_legacy_summary.json", "thermal_threshold_sensitivity.csv"), module="thermal_legacy",
-             note="its stress threshold (24 °C) is fixed in the code, chosen for one species; a study would have to declare its own"),
+             in_command=True),
     Analysis("regime_shift", "Environmental index, breaks of each series and early-warning signals", Needs(heatwaves=True),
              ("regime_shift_changepoints.csv", "regime_shift_stress_index.csv", "regime_shift_summary.json"), module="regime_shift",
              in_command=True),

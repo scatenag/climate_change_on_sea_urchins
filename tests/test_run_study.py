@@ -500,7 +500,7 @@ def test_a_run_writes_the_state_of_every_analysis_for_the_study(tmp_path, monkey
         assert states[off]["status"] == "not_applicable" and states[off]["reasons"], off
     assert any("pH" in r for r in states["cu_speciation"]["reasons"]) and any("copper" in r for r in states["cu_speciation"]["reasons"])
     assert any("Rscript" in r for r in states["dlnm"]["reasons"])
-    assert states["thermal_legacy"]["status"] == "pending"
+    assert states["thermal_legacy"]["status"] in ("runs", "not_applicable")
     # run by the command, and off for this study's data (six years, no heatwave): its own check, with the reason
     assert states["mhw_lag_annual"]["status"] == "not_applicable" and states["mhw_lag_annual"]["reasons"]
     assert states["changepoint"]["status"] == "runs"               # in the command (M1.9): its monthly test needs the response only
