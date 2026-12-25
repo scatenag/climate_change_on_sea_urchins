@@ -210,7 +210,9 @@ def test_a_conversion_named_in_the_catalogue_is_applied_once(monkeypatch):
     assert r.manifest["conversion"] == {"name": "test doubling", "factor": 2.0}
 
 
-def test_a_site_outside_the_domain_of_this_product_is_refused_before_any_request():
+def test_a_site_outside_the_domain_of_this_product_is_refused_before_any_request(monkeypatch):
+    # since ADR-0026 the point takes the global pH (tests/test_world_coverage.py): here the entry keeps its own product only
+    monkeypatch.setitem(catalog.CATALOG, "ph_monthly", catalog.get("ph_monthly").model_copy(update={"other_sources": ()}))
     client = FakeMonthlyClient()
     west = SiteSpec(id="w", lat=43.0, lon=-5.8, name="West", bbox_delta=0.1)            # inside the physics product, outside the BGC one
     with pytest.raises(SiteError, match=r"West.*outside"):
