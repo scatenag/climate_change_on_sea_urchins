@@ -59,11 +59,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Family F6 of the engine (M1.9, ADR-0025, PROVISIONAL): `forecast` and `dlnm` run in `ccsu-run-study`, each with its panel
   ("Forecast", "Heatwaves and response"). The forecast is off unless the study declares `analysis.forecast` (exogenous variables,
   horizon, scenarios as change per decade from the recent monthly climatology, with their source); persistence and trend continuation
-  are always added, the model is a constant, two annual harmonics and AR(1) errors on the measured months only, with a rolling-origin
-  skill against the monthly means; it is a projection under the scenarios, not a prediction. The DLNM runs `r/dlnm_study.R` (shipped
-  in the package) on the study's own files: cross-basis 3×3 by default (`analysis.dlnm`), a missing heatwave month stays missing,
-  measured months only, one likelihood-ratio test; off with its reason when R or the packages `dlnm`/`mgcv` are missing or the data
-  are short. Livorno's forecast and R script are unchanged.
+  are always added, the model is a constant, two annual harmonics and AR(1) errors on the measured months only, with intervals that
+  include the uncertainty of its parameters and a rolling-origin skill against the monthly means (an upper bound); it is a
+  projection under the scenarios, not a prediction. The DLNM runs `r/dlnm_study.R` (shipped in the package) on the study's own
+  files: cross-basis 3×3 by default (`analysis.dlnm`, 9 columns), a missing heatwave month stays missing, measured months only, one
+  likelihood-ratio test with its p from circular time shifts of the exposure (`analysis.dlnm.surrogates`, seed `analysis.seed`); off
+  with its reason when R or the packages `dlnm`/`mgcv` are missing or the data are short. The app's analysis process gets the R
+  libraries of the app and one thread for the numerical libraries. Livorno's forecast and R script are unchanged.
 - M1.9, family F5 (dose and chemistry, ADR-0025, PROVISIONAL choices): `thermal_legacy` and `cu_speciation` run in the engine of
   `ccsu-run-study`, each with its panel under "Regime shift" (the charts of the case's dashboard: per-window table and bars with both
   tests, detrended scatter, dose series with the response, threshold sensitivity; the four numbers of the decomposition, measured and
