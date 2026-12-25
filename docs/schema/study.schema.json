@@ -19,6 +19,10 @@
           "title": "Seed",
           "type": "integer"
         },
+        "thermal_dose": {
+          "$ref": "#/$defs/ThermalDoseSpec",
+          "description": "The cumulative thermal dose (generic engine)."
+        },
         "alpha": {
           "default": 0.05,
           "description": "The significance level the texts and verdicts of the generic engine use.",
@@ -40,6 +44,12 @@
         "correlations": {
           "$ref": "#/$defs/CorrelationsSpec"
         },
+        "sea": {
+          "$ref": "#/$defs/SeaSpec"
+        },
+        "annual": {
+          "$ref": "#/$defs/AnnualSpec"
+        },
         "dlnm": {
           "$ref": "#/$defs/DlnmSpec"
         },
@@ -57,6 +67,53 @@
         }
       },
       "title": "AnalysisSpec",
+      "type": "object"
+    },
+    "AnnualSpec": {
+      "additionalProperties": false,
+      "description": "The annual analyses of the generic engine (`mhw_lag_annual`, M1.9, PROVISIONAL): which years, how many measured\nmonths make a year of the response, and the lags in years.",
+      "properties": {
+        "years": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[first, last] year of the response; absent: every complete year (the daily SST covers it in full) with enough measured months.",
+          "title": "Years"
+        },
+        "min_response_months": {
+          "default": 6,
+          "description": "Measured months a year of the response needs.",
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Min Response Months",
+          "type": "integer"
+        },
+        "max_lag_years": {
+          "default": 3,
+          "description": "Lags 0..max_lag_years are tested.",
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Max Lag Years",
+          "type": "integer"
+        }
+      },
+      "title": "AnnualSpec",
       "type": "object"
     },
     "ContaminantSpec": {
@@ -639,6 +696,24 @@
           ],
           "default": null
         },
+        "assay_water": {
+          "anyOf": [
+            {
+              "enum": [
+                "site_natural_seawater",
+                "other_natural_seawater",
+                "artificial_seawater"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The water the assays were run in. The copper speciation of the generic engine runs only with natural seawater of the site (the pH of the site is then the pH of the assays); absent: not declared.",
+          "title": "Assay Water"
+        },
         "split_date_basis": {
           "anyOf": [
             {
@@ -666,6 +741,30 @@
         "source"
       ],
       "title": "ResponseSpec",
+      "type": "object"
+    },
+    "SeaSpec": {
+      "additionalProperties": false,
+      "description": "The superposed epoch analysis around the heatwave peaks (`mhw_lag_extra` in the generic engine, M1.9, PROVISIONAL).",
+      "properties": {
+        "lags_before_months": {
+          "default": 6,
+          "description": "Months before the peak in the composite; the months after it are `max_lag_months`.",
+          "maximum": 12,
+          "minimum": 0,
+          "title": "Lags Before Months",
+          "type": "integer"
+        },
+        "bootstrap": {
+          "default": 999,
+          "description": "Random draws of the seasonal null (the same calendar month of another year, one per event).",
+          "maximum": 9999,
+          "minimum": 199,
+          "title": "Bootstrap",
+          "type": "integer"
+        }
+      },
+      "title": "SeaSpec",
       "type": "object"
     },
     "SiteSpec": {
@@ -725,6 +824,128 @@
         "missing_months"
       ],
       "title": "TemperatureCovariateSpec",
+      "type": "object"
+    },
+    "ThermalDoseSpec": {
+      "additionalProperties": false,
+      "description": "Choices of the cumulative thermal dose (thermal_legacy in the generic engine, M1-9-METODO \u00a713, PROVISIONAL).",
+      "properties": {
+        "threshold": {
+          "description": "Default: the MMM of the baseline (climatology_mmm, offset 0).",
+          "discriminator": {
+            "mapping": {
+              "climatology_mmm": "#/$defs/ThermalThresholdMMM",
+              "declared": "#/$defs/ThermalThresholdDeclared"
+            },
+            "propertyName": "method"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ThermalThresholdMMM"
+            },
+            {
+              "$ref": "#/$defs/ThermalThresholdDeclared"
+            }
+          ],
+          "title": "Threshold"
+        },
+        "windows_months": {
+          "default": [
+            12,
+            24,
+            36
+          ],
+          "description": "Trailing windows (months, whole years) the dose is summed over; two tests each.",
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Windows Months",
+          "type": "array"
+        },
+        "min_window_coverage": {
+          "default": 1.0,
+          "description": "Share of a window's days the daily SST must cover; below it the dose of that month is missing.",
+          "maximum": 1.0,
+          "minimum": 0.5,
+          "title": "Min Window Coverage",
+          "type": "number"
+        },
+        "sensitivity_offsets_degC": {
+          "default": [
+            -2.0,
+            -1.0,
+            0.0,
+            1.0,
+            2.0
+          ],
+          "description": "Thresholds around the chosen one (0 included), at every window (descriptive).",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 11,
+          "minItems": 1,
+          "title": "Sensitivity Offsets Degc",
+          "type": "array"
+        }
+      },
+      "title": "ThermalDoseSpec",
+      "type": "object"
+    },
+    "ThermalThresholdDeclared": {
+      "additionalProperties": false,
+      "description": "A threshold the study declares (for example a physiological threshold of the species), with its source.",
+      "properties": {
+        "method": {
+          "const": "declared",
+          "title": "Method",
+          "type": "string"
+        },
+        "value_degC": {
+          "maximum": 40,
+          "minimum": -2,
+          "title": "Value Degc",
+          "type": "number"
+        },
+        "source": {
+          "description": "Where the value comes from (a reference): text shown with the results, never interpreted.",
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "value_degC",
+        "source"
+      ],
+      "title": "ThermalThresholdDeclared",
+      "type": "object"
+    },
+    "ThermalThresholdMMM": {
+      "additionalProperties": false,
+      "description": "The threshold of the thermal dose from the site's own SST: the maximum of the monthly-mean climatology of the\nbaseline years (MMM, the reference value of NOAA Coral Reef Watch) plus an offset. A threshold of the site, not of\nthe species.",
+      "properties": {
+        "method": {
+          "const": "climatology_mmm",
+          "title": "Method",
+          "type": "string"
+        },
+        "offset_degC": {
+          "default": 0.0,
+          "description": "Added to the MMM.",
+          "maximum": 5,
+          "minimum": -5,
+          "title": "Offset Degc",
+          "type": "number"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "ThermalThresholdMMM",
       "type": "object"
     },
     "VariableSpec": {

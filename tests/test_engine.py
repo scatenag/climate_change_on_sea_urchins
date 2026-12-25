@@ -246,10 +246,10 @@ def test_the_panels_render_from_the_files_of_a_real_run(study):
               f"panels.render_sections(out, states)\n")
     at = AppTest.from_string(script, default_timeout=60).run()
     assert not at.exception, [e.value for e in at.exception]
-    # only the sections with something to show: a panel, or an analysis that is off for this study with its reason (before/after:
-    # this study has no split date; the forecast is not asked for; the DLNM has too few months or no R here)
+    # only the sections with something to show (before/after is there to say why it is off: this study has no split date; the
+    # events analyses and the DLNM are off for this short study, and said there; the forecast is not asked for)
     assert at.radio[0].options == ["Data", "Time series", "Marine heatwaves", "Heatwaves and response", "Before / after",
-                                   "Correlations", "Stationarity", "Forecast"]
+                                   "Correlations", "Stationarity", "Regime shift", "Forecast"]
     assert [m.label for m in at.metric][:2] == ["Months with a measurement", "Period of the response"]
     at.radio[0].set_value("Stationarity").run()
     shown = " ".join(str(m.value) for m in at.markdown)

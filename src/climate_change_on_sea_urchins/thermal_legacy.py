@@ -95,20 +95,97 @@ SENSITIVITY_DOSE_WINDOW_MONTHS = 24  # the window thermal_legacy_summary.json's
                                      # own verdict found robust to both tests
 
 
-def _thermal_dose(sst, assay_date, dose_window_months, thr):
+def _thermal_dose(sst, assay_date, dose_window_months, thr, min_coverage=None):
     """Degree-days above `thr` over the `dose_window_months` before `assay_date`,
-    normalised to a per-year rate so windows of different length are comparable."""
+    normalised to a per-year rate so windows of different length are comparable.
+
+    `min_coverage` None (Livorno): normalised on the nominal window, whatever part of it
+    the daily SST covers. A number (the generic engine): the share of the window's days
+    that must have a temperature, else the dose is missing (NaN); when enough are there
+    the sum is scaled up to the nominal window."""
     start = assay_date - pd.DateOffset(months=dose_window_months)
     m = (sst["Datetime"] > start) & (sst["Datetime"] <= assay_date)
     exc = (sst.loc[m, "Temperature"] - thr).clip(lower=0)
-    return exc.sum() / dose_window_months * 12.0
+    if min_coverage is None:
+        return exc.sum() / dose_window_months * 12.0
+    nominal = (assay_date - start).days
+    covered = int(exc.notna().sum())
+    if covered < min_coverage * nominal:
+        return np.nan
+    return exc.sum() * nominal / covered / dose_window_months * 12.0
+
+
+def doses(dates, sst, dose_window_months, thr, min_coverage=None):
+    """The thermal dose of each assay date (`_thermal_dose`)."""
+    return dates.apply(lambda d: _thermal_dose(sst, d, dose_window_months, thr, min_coverage)).values
+
+
+def detrend(x, t):
+    """Residuals of x against a linear trend in t."""
+    return x - np.polyval(np.polyfit(t, x, 1), t)
 
 
 def _detrended_corr(x, y, t):
-    rx = x - np.polyval(np.polyfit(t, x, 1), t)
-    ry = y - np.polyval(np.polyfit(t, y, 1), t)
+    rx = detrend(x, t)
+    ry = detrend(y, t)
     r, p = stats.spearmanr(rx, ry)
     return float(r), float(p)
+
+
+def window_row(dose, y, t):
+    """The tests of one window: raw and detrended Spearman of dose and response, the
+    dose-time collinearity and VIF, and the nested OLS (response ~ time vs response ~
+    time + dose) with the partial p of the dose."""
+    raw_r, raw_p = stats.spearmanr(dose, y)
+    det_r, det_p = _detrended_corr(dose, y, t)
+    collin = float(stats.spearmanr(dose, t)[0])
+    # Variance inflation factor for a two-predictor (time, dose) model:
+    # exact from the collinearity above, VIF = 1/(1-r^2) -- do not
+    # recompute r with a different "time" (e.g. row index instead of
+    # date), which shifts VIF materially.
+    vif = float(np.float64(1.0) / (1.0 - collin ** 2))
+
+    X_t = sm.add_constant(t)
+    X_td = sm.add_constant(np.column_stack([t, dose]))
+    r2_t = sm.OLS(y, X_t).fit().rsquared
+    fit_td = sm.OLS(y, X_td).fit()
+    return {
+        "raw_spearman_r": float(raw_r), "raw_p": float(raw_p),
+        "detrended_spearman_r": det_r, "detrended_p": det_p,
+        "dose_time_collinearity": collin,
+        "vif": vif,
+        "r2_time_only": float(r2_t),
+        "r2_time_plus_dose": float(fit_td.rsquared),
+        "delta_r2": float(fit_td.rsquared - r2_t),
+        "dose_coef_given_time": float(fit_td.params[2]),
+        "partial_p_dose_given_time": float(fit_td.pvalues[2]),
+    }
+
+
+def classify(res, adverse_sign, alpha=0.05):
+    """BH-FDR and Bonferroni over the windows, on both tests, and the windows robust (both
+    tests clear Bonferroni in the adverse direction: more dose, worse response), suggestive
+    (rank test only) and not surviving. `adverse_sign` -1 when a lower response is worse."""
+    res["p_fdr"] = multipletests(res["detrended_p"], method="fdr_bh")[1]
+    res["p_bonferroni"] = multipletests(res["detrended_p"], method="bonferroni")[1]
+    res["partial_p_fdr"] = multipletests(res["partial_p_dose_given_time"], method="fdr_bh")[1]
+    res["partial_p_bonferroni"] = multipletests(res["partial_p_dose_given_time"], method="bonferroni")[1]
+
+    correct_sign = (adverse_sign * res["detrended_spearman_r"] > 0) & (adverse_sign * res["dose_coef_given_time"] > 0)
+    rank_survives = correct_sign & (res["p_bonferroni"] < alpha)
+    ols_survives = correct_sign & (res["partial_p_bonferroni"] < alpha)
+
+    robust = sorted(int(w) for w in res.loc[rank_survives & ols_survives, "window_months"])
+    suggestive = sorted(int(w) for w in res.loc[rank_survives & ~ols_survives, "window_months"])
+    not_surviving = sorted(int(w) for w in res["window_months"] if w not in robust and w not in suggestive)
+
+    if robust:
+        verdict = "supported_all_windows" if not (suggestive or not_surviving) else "supported_narrow_window"
+    elif suggestive:
+        verdict = "suggestive_not_cross_validated"
+    else:
+        verdict = "consistent_but_not_separable_from_trend"
+    return robust, suggestive, not_surviving, verdict
 
 
 def run(response=None, results=None, window=None):
@@ -132,35 +209,9 @@ def run(response=None, results=None, window=None):
     rows = []
     for win in DOSE_WINDOWS_MONTHS:
         col = f"dose_{int(THRESHOLD_C)}C_{win}m"
-        dose = real["Datetime"].apply(lambda d: _thermal_dose(sst, d, win, THRESHOLD_C)).values
+        dose = doses(real["Datetime"], sst, win, THRESHOLD_C)
         out[col] = dose
-
-        raw_r, raw_p = stats.spearmanr(dose, y)
-        det_r, det_p = _detrended_corr(dose, y, t)
-        collin = float(stats.spearmanr(dose, t)[0])
-        # Variance inflation factor for a two-predictor (time, dose) model:
-        # exact from the collinearity above, VIF = 1/(1-r^2) -- do not
-        # recompute r with a different "time" (e.g. row index instead of
-        # date), which shifts VIF materially.
-        vif = float(1.0 / (1.0 - collin ** 2))
-
-        X_t = sm.add_constant(t)
-        X_td = sm.add_constant(np.column_stack([t, dose]))
-        r2_t = sm.OLS(y, X_t).fit().rsquared
-        fit_td = sm.OLS(y, X_td).fit()
-
-        rows.append({
-            "window_months": win,
-            "raw_spearman_r": float(raw_r), "raw_p": float(raw_p),
-            "detrended_spearman_r": det_r, "detrended_p": det_p,
-            "dose_time_collinearity": collin,
-            "vif": vif,
-            "r2_time_only": float(r2_t),
-            "r2_time_plus_dose": float(fit_td.rsquared),
-            "delta_r2": float(fit_td.rsquared - r2_t),
-            "dose_coef_given_time": float(fit_td.params[2]),
-            "partial_p_dose_given_time": float(fit_td.pvalues[2]),
-        })
+        rows.append({"window_months": win, **window_row(dose, y, t)})
 
     out.to_csv(results / "thermal_legacy.csv", index=False)
     res = pd.DataFrame(rows)
@@ -174,26 +225,9 @@ def run(response=None, results=None, window=None):
     # versa) is a fragile, method-dependent result, not a cross-validated one
     # (caught 2026-07-30 when the initial Spearman-only 36-month "survivor"
     # turned out to fail the OLS partial test even uncorrected, p=0.072).
-    res["p_fdr"] = multipletests(res["detrended_p"], method="fdr_bh")[1]
-    res["p_bonferroni"] = multipletests(res["detrended_p"], method="bonferroni")[1]
-    res["partial_p_fdr"] = multipletests(res["partial_p_dose_given_time"], method="fdr_bh")[1]
-    res["partial_p_bonferroni"] = multipletests(res["partial_p_dose_given_time"], method="bonferroni")[1]
+    # Livorno's response is worse when lower (adverse sign -1): the expected sign is negative.
+    robust, suggestive, not_surviving, verdict = classify(res, adverse_sign=-1, alpha=0.05)
     rows = res.to_dict("records")
-
-    correct_sign = (res["detrended_spearman_r"] < 0) & (res["dose_coef_given_time"] < 0)
-    rank_survives = correct_sign & (res["p_bonferroni"] < 0.05)
-    ols_survives = correct_sign & (res["partial_p_bonferroni"] < 0.05)
-
-    robust = sorted(int(w) for w in res.loc[rank_survives & ols_survives, "window_months"])
-    suggestive = sorted(int(w) for w in res.loc[rank_survives & ~ols_survives, "window_months"])
-    not_surviving = sorted(int(w) for w in res["window_months"] if w not in robust and w not in suggestive)
-
-    if robust:
-        verdict = "supported_all_windows" if not (suggestive or not_surviving) else "supported_narrow_window"
-    elif suggestive:
-        verdict = "suggestive_not_cross_validated"
-    else:
-        verdict = "consistent_but_not_separable_from_trend"
 
     def _fmt(ws):
         return ", ".join(f"{w}m" for w in ws) if ws else "none"
@@ -239,24 +273,36 @@ def run(response=None, results=None, window=None):
     run_threshold_sensitivity(results=results, window=window)  # Table S2 -- see its own docstring
 
 
-def _sensitivity_row(real, sst, t, y, dose_window_months, thr):
+def sensitivity_row(dose, t, y, dose_window_months, thr, primary):
     """detrended Spearman + nested-OLS partial test for one (window,
-    threshold) pair -- same two tests as run()'s per-window loop, factored
-    out separately (not shared with it) so run()'s own logic/output stays
-    untouched. See module docstring for the two outputs."""
-    dose = real["Datetime"].apply(lambda d: _thermal_dose(sst, d, dose_window_months, thr)).values
+    threshold) pair -- the same two tests as run()'s per-window loop.
+    See module docstring for the two outputs."""
     det_r, det_p = _detrended_corr(dose, y, t)
     X_td = sm.add_constant(np.column_stack([t, dose]))
     fit_td = sm.OLS(y, X_td).fit()
     return {
         "threshold_C": thr,
-        "is_primary_threshold": thr == THRESHOLD_C,
+        "is_primary_threshold": thr == primary,
         "window_months": dose_window_months,
         "detrended_spearman_r": det_r,
         "detrended_p": det_p,
         "dose_coef_given_time": float(fit_td.params[2]),
         "partial_p_dose_given_time": float(fit_td.pvalues[2]),
     }
+
+
+def _sensitivity_row(real, sst, t, y, dose_window_months, thr):
+    dose = doses(real["Datetime"], sst, dose_window_months, thr)
+    return sensitivity_row(dose, t, y, dose_window_months, thr, THRESHOLD_C)
+
+
+def sensitivity_survival(res, adverse_sign, alpha=0.05):
+    """Bonferroni over the thresholds of one window, and whether both tests clear it in the adverse direction."""
+    res["p_bonferroni"] = multipletests(res["detrended_p"], method="bonferroni")[1]
+    res["partial_p_bonferroni"] = multipletests(res["partial_p_dose_given_time"], method="bonferroni")[1]
+    correct_sign = (adverse_sign * res["detrended_spearman_r"] > 0) & (adverse_sign * res["dose_coef_given_time"] > 0)
+    res["bonferroni_survives"] = correct_sign & (res["p_bonferroni"] < alpha) & (res["partial_p_bonferroni"] < alpha)
+    return res
 
 
 def run_threshold_sensitivity(*, results, window=None, thresholds=THRESHOLD_SENSITIVITY_C,
@@ -275,18 +321,216 @@ def run_threshold_sensitivity(*, results, window=None, thresholds=THRESHOLD_SENS
     y = real[RESPONSE_COL].values
 
     res = pd.DataFrame([_sensitivity_row(real, sst, t, y, dose_window_months, thr) for thr in thresholds])
-
-    res["p_bonferroni"] = multipletests(res["detrended_p"], method="bonferroni")[1]
-    res["partial_p_bonferroni"] = multipletests(res["partial_p_dose_given_time"], method="bonferroni")[1]
-
-    correct_sign = (res["detrended_spearman_r"] < 0) & (res["dose_coef_given_time"] < 0)
-    res["bonferroni_survives"] = correct_sign & (res["p_bonferroni"] < 0.05) & (res["partial_p_bonferroni"] < 0.05)
+    res = sensitivity_survival(res, adverse_sign=-1, alpha=0.05)
 
     res.to_csv(results / "thermal_threshold_sensitivity.csv", index=False)
 
     survived = ", ".join(f"{int(t)}C" for t in res.loc[res["bonferroni_survives"], "threshold_C"])
     print(f"✓ thermal_threshold_sensitivity ({dose_window_months}m window, {len(thresholds)} thresholds): "
           f"Bonferroni-survives={survived or 'none'}")
+
+
+# --- the generic engine (M1.9, ADR-0025, PROVISIONAL choices of M1-9-METODO §13) ------------------------------------------
+
+MIN_ASSAYS = 30          # assays with the window covered: OLS with 3 parameters and a detrended Spearman need this many
+MIN_YEARS_ABOVE = 2      # distinct years with a day above the threshold: otherwise the dose is 0 almost everywhere
+
+
+def climatology_mmm(sst, baseline):
+    """The maximum of the monthly-mean climatology (MMM) of the daily SST over the baseline years: for each calendar month
+    the mean of its monthly means, then the largest of the twelve (the reference value of NOAA Coral Reef Watch, Liu et al.
+    2003; the dose here is not their Degree Heating Weeks). Returns (MMM, its calendar month, the twelve monthly means);
+    None when a calendar month has no value."""
+    b = sst[(sst["Datetime"].dt.year >= baseline[0]) & (sst["Datetime"].dt.year <= baseline[1])].dropna(subset=["Temperature"])
+    monthly = b.groupby([b["Datetime"].dt.year.rename("year"), b["Datetime"].dt.month.rename("month")])["Temperature"].mean()
+    clim = monthly.groupby(level="month").mean()
+    if len(clim) < 12:
+        return None
+    return float(clim.max()), int(clim.idxmax()), {int(m): float(v) for m, v in clim.items()}
+
+
+def years_above(sst, thr, start, end):
+    """The calendar years with at least one day above `thr` in (start, end]."""
+    s = sst[(sst["Datetime"] > start) & (sst["Datetime"] <= end)]
+    return sorted(int(y) for y in s.loc[s["Temperature"] > thr, "Datetime"].dt.year.unique())
+
+
+def engine_tests(dose, y, t):
+    """The two tests of the generic engine, with p values that allow for autocorrelation (Livorno's ordinary ones reject
+    far more than alpha under an autocorrelated null): the detrended Spearman with its p from the effective number of
+    pairs (Pyper & Peterman 1998, `correlations.spearman_effective`), and the partial coefficient of the dose given time in
+    a regression with AR(1) errors (feasible GLS, statsmodels GLSAR, iterated), on the measured months in date order."""
+    from .correlations import spearman_effective
+    rank = spearman_effective(detrend(dose, t), detrend(y, t))
+    fit = sm.GLSAR(y, sm.add_constant(np.column_stack([t, dose])), rho=1).iterative_fit(maxiter=10)
+    return {"detrended_spearman_r": rank["spearman_r"], "detrended_p": rank["p_value"], "detrended_n_eff": rank["n_eff"],
+            "dose_coef_given_time": float(fit.params[2]), "partial_p_dose_given_time": float(fit.pvalues[2]),
+            "ar1_rho": float(fit.model.rho[0])}
+
+
+def opposite_windows(res, adverse_sign, alpha):
+    """The windows where a test clears Bonferroni with more dose going with a BETTER response (the other way round)."""
+    wrong_rank = (adverse_sign * res["detrended_spearman_r"] < 0) & (res["p_bonferroni"] < alpha)
+    wrong_partial = (adverse_sign * res["dose_coef_given_time"] < 0) & (res["partial_p_bonferroni"] < alpha)
+    return sorted(int(w) for w in res.loc[wrong_rank | wrong_partial, "window_months"])
+
+
+def engine_verdict(robust, suggestive, opposite, tested):
+    """A neutral name of what the windows show."""
+    if robust:
+        return "robust_in_every_window" if len(robust) == len(tested) else "robust_in_some_windows"
+    if suggestive:
+        return "rank_test_only"
+    if opposite:
+        return "significant_in_the_opposite_direction"
+    return "no_window_significant"
+
+
+def run_in_study(run):
+    """The generic engine: the cumulative thermal dose above the study's threshold over each declared trailing window,
+    against the response, beyond the shared time trend. The threshold is declared (`analysis.thermal_dose.threshold`), by
+    default the site's MMM of the baseline (not a threshold of the species). A dose is missing when the daily SST covers
+    less than `min_window_coverage` of its window; a window is tested on the assays where it is covered, with at least
+    MIN_ASSAYS of them. Two tests per window (`engine_tests`), Bonferroni and BH over the windows tested; robust only when
+    both clear Bonferroni with more dose going with a worse response (the study's adverse direction); a window that clears
+    it the other way round is said as such. The thresholds around it (`sensitivity_offsets_degC`) at every window tested:
+    descriptive."""
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    cfg = run.spec.analysis.thermal_dose
+    sign = run.adverse_sign
+    clim = run.spec.mhw_climatology
+    baseline = (clim.baseline_start_year, clim.baseline_end_year)
+    sst = run.frames.sst_daily.sort_values("Datetime").reset_index(drop=True)
+    real = run.frames.real.dropna(subset=["response"]).reset_index(drop=True)[["Datetime", "response"]]
+    if len(real) < MIN_ASSAYS:
+        raise AnalysisNotApplicable(f"it needs at least {MIN_ASSAYS} months with a measured response, and the study has {len(real)}")
+
+    threshold = cfg.threshold
+    if threshold.method == "climatology_mmm":
+        mmm = climatology_mmm(sst, baseline)
+        if mmm is None:
+            raise AnalysisNotApplicable(f"the daily SST of the baseline {baseline[0]}–{baseline[1]} does not cover every calendar "
+                                        "month, so its monthly climatology has no maximum")
+        thr = mmm[0] + threshold.offset_degC
+        threshold_doc = {"method": "climatology_mmm", "offset_degC": threshold.offset_degC, "baseline": list(baseline),
+                         "mmm_degC": mmm[0], "warmest_month": mmm[1], "monthly_climatology_degC": mmm[2]}
+    else:
+        thr = threshold.value_degC
+        threshold_doc = {"method": "declared", "value_degC": threshold.value_degC, "source": threshold.source}
+
+    longest = max(cfg.windows_months)
+    above = years_above(sst, thr, real["Datetime"].min() - pd.DateOffset(months=longest), real["Datetime"].max())
+    if len(above) < MIN_YEARS_ABOVE:
+        raise AnalysisNotApplicable(f"the daily SST goes above the threshold ({thr:.2f} °C) in {len(above)} year(s) of the "
+                                    f"period the windows cover, fewer than {MIN_YEARS_ABOVE}: the dose would be 0 almost everywhere")
+
+    t = (real["Datetime"] - real["Datetime"].min()).dt.days.values.astype(float)
+    y = real["response"].values
+    out = real.rename(columns={"response": run.response.label})
+    rows, not_tested, covered = [], [], {}
+    for win in cfg.windows_months:
+        dose = doses(real["Datetime"], sst, win, thr, cfg.min_window_coverage)
+        out[f"dose_{win}m"] = dose
+        ok = ~np.isnan(dose)
+        if ok.sum() < MIN_ASSAYS:
+            not_tested.append({"window_months": win, "n": int(ok.sum()),
+                               "reason": f"fewer than {MIN_ASSAYS} measured months with the window covered by the daily SST ({int(ok.sum())})"})
+            continue
+        if np.unique(dose[ok]).size < 2:
+            not_tested.append({"window_months": win, "n": int(ok.sum()), "reason": "the dose is the same in every measured month"})
+            continue
+        covered[win] = ok
+        row = window_row(dose[ok], y[ok], t[ok])             # raw correlation, collinearity, VIF, R² (descriptive)
+        row["ols_slope_given_time"] = row["dose_coef_given_time"]      # the slope of the detrended scatter (Frisch-Waugh-Lovell)
+        row.update(engine_tests(dose[ok], y[ok], t[ok]))
+        rows.append({"window_months": win, "n": int(ok.sum()), **row})
+        # the residuals of the scatter of the panel, on the assays of this window
+        out[f"dose_detrended_{win}m"] = np.nan
+        out[f"response_detrended_{win}m"] = np.nan
+        out.loc[ok, f"dose_detrended_{win}m"] = detrend(dose[ok], t[ok])
+        out.loc[ok, f"response_detrended_{win}m"] = detrend(y[ok], t[ok])
+    if not rows:
+        raise AnalysisNotApplicable("no window can be tested: " + "; ".join(f"{w['window_months']} months: {w['reason']}" for w in not_tested))
+
+    res = pd.DataFrame(rows)
+    alpha = run.spec.analysis.alpha
+    robust, suggestive, not_surviving, _ = classify(res, sign, alpha)
+    opposite = [w for w in opposite_windows(res, sign, alpha) if w not in robust and w not in suggestive]
+    not_surviving = [w for w in not_surviving if w not in opposite]
+    verdict = engine_verdict(robust, suggestive, opposite, rows)
+
+    sens_rows = []
+    for win, ok in covered.items():
+        part = []
+        for off in cfg.sensitivity_offsets_degC:
+            dose = doses(real["Datetime"], sst, win, thr + off, cfg.min_window_coverage)[ok]
+            if np.unique(dose).size < 2:
+                part.append({"threshold_C": thr + off, "offset_degC": off, "is_primary_threshold": off == 0, "window_months": win,
+                             "n": int(ok.sum()), "detrended_spearman_r": np.nan, "detrended_p": np.nan,
+                             "dose_coef_given_time": np.nan, "partial_p_dose_given_time": np.nan})
+                continue
+            r = engine_tests(dose, y[ok], t[ok])
+            part.append({"threshold_C": thr + off, "offset_degC": off, "is_primary_threshold": off == 0, "window_months": win,
+                         "n": int(ok.sum()), **{k: r[k] for k in ("detrended_spearman_r", "detrended_p", "dose_coef_given_time",
+                                                                  "partial_p_dose_given_time")}})
+        tab = pd.DataFrame(part)
+        tested = tab["detrended_p"].notna()
+        if tested.any():
+            sub = sensitivity_survival(tab.loc[tested].copy(), sign, alpha)
+            tab = tab.join(sub[["p_bonferroni", "partial_p_bonferroni", "bonferroni_survives"]])
+        else:
+            tab = tab.assign(p_bonferroni=np.nan, partial_p_bonferroni=np.nan, bonferroni_survives=False)
+        tab["bonferroni_survives"] = tab["bonferroni_survives"].fillna(False).astype(bool)
+        sens_rows.append(tab)
+    sens = pd.concat(sens_rows, ignore_index=True)
+    sens = sens[["window_months", "offset_degC", "threshold_C", "is_primary_threshold", "n", "detrended_spearman_r", "detrended_p",
+                 "dose_coef_given_time", "partial_p_dose_given_time", "p_bonferroni", "partial_p_bonferroni", "bonferroni_survives"]]
+    n_sens = int(2 * sens["detrended_p"].notna().sum())
+
+    performed = 2 * len(rows)
+    summary = {
+        "response_label": run.response.label, "response_unit": run.response.unit,
+        "adverse_direction": run.response.adverse_direction,
+        "threshold_C": thr, "threshold": threshold_doc,
+        "windows_months": list(cfg.windows_months), "windows_tested": [int(r["window_months"]) for r in rows],
+        "windows_not_tested": not_tested,
+        "min_window_coverage": cfg.min_window_coverage, "alpha": alpha,
+        "rank_test": "detrended Spearman, p from the effective number of pairs (Pyper & Peterman 1998)",
+        "partial_test": "coefficient of the dose given time, regression with AR(1) errors (GLSAR, iterated)",
+        "years_above_threshold": above, "n_assays": int(len(real)),
+        "verdict": verdict, "windows_robust": robust, "windows_suggestive_rank_only": suggestive,
+        "windows_opposite_direction": opposite, "windows_not_surviving": not_surviving,
+        "per_window": res.to_dict("records"),
+        "tests": {"declared": 2 * len(cfg.windows_months), "performed": performed,
+                  "not_performed": [{"window_months": w["window_months"], "reason": w["reason"]} for w in not_tested],
+                  "families": [
+                      {"name": "detrended Spearman of dose and response (effective number of pairs)", "tests": len(rows),
+                       "inferential": True, "correction": "Bonferroni and Benjamini-Hochberg over the windows"},
+                      {"name": "partial p of the dose given time (AR(1) errors)", "tests": len(rows), "inferential": True,
+                       "correction": "Bonferroni and Benjamini-Hochberg over the windows"},
+                      {"name": "threshold sensitivity", "tests": n_sens, "inferential": False,
+                       "correction": "Bonferroni over the thresholds of each window"}]},
+    }
+    out.to_csv(run.out / "thermal_legacy.csv", index=False)
+    (run.out / "thermal_legacy_summary.json").write_text(json.dumps(summary, indent=2))
+    sens.to_csv(run.out / "thermal_threshold_sensitivity.csv", index=False)
+
+    if threshold.method == "climatology_mmm":
+        how = f"the maximum of the monthly climatology of {baseline[0]}–{baseline[1]} ({threshold_doc['mmm_degC']:.2f} °C)"
+        if threshold.offset_degC:
+            how += f" {threshold.offset_degC:+g} °C"
+    else:
+        how = "declared by the study"
+    notes = [f"Threshold {thr:.2f} °C: {how}."]
+    notes += [f"Window of {w['window_months']} months not tested: {w['reason']}." for w in not_tested]
+    notes.append("Both p values allow for autocorrelation (effective number of pairs; AR(1) errors) on the measured months in "
+                 "date order: with months missing between them they are approximate.")
+    if opposite:
+        notes.append("Significant in the opposite direction (more heat with a better response): "
+                     + ", ".join(f"{w} months" for w in opposite) + ".")
+    notes.append(f"The threshold sensitivity adds {n_sens} descriptive tests, not counted above.")
+    return AnalysisOutcome(files=["thermal_legacy.csv", "thermal_legacy_summary.json", "thermal_threshold_sensitivity.csv"],
+                           tests=performed, notes=notes)
 
 
 if __name__ == "__main__":

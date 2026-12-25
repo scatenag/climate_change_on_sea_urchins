@@ -64,6 +64,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in the package) on the study's own files: cross-basis 3×3 by default (`analysis.dlnm`), a missing heatwave month stays missing,
   measured months only, one likelihood-ratio test; off with its reason when R or the packages `dlnm`/`mgcv` are missing or the data
   are short. Livorno's forecast and R script are unchanged.
+- M1.9, family F5 (dose and chemistry, ADR-0025, PROVISIONAL choices): `thermal_legacy` and `cu_speciation` run in the engine of
+  `ccsu-run-study`, each with its panel under "Regime shift" (the charts of the case's dashboard: per-window table and bars with both
+  tests, detrended scatter, dose series with the response, threshold sensitivity; the four numbers of the decomposition, measured and
+  corrected series, attribution of the decline, free copper from the pH). The thermal dose's threshold is declared in the study
+  (`analysis.thermal_dose`), by default the site's maximum of the monthly climatology of the baseline (MMM); windows in whole years; a
+  dose is missing when the daily SST does not cover its window; both tests allow for autocorrelation (rank p from the effective number
+  of pairs, partial coefficient with AR(1) errors, measured on an autocorrelated null at 5.8% and 7.3% for a nominal 5%); the sign
+  follows the adverse direction, and a window significant the other way round is said as such. The speciation runs only with copper,
+  a lower value worse, a recognised concentration unit, assays in natural seawater of the site (new field `responses[].assay_water`,
+  not declared for Livorno) and temperature and salinity inside the range of the carbonate constants; it always reports the chemistry
+  and the corrected series, and the share of the decline only when the response falls after the split date. Livorno's functions are
+  shared and its numbers do not change (byte-identical outputs on the frozen fixture, golden master).
+- The engine runs the family F4, events and years (M1.9, ADR-0025, choices PROVISIONAL): `mhw_lag_extra` (superposed epoch analysis
+  around the heatwave peaks, matched to the calendar month, against a null of the same calendar months in a nearby year, one shift per
+  peak year within ±5 years and balanced around it, its size measured on simulations without effect; lags corrected with
+  Benjamini-Hochberg; mixed-effects model of the months after each event, intensity centred at the events' median and months at the
+  first month after, three tested terms with Bonferroni, predicted curves at the 10th/50th/90th percentile of the events' intensity
+  averaged over the seasons, measurements shared by events counted, no coefficient when the fit does not converge or the variance
+  between events is zero, with one fixed reason on every machine) and `mhw_lag_annual` (annual metrics of the complete years against the annual response of the years with enough
+  measured months, lags 0..k years by the year, the strongest cell searched only in the study's adverse direction, said when there is
+  none). New optional fields `analysis.sea` (`lags_before_months` 6, `bootstrap` 999) and `analysis.annual` (`years`,
+  `min_response_months` 6, `max_lag_years` 3). Panels in "Heatwaves and response" with the charts of the case's dashboard (composite
+  with the chance band, predicted curves by intensity, grid of detrended correlations, the strongest pair year by year and without
+  trend). The significance level is `analysis.alpha`. Livorno's numbers do not change (golden master).
 - The engine runs the descriptive monthly series (M1.9, family F2, choices PROVISIONAL in ADR-0025): `timeseries` (seasonal
   decomposition with the model the study declares, additive by default, each series on its longest run of consecutive months; trend
   as Sen's slope with the Mann-Kendall test modified for autocorrelation, on measured months, Benjamini-Hochberg over the series; PCA
