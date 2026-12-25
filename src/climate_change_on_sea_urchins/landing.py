@@ -40,8 +40,8 @@ ANALYSIS_LINES = {
     "thermal_legacy": "The heat accumulated above a stress threshold, against your response.",
     "cu_speciation": "For studies that declare copper and tests in natural water of the site: the part of a change that pH could "
                      "explain through copper speciation.",
-    "forecast": "For studies that ask for it: a projection of the response under environmental scenarios that you declare (not "
-                "a prediction), with its skill on the past.",
+    "forecast": "For studies that ask for it (step 2, Advanced options): a projection of the response under environmental "
+                "scenarios that you declare (not a prediction), with its skill on the past.",
     "dlnm": "How the effect of heatwave exposure spreads over lags (a distributed-lag non-linear model, when R is on the server).",
 }
 
