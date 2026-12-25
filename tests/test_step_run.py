@@ -91,7 +91,8 @@ def test_for_data_without_a_known_lag_the_sentence_comes_from_the_values_and_no_
     ccf = pd.read_csv(_ctx(at).workdir / "run" / "ccf.csv")
     sig = step_run.significant_lags(ccf)
     shown = _shown(at)
-    assert "were tested" in shown and "FOUND" not in shown and "known lag" not in shown
+    assert "were tested" in shown and "FOUND" not in shown and "The known lag" not in shown        # the glossary names the test series; no verdict is given
+    assert "generated with that lag" not in shown
     if sig.empty:
         assert "No lag passes the Benjamini-Hochberg correction" in shown
     else:
@@ -568,3 +569,28 @@ def test_a_study_with_a_chosen_variable_runs_and_the_result_says_it_is_in_the_da
     reasons = {r["analysis"]: r["why"] for _, r in _analyses_table(at).iterrows()}
     cu = next(v for k, v in reasons.items() if k.startswith("Copper speciation"))
     assert "pH" not in cu and "salinity" in cu                                          # the pH is there now; the salinity is not
+
+
+def test_the_results_page_offers_the_glossary_of_its_terms(after_step1):
+    from climate_change_on_sea_urchins import glossary
+    at = _run_to_the_end(_generate(after_step1))
+    assert not at.exception, [e.value for e in at.exception]
+    assert any(e.label == glossary.EXPANDER_LABEL for e in at.expander)
+    shown = _shown(at)
+    for term, _ in glossary.TERMS:
+        assert f"**{term}**" in shown, term
+
+
+def test_the_chart_of_the_lags_marks_those_that_pass_the_correction():
+    from climate_change_on_sea_urchins.panels import theme
+    ccf = pd.DataFrame({"lag": [0, 1, 2, 3], "n": [30, 30, 30, 3], "spearman_r": [0.1, -0.5, 0.45, float("nan")],
+                        "r_toward_adverse": [-0.1, 0.5, -0.45, float("nan")], "p_value": [0.5, 0.001, 0.004, float("nan")],
+                        "p_bh": [0.5, 0.003, 0.006, float("nan")]})
+    fig = step_run.ccf_figure(ccf, adverse_direction="decrease", known_lag=2)
+    colors = {t.marker.color: t for t in fig.data}
+    assert set(colors[theme.OCEAN].x) == {1, 2} and set(colors[theme.MUTED].x) == {0}
+    assert list(colors[theme.OCEAN].text) == ["✓", "✓"] and not colors[theme.MUTED].text      # not colour alone
+    assert all("passes" in t.name or "does not" in t.name for t in fig.data)
+    assert "decrease" in fig.layout.yaxis.title.text
+    assert [s.x0 for s in fig.layout.shapes if s.line.dash == "dash"] == [2]                   # the known lag
+    assert not [s for s in step_run.ccf_figure(ccf, adverse_direction="decrease").layout.shapes if s.line.dash == "dash"]

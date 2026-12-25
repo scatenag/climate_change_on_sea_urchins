@@ -115,6 +115,9 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 
 ## In attesa del proprietario
 
+- Esperienza d'uso dell'app generica (25/12): pagina di presentazione, esempio guidato, glossario e avanzamento dei tre passi sono
+  nella PR `m1/9-ux-landing`; da guardare sull'app di sviluppo dopo la fusione (l'esempio guidato richiede comunque il download con le
+  credenziali Copernicus al passo 1).
 - Lancio della verifica sul servizio vero (`verify_download.yml`, da `main`); poi completamento delle issue #84 e #85.
 - Domanda ai coautori sull'acqua delle prove di Livorno (la fa il proprietario).
 - M1.9: gli anni di riferimento di Livorno, e conferma della formulazione del criterio (ADR-0024: indica 1991–2020).

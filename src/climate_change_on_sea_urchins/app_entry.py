@@ -21,7 +21,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from . import own_data, step_run
+from . import landing, own_data, step_run
 
 CONTEXT_KEY = "ccsu_ctx"
 CHOICE_KEY = "ccsu_choice"
@@ -94,6 +94,12 @@ def _choose(choice: str) -> None:
     st.session_state[CHOICE_KEY] = choice
 
 
+def _start_tour() -> None:
+    """The guided example: the user's own data, with a hint at every step (it ends with the choice, like any other key)."""
+    st.session_state[CHOICE_KEY] = OWN
+    st.session_state[own_data.TOUR_KEY] = True
+
+
 def _change_choice() -> None:
     """Back to the entry, leaving nothing of the other way: every key but the session's own goes."""
     for key in [k for k in st.session_state if k not in KEEP_KEYS]:
@@ -122,11 +128,7 @@ def render() -> str | None:
     ctx = session_context()
     choice = st.session_state.get(CHOICE_KEY)
     if choice is None:
-        st.title("Climate Response Explorer")
-        st.write("How does an environmental series relate, with a delay, to a biological response? Choose where to start.")
-        left, right = st.columns(2)
-        left.button("The sea-urchin case", on_click=_choose, args=(RICCI,))
-        right.button("Your own data", on_click=_choose, args=(OWN,))
+        landing.render(_choose, OWN, RICCI, _start_tour)
         return None
     st.button("← Change choice", on_click=_change_choice)
     if choice == OWN:

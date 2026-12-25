@@ -1,27 +1,70 @@
 """The 'your own data' way into the generic app: three steps. The three steps are filled (MA.2 step_site.py, MA.3 step_response.py, MA.4
 step_run.py). Only functions: the interface runs when `render` is called, at every run, and nothing of a study is kept
-in the module -- the study's context is passed in (docs/roadmap/MILESTONE-M1.md, 5.1)."""
+in the module -- the study's context is passed in (docs/roadmap/MILESTONE-M1.md, 5.1).
+
+Above the steps: the progress across them (from what the session has made), and, in the guided example started from the landing
+page, a hint that says what to do next."""
 from __future__ import annotations
 
 import streamlit as st
 
-from . import step_response, step_run, step_site
+from . import chrome, step_response, step_run, step_site
 
-STEPS = [
-    ("Step 1", "Site, period and credentials", "Choose a point in the Mediterranean and the years to cover; the sea-surface "
-                                               "temperature is downloaded from Copernicus Marine with your credentials."),
-    ("Step 2", "Your response series", "Upload the CSV of your measurements (or a test series with a known lag) and answer "
-                                       "a few questions about it."),
-    ("Step 3", "Run and read the result", "The lagged correlation between the temperature anomaly and your series, with "
-                                          "its limits stated."),
-]
+STEPS = chrome.STEPS
+TOUR_KEY = "ccsu_tour"
+END_TOUR_BUTTON = "End the guided example"
+
+
+def step_status(ctx) -> tuple[str, str, str]:
+    """For each step, 'done', 'current' (the next to do) or 'todo', from the session's files and context."""
+    one = bool(ctx.data.get("step1")) and (ctx.workdir / "inputs" / "sst_daily.csv").is_file()
+    two = one and bool(ctx.data.get("step2")) and (ctx.workdir / step_response.STUDY_DIR / "study.yaml").is_file()
+    three = two and step_run.read_state(ctx)["status"] == "done"
+    done = (one, two, three)
+    first_open = next((i for i, d in enumerate(done) if not d), None)
+    return tuple("done" if d else "current" if i == first_open else "todo" for i, d in enumerate(done))
+
+
+def tour_hint(status: tuple[str, str, str], download_available: bool = True) -> str:
+    """What to do next in the guided example. A name in *stars* is the label of a button or choice of the steps."""
+    if status[0] != "done" and not download_available:
+        return ("**Guided example, 1 of 3.** The download of the sea temperature is not available on this server, so the example "
+                "cannot go further here. The sea-urchin case, on the first page, shows complete results.")
+    if status[0] != "done":
+        return ("**Guided example, 1 of 3.** Click on the sea on the map (or type a latitude and a longitude), give the site a "
+                "name and keep the suggested baseline; the optional fields can be left empty. Then type your Copernicus Marine username and password (a free account, "
+                "from marine.copernicus.eu) and press *Download the sea-surface temperature*: the download can take a few "
+                "minutes. No account? The sea-urchin case, on the first page, shows complete results without one.")
+    if status[1] != "done":
+        return (f"**Guided example, 2 of 3.** In step 2 choose *{step_response.SOURCE_TEST}*, keep the suggested values and "
+                "press *Generate the test series*: the tool makes a response that follows your site's temperature with a lag "
+                "you know.")
+    if status[2] != "done":
+        return ("**Guided example, 3 of 3.** In step 3 press *Run the analysis* and wait: the page follows the analysis as it "
+                "runs, step by step.")
+    return ("**Guided example, done.** The first lines of the result say whether the known lag was found. Below them, each "
+            "section of results shows one family of analyses; open the glossary for any word you do not know. To use your own "
+            f"measurements, choose *{step_response.SOURCE_UPLOAD}* in step 2.")
+
+
+def _end_tour() -> None:
+    st.session_state[TOUR_KEY] = False
 
 
 def render(ctx) -> None:
-    st.header("Your own data")
+    chrome.inject_css()
+    st.header("🔬 Your own data")
     st.text(f"Study: {ctx.label or 'none yet'}")
     st.markdown("Your work is not saved: closing the tab loses it. Your files stay in a folder of this session, "
                 "deleted after 6 hours without use or when you press *Delete my data*.")
+    top = st.container()                       # filled after the steps: a button of a step may have just changed what is done
     step_site.render(ctx)                      # step 1: site, period, credentials, download
     step_response.render(ctx)                  # step 2: the response series
     step_run.render(ctx)                       # step 3: run the study and read the result
+    status = step_status(ctx)
+    with top:
+        st.markdown(chrome.progress_html(status), unsafe_allow_html=True)
+        if st.session_state.get(TOUR_KEY):
+            with st.container(border=True):
+                st.info(tour_hint(status, step_site.acquisition_available()), icon="🧭")
+                st.button(END_TOUR_BUTTON, on_click=_end_tour)
