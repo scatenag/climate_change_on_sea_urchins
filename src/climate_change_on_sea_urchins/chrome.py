@@ -29,6 +29,7 @@ CSS = f"""<style>
 .ccsu-card p {{margin: 0; font-size: 0.93rem; color: #343a40;}}
 .ccsu-icon {{font-size: 1.6rem; line-height: 1.2;}}
 .ccsu-grid {{display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin: 6px 0 14px 0;}}
+.ccsu-steps {{display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 6px 0 14px 0;}}
 .ccsu-progress {{display: flex; gap: 8px; margin: 4px 0 16px 0; flex-wrap: wrap;}}
 .ccsu-progress div {{flex: 1 1 200px; border-radius: 10px; padding: 8px 12px; font-size: 0.92rem; border: 2px solid #dee2e6;
   background: white; color: #6c757d;}}

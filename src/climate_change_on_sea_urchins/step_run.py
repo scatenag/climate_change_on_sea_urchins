@@ -29,9 +29,11 @@ import time
 from pathlib import Path
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from . import analyses, catalog, chrome, glossary, known_truth, panels
+from .panels import theme
 
 MAX_CONCURRENT = 2
 MAX_SECONDS = 600                     # an analysis that takes longer is stopped (the real ones take seconds)
@@ -306,6 +308,26 @@ def describe_verdict(verdict: dict) -> str:
     return text
 
 
+def ccf_figure(ccf: pd.DataFrame, alpha: float = 0.05) -> go.Figure:
+    """Spearman r by lag, the lags that pass the Benjamini-Hochberg correction in the app's colour, the others in grey; a lag not
+    tested has no bar (the table says why)."""
+    tested = ccf[ccf["p_value"].notna()]
+    passing = set(significant_lags(ccf, alpha)["lag"])
+    fig = go.Figure()
+    for name, color, rows in ((f"passes the Benjamini-Hochberg correction (p corrected < {alpha:g})", theme.OCEAN,
+                               tested[tested["lag"].isin(passing)]),
+                              ("does not pass it", theme.NEUTRAL, tested[~tested["lag"].isin(passing)])):
+        if len(rows):
+            fig.add_bar(x=rows["lag"], y=rows["spearman_r"], name=name, marker_color=color,
+                        customdata=rows[["p_bh", "n"]], hovertemplate="lag %{x}: r = %{y:+.2f}, p corrected = %{customdata[0]:.3g}, "
+                                                                      "%{customdata[1]} pairs<extra></extra>")
+    fig.add_hline(y=0, line_color="#6c757d", line_width=1)
+    fig.update_layout(showlegend=True)              # also with one trace: grey means "does not pass"
+    fig.update_xaxes(title_text="lag (months)", dtick=1)
+    fig.update_yaxes(title_text="Spearman r")
+    return fig
+
+
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
 
 def _show_result(ctx) -> None:
@@ -320,7 +342,7 @@ def _show_result(ctx) -> None:
     if run.get("response_manifest"):
         st.info(describe_verdict(known_truth.verify(out)) + " (The response of this study was generated with that lag.)")
     st.caption("Spearman r between the first difference of the temperature anomaly k months earlier and of the response, by lag.")
-    st.bar_chart(ccf.set_index("lag")["spearman_r"], height=220)
+    theme.show(ccf_figure(ccf), height=300, key="s3_ccf")
     table = ccf.rename(columns={"n": "pairs", "spearman_r": "r", "r_toward_adverse": "r toward adverse", "p_value": "p", "p_bh": "p corrected"})
     st.dataframe(table[["lag", "pairs", "r", "r toward adverse", "p", "p corrected"]], hide_index=True)
     p = run["parameters"]

@@ -7,7 +7,7 @@ import math
 
 import streamlit as st
 
-from . import baseline, catalog, chrome, glossary, response_csv, step_site
+from . import analyses, baseline, catalog, chrome, glossary, response_csv, step_site
 from .panels import theme
 
 TOUR_BUTTON = "🧭 Take the guided example"
@@ -72,21 +72,23 @@ def how_it_works_svg() -> str:
 
 
 def environment_labels() -> list[str]:
-    """What the tool can download, from the catalogue: the daily temperature, then the monthly variables."""
-    return [catalog.get(step_site.CATALOG_ID).label] + [catalog.get(i).label for i in catalog.monthly_ids()]
+    """What the tool can download, from the catalogue: the daily temperature, then the monthly variables (a variable that no
+    analysis reads is said to be so)."""
+    monthly = [catalog.get(i).label + (" (no analysis reads it yet)" if i in analyses.IN_DATASET_ONLY else "")
+               for i in catalog.monthly_ids()]
+    return [catalog.get(step_site.CATALOG_ID).label, *monthly]
 
 
 def render(on_choose, own: str, case: str, on_tour) -> None:
     """The landing page. `on_choose(choice)` is called by the two buttons with `own` or `case`; `on_tour()` starts the guided
     example."""
     chrome.inject_css()
-    envs = environment_labels()
     st.markdown(
         '<div class="ccsu-hero"><h1>Climate Response Explorer</h1>'
         '<div class="ccsu-question">Does the sea leave a mark on your organisms, and after how long?</div>'
-        f'<p>Relate the environment of your site ({", ".join(envs)}, from Copernicus Marine) to a biological series you measured '
-        '(fertilization success, an EC50, growth, an index…), month by month and with delays, using tests that allow for '
-        'seasons, trends and autocorrelation.</p></div>', unsafe_allow_html=True)
+        '<p>Relate the sea at your site (temperature and marine heatwaves, and if you wish pH, oxygen, salinity and CO₂, from '
+        'Copernicus Marine) to a biological series you measured (fertilization success, an EC50, growth, an index…), month by '
+        'month and with delays, using tests that allow for seasons, trends and autocorrelation.</p></div>', unsafe_allow_html=True)
 
     left, right = st.columns(2)
     with left.container(border=True):
@@ -97,15 +99,15 @@ def render(on_choose, own: str, case: str, on_tour) -> None:
         st.button(TOUR_BUTTON, on_click=on_tour, use_container_width=True,
                   help="The three steps with a test series whose lag is known: you see the tool find it.")
     with right.container(border=True):
-        st.markdown("#### 🦔 The sea-urchin case")
+        st.markdown("#### 🌊 The sea-urchin case")
         st.caption("A complete worked example: a long series of sea-urchin bioassays with every analysis already computed. "
                    "No account needed: a good way to see what the results look like.")
         st.button("The sea-urchin case", on_click=on_choose, args=(case,), use_container_width=True)
 
     st.markdown("### How it works")
     st.markdown(how_it_works_svg(), unsafe_allow_html=True)
-    st.markdown(chrome.cards([(icon, f"{step} · {title}", text) for (step, title, text), icon in zip(chrome.STEPS, chrome.STEP_ICONS)]),
-                unsafe_allow_html=True)
+    st.markdown(chrome.cards([(icon, f"{step} · {title}", text) for (step, title, text), icon in zip(chrome.STEPS, chrome.STEP_ICONS)],
+                            columns_css="ccsu-steps"), unsafe_allow_html=True)
 
     need, get = st.columns(2)
     with need:
@@ -116,7 +118,8 @@ def render(on_choose, own: str, case: str, on_tour) -> None:
             f"{response_csv.MAX_BYTES // 1_000_000} MB. From Excel: *Save as CSV UTF-8*. No file yet? A test series with a known "
             "lag is generated for you.\n"
             "- **A free Copernicus Marine account** (marine.copernicus.eu): the environmental data are downloaded with it. Your "
-            "credentials are used for that download only and never saved.\n"
+            "credentials are used for that download only and never saved. What can be downloaded (from the catalogue): "
+            + "; ".join(environment_labels()) + ".\n"
             f"- **A baseline** of at least {baseline.MIN_YEARS} years ({baseline.STANDARD_YEARS} recommended): the years that "
             "define \"normal\" at your site. A period is suggested.")
     with get:
@@ -127,6 +130,9 @@ def render(on_choose, own: str, case: str, on_tour) -> None:
             "- **Every other analysis your data allow**, in sections, with charts you can download as images; for each one that "
             "does not run, the reason.\n"
             "- **The study file** (`study.yaml`), so the same analysis can be run again.")
+    st.markdown("#### The sections of the results")
+    st.caption("An analysis runs only when your data allow it; the results page says which ones ran, how many tests each made, "
+               "and why the others did not.")
     st.markdown(chrome.cards([(icon, name, line) for name, (icon, line) in FAMILIES.items()]), unsafe_allow_html=True)
 
     st.markdown("### What it can and cannot tell you")

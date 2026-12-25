@@ -90,7 +90,7 @@ def test_for_data_without_a_known_lag_the_sentence_comes_from_the_values_and_no_
     ccf = pd.read_csv(_ctx(at).workdir / "run" / "ccf.csv")
     sig = step_run.significant_lags(ccf)
     shown = _shown(at)
-    assert "were tested" in shown and "FOUND" not in shown and "known lag" not in shown
+    assert "were tested" in shown and "FOUND" not in shown and "The known lag" not in shown        # the glossary names the test series; no verdict is given
     if sig.empty:
         assert "No lag passes the Benjamini-Hochberg correction" in shown
     else:
@@ -547,3 +547,14 @@ def test_the_results_page_offers_the_glossary_of_its_terms(after_step1):
     shown = _shown(at)
     for term, _ in glossary.TERMS:
         assert f"**{term}**" in shown, term
+
+
+def test_the_chart_of_the_lags_marks_those_that_pass_the_correction():
+    from climate_change_on_sea_urchins.panels import theme
+    ccf = pd.DataFrame({"lag": [0, 1, 2, 3], "n": [30, 30, 30, 3], "spearman_r": [0.1, -0.5, 0.45, float("nan")],
+                        "r_toward_adverse": [-0.1, 0.5, -0.45, float("nan")], "p_value": [0.5, 0.001, 0.004, float("nan")],
+                        "p_bh": [0.5, 0.003, 0.006, float("nan")]})
+    fig = step_run.ccf_figure(ccf)
+    colors = {name: dict(zip(t.x, t.y)) for t in fig.data for name in [t.marker.color]}
+    assert set(colors[theme.OCEAN]) == {1, 2} and set(colors[theme.NEUTRAL]) == {0}
+    assert all("passes" in t.name or "does not" in t.name for t in fig.data)
