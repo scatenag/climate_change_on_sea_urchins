@@ -258,6 +258,55 @@ Scelte **PROVVISORIE** (M1-9-METODO §5 e §7); la pipeline di Livorno chiama le
 - **File del solo motore.** `mhw_analysis_summary.json` e `mhw_robustness_summary.json` dicono che cosa è girato, su quale periodo e
   perché una parte no; non sono fra i file di Livorno, e il registro li dichiara come uscite di un'analisi che il comando esegue.
 
+### Famiglia F6 (forecast, dlnm)
+
+Scelte PROVVISORIE, da confermare:
+
+- **Forecast spento** se manca `analysis.forecast`; quando c'è, lo studio dichiara variabili esogene (fra quelle di `environment`,
+  non la temperatura 0–10 m di ADR-0022), orizzonte (10 anni di default, al più metà del periodo di addestramento) e scenari come
+  variazione per decennio dalla climatologia mensile recente (ultimi anni interi, al più 10), con la loro fonte. La climatologia è il
+  livello del **centro** del suo periodo, e gli anni si contano da lì (contarli dalla fine dell'addestramento metteva ogni scenario
+  circa 5 anni indietro rispetto al trend; revisione della PR #100). Persistenza e continuazione del trend si aggiungono sempre.
+  Nessun valore di Livorno nel codice.
+- **Modello del forecast diverso da METODO §15:** costante, due armoniche annuali ed errori AR(1), variabili standardizzate sul periodo
+  di addestramento, solo i mesi misurati (i riempiti restano mancanti; il filtro di Kalman li salta). Motivo misurato: con
+  SARIMA(1,0,1)(1,0,1,12) un rumore di 1e-12 sulla risposta sposta il coefficiente del pH da 48 a 53 (ottimo instabile); con AR(1) e
+  armoniche si sposta di meno dello 0,3% (lo stesso limite nel test) e l'adattamento è migliore. Da confermare dal proprietario.
+- **Intervalli del forecast:** l'errore di previsione del modello più l'incertezza dei parametri, da 2000 estrazioni dalla loro
+  normale stimata (seme `analysis.seed`; si scartano quelle con |AR| ≥ 1), sommate in varianza; senza tetto, senza l'incertezza
+  degli scenari. Prima mancava l'incertezza dei parametri, e gli scenari avevano tutti la stessa ampiezza. Verificati contro il metodo
+  delta sulla previsione di statsmodels (entro il 10%).
+- **Minimi del forecast:** 72 mesi consecutivi con tutte le esogene fra la prima e l'ultima misura, 48 mesi misurati. Inizio
+  dell'addestramento: `training_start`, altrimenti la data di separazione della risposta, altrimenti il primo mese.
+- **Abilità:** tre origini annuali, orizzonte di 12 mesi, errore assoluto medio contro le medie mensili della risposta prima
+  dell'origine; se non batte le medie, il pannello lo dice come avviso. Usa le variabili osservate, che una proiezione non conosce:
+  è un limite superiore dell'abilità della proiezione, e il pannello lo dice. Nessun test d'ipotesi.
+- **Non riprodotte** le curve meccanicistiche («Approach B») della scheda di Livorno: la loro forma è fatta di costanti del caso.
+- **DLNM:** script R `r/dlnm_study.R` nel pacchetto, che legge solo i file dello studio; base incrociata 3×3 di default
+  (`analysis.dlnm.var_df`, `lag_df`), ritardi 0..`max_lag_months`; esposizione a scelta fra intensità di picco (default), giorni e
+  intensità cumulata delle ondate (l'anomalia media resta fuori); nessun riempimento a 0 (a differenza di Livorno, #38): un mese senza
+  temperatura resta mancante e toglie le righe che lo usano; solo mesi misurati; spline ciclica del mese (k = 6) e anno lineare come
+  nello script di Livorno; effetto cumulato all'esposizione media dei mesi con ondata, centrato su 0.
+- **Base del DLNM (revisione della PR #100):** sui ritardi una B-spline con intercetta di grado 3, o di grado 2 quando `lag_df` è 3
+  (una cubica con intercetta chiede almeno 4 gradi di libertà: prima `dlnm` la allargava a 4 da sé, e il «3×3» era un 3×4 con 12
+  coefficienti; lo script di Livorno usa 4×4, senza questo problema). Il 3×3 deciso il 24/12 è ora davvero di 9 colonne, contate da R e controllate; con 3
+  gradi di libertà su 13 ritardi la curva dei ritardi è una parabola, che non mette un effetto in un solo ritardo: chi vuole la
+  cubica dichiara `lag_df: 4`. Nodi interni dell'esposizione ai quantili dei **valori positivi** (o equispaziati se coincidono),
+  estremi 0 e il massimo: con il 70–80% di mesi senza ondata i quantili di tutti i mesi cadevano su 0 e R falliva.
+- **Test del DLNM (revisione della PR #100):** il rapporto di verosimiglianza (ML) con e senza la base sulle stesse righe, con p
+  **dagli spostamenti circolari nel tempo dell'esposizione** (`analysis.dlnm.surrogates`, 199; seme `analysis.seed`; ogni
+  spostamento di più di `max_lag_months` mesi), p = (1 + spostamenti con un rapporto almeno uguale) / (1 + spostamenti). Il chi
+  quadro ignora l'autocorrelazione dei residui: nella simulazione del revisore (240 mesi, 15% mancanti, nessun effetto) rifiutava a
+  0,05 nel 33–65% dei casi con residui AR(0,3–0,6). Misura con lo spostamento (240 mesi, 15% mancanti, esposizione AR(0,6)
+  stagionale, nessun effetto): residui AR(0,5) e 75% di mesi a 0, 60 studi, 99 spostamenti: 8,3% (chi quadro 52%); AR(0,6) e 50% a
+  0: 6,7% (chi quadro 70%); il test della suite (AR(0,5), 70% a 0, 30 studi, 49 spostamenti): 2 su 30 (chi quadro 15 su 30).
+  Scartata l'alternativa `gamm` con `corCAR1`, che suppone un'autocorrelazione di forma data.
+- **Minimi del DLNM:** 120 mesi utilizzabili; 24 mesi con esposizione sopra 0 e 10 eventi (per il picco) **fra i mesi che il modello
+  vede** (i mesi usati e i loro `max_lag_months` precedenti). `r_available` controlla anche che i pacchetti `dlnm` e `mgcv` si
+  carichino; il processo dell'analisi nell'app riceve le librerie di R del processo dell'app (`R_LIBS*`, o `.libPaths()` se nessuna
+  è nominata), perché con la sua HOME vuota non troverebbe quelle dell'utente. Il tempo massimo di R è 300 s, sotto i 10 minuti
+  dell'app.
+
 ### Famiglia F4 (mhw_lag_extra, mhw_lag_annual)
 
 Scelte PROVVISORIE, da M1-9-METODO §6 e §10; la pipeline di Livorno (`run`) chiama le stesse funzioni con i propri valori e i suoi

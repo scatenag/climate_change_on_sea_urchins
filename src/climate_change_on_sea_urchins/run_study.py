@@ -35,7 +35,6 @@ import hashlib
 import json
 import os
 import platform
-import shutil
 import subprocess
 import sys
 from importlib import metadata
@@ -46,7 +45,7 @@ import numpy as np
 import pandas as pd
 from statsmodels.stats.multitest import multipletests
 
-from . import (analyses, catalog, changepoint, correlations, cu_speciation, dataset_builder, download, mhw_analysis,
+from . import (analyses, catalog, changepoint, correlations, cu_speciation, dataset_builder, dlnm, download, forecast, mhw_analysis,
                mhw_annual_changepoint, mhw_lag_annual, mhw_lag_extra, mhw_robustness, negative_control, period_split, regime_shift,
                response_csv, stationarity, study_frames, thermal_legacy, timeseries)
 from .study_spec import load_study
@@ -67,7 +66,8 @@ RUNNERS = {"stationarity": stationarity.run_in_study, "timeseries": timeseries.r
            "changepoint": changepoint.run_in_study,
            "regime_shift": regime_shift.run_in_study,
            "mhw_annual_changepoint": mhw_annual_changepoint.run_in_study,
-           "negative_control": negative_control.run_in_study}
+           "negative_control": negative_control.run_in_study,
+           "forecast": forecast.run_in_study, "dlnm": dlnm.run_in_study}
 ANALYSIS_STEP = "analysis:"
 
 
@@ -85,7 +85,8 @@ def consecutive_real_difference(monthly: pd.DataFrame, value_col: str, imputed_c
 
 
 def _r_available() -> bool:
-    return shutil.which("Rscript") is not None
+    """Rscript is here and loads the packages of the R analyses (dlnm, mgcv): a fact of this machine."""
+    return dlnm.r_available()
 
 
 def _sha256(path: Path) -> str:

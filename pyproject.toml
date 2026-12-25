@@ -67,6 +67,10 @@ ccsu-run-study      = "climate_change_on_sea_urchins.run_study:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+# the R model of the generic engine's DLNM (dlnm.py runs it with Rscript)
+climate_change_on_sea_urchins = ["r/*.R"]
+
 [tool.pytest.ini_options]
 markers = [
     "golden: full-pipeline regression test against tests/fixtures/results_v1_5_0/ (slow: reruns the whole pipeline, plus R/DLNM if available -- run alone with `pytest -m golden`)",
