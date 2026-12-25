@@ -3,7 +3,7 @@ forecast_projection.csv, forecast_exogenous.csv, and the measured response of th
 
 It mirrors the forecast tab of the dashboard of the case (the trajectory of the response with its interval under each scenario,
 up to a year the reader chooses, the variables and the equation, the tables to download), with the method of the engine: the
-scenarios are the study's, the intervals the model's, and the skill comes first when the model does no better than the monthly
+scenarios are the study's, the intervals the model's (forecast error and parameters), and the skill comes first when the model does no better than the monthly
 averages. The "mechanistic" curves of that tab are not here: their shapes are fixed constants of the case, not results."""
 from __future__ import annotations
 
@@ -58,7 +58,8 @@ def skill_sentence(s: dict) -> tuple[str, bool]:
                 "expected values.", True)
     return (f"Over the last {years} years of the training period, forecasting 12 months ahead with the observed variables, the "
             f"model's mean error was {k['skill']:.0%} smaller than that of the monthly averages of {label} (skill "
-            f"{k['skill']:.2f}, {k['months_evaluated']} measured months).", False)
+            f"{k['skill']:.2f}, {k['months_evaluated']} measured months). The variables were known there, as a projection does "
+            "not know them: this is an upper bound of the skill of the projection.", False)
 
 
 def coefficient_sentences(s: dict) -> list[str]:
@@ -76,8 +77,8 @@ def coefficient_sentences(s: dict) -> list[str]:
 def below_zero_sentence(s: dict, projection: pd.DataFrame) -> str | None:
     """Said when an interval goes below 0: the model's interval is shown as it is, not cut."""
     if (projection["lower"] < 0).any():
-        return (f"Part of an interval goes below 0, a value {s['response_label']} may not be able to take: the intervals are the "
-                "model's, shown as they are.")
+        return (f"Part of an interval goes below 0, a value {s['response_label']} may not be able to take: the intervals are "
+                "shown as the model gives them, not cut.")
     return None
 
 
@@ -148,15 +149,17 @@ def render(out: Path, state: dict) -> None:
     st.caption(f"Each line is the model's projection under one scenario, with its {s['ci_level']:.0%} interval (shaded); the "
                "dashed vertical line is the end of the training period. Dotted lines are the two references the engine always "
                "adds: persistence (the recent monthly climatology of each variable, unchanged) and trend continuation (the linear "
-               "trend fitted on the training period, continued). The intervals are the model's: they do not include the "
-               "uncertainty of the scenarios themselves.")
+               "trend fitted on the training period, continued). The intervals add the uncertainty of the model's coefficients "
+               f"({s['intervals']['parameters']['draws']} draws, seed {s['intervals']['parameters']['seed']}) to its forecast "
+               "error: they do not include the uncertainty of the scenarios themselves.")
     if (note := below_zero_sentence(s, projection)):
         st.caption(note)
     st.markdown("**The variables under each scenario**")
     for v in s["variables"]:
         theme.show(exogenous_figure(monthly, exog, s, v), height=300, key=f"forecast_exog_{v['column']}", title=v["label"])
     st.caption(f"Every scenario starts from the monthly climatology of {s['climatology']['first']} to "
-               f"{s['climatology']['last']} and changes by its rate per decade from the end of the training period.")
+               f"{s['climatology']['last']}, the level of the middle of that period ({s['climatology']['centre_month']}), and "
+               "changes from there by its rate per decade.")
     for sentence in coefficient_sentences(s):
         st.write(sentence)
     with st.expander("Variables and equation"):
@@ -167,7 +170,7 @@ def render(out: Path, state: dict) -> None:
         st.latex(r"y_t = c + \sum_j \beta_j x_{j,t} + \sum_{k=1}^{2}\Big[a_k \sin\tfrac{2\pi k m_t}{12} + b_k \cos\tfrac{2\pi k m_t}{12}\Big]"
                  r" + \eta_t,\qquad \eta_t = \phi\,\eta_{t-1} + \varepsilon_t")
         st.markdown("Scenario *s* sets each variable to its recent monthly climatology plus its rate per decade times the years "
-                    "since the end of the training period.")
+                    f"since {s['climatology']['centre_month']}, the middle of the climatology's period.")
     with st.expander("Tables"):
         table = scenario_table(s)
         st.dataframe(table, hide_index=True, use_container_width=True)
