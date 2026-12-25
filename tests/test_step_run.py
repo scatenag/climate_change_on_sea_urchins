@@ -8,6 +8,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -127,8 +128,34 @@ def test_the_environment_of_the_process_is_built_from_an_allowlist(tmp_path):
     parent = {"PATH": "/usr/bin", "PYTHONPATH": "/x", "HOME": "/home/me", "COPERNICUSMARINE_SERVICE_PASSWORD": SECRET,
               "COPERNICUS_USER": "u", "SECRET_TOKEN": SECRET, "AWS_SECRET_ACCESS_KEY": SECRET, "CCSU_STUDY": "x", "LANG": "C"}
     env = step_run.child_env(parent, tmp_path / "home")
-    assert set(env) == {"PATH", "PYTHONPATH", "LANG", "HOME", "PYTHONDONTWRITEBYTECODE", "OMP_NUM_THREADS"}
-    assert env["HOME"] == str(tmp_path / "home") and SECRET not in repr(env)
+    threads = {"OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"}
+    # R_LIBS: the R libraries of the parent, only where Rscript is on its PATH (none named by the parent here)
+    assert set(env) - {"R_LIBS"} == {"PATH", "PYTHONPATH", "LANG", "HOME", "PYTHONDONTWRITEBYTECODE"} | threads
+    assert env["HOME"] == str(tmp_path / "home") and SECRET not in repr(env) and all(env[t] == "1" for t in threads)
+
+
+def test_the_r_libraries_reach_the_process_and_nothing_else_of_r(tmp_path, monkeypatch):
+    named = {"PATH": "/usr/bin", "R_LIBS_USER": "/lib/user", "R_LIBS_SITE": "/lib/site", "R_HOME": "/opt/r", "R_PROFILE": "/x"}
+    monkeypatch.setattr(step_run, "r_library_paths", lambda parent: pytest.fail("the parent names its libraries"))
+    env = step_run.child_env(named, tmp_path / "home")
+    assert (env["R_LIBS_USER"], env["R_LIBS_SITE"]) == ("/lib/user", "/lib/site") and not {"R_HOME", "R_PROFILE", "R_LIBS"} & set(env)
+    monkeypatch.setattr(step_run, "r_library_paths", lambda parent: "/home/me/R/library:/usr/lib/R/library")
+    assert step_run.child_env({"PATH": "/usr/bin"}, tmp_path / "home")["R_LIBS"] == "/home/me/R/library:/usr/lib/R/library"
+    monkeypatch.setattr(step_run, "r_library_paths", lambda parent: None)
+    assert "R_LIBS" not in step_run.child_env({"PATH": "/usr/bin"}, tmp_path / "home")
+
+
+@pytest.mark.skipif(shutil.which("Rscript") is None, reason="R is not on this machine")
+def test_the_dlnm_sees_r_and_its_packages_in_the_environment_of_the_process(tmp_path):
+    """Where this process finds R with dlnm and mgcv, so does the analysis process, with its empty HOME."""
+    from climate_change_on_sea_urchins import dlnm
+    here = dlnm.r_available()
+    (tmp_path / "home").mkdir()
+    env = step_run.child_env(dict(os.environ), tmp_path / "home")
+    code = "from climate_change_on_sea_urchins import dlnm; print(dlnm.r_available())"
+    done = subprocess.run([sys.executable, "-c", code], env=env, cwd=tmp_path / "home", capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == str(here)
 
 
 def test_a_variable_of_the_app_process_does_not_reach_the_analysis_and_nothing_secret_is_an_argument(after_step1, monkeypatch):
@@ -141,6 +168,10 @@ def test_a_variable_of_the_app_process_does_not_reach_the_analysis_and_nothing_s
         return real(cmd, *a, **k)
     monkeypatch.setattr(step_run.subprocess, "Popen", spy)
     at = _run_to_the_end(_generate(after_step1))
+    # besides the analysis, only R may be asked where its libraries are (where Rscript is here), with nothing secret either
+    others = [s for s in seen if s[0][1:3] != ["-m", "climate_change_on_sea_urchins.run_study"]]
+    assert all(c[1:] == ["-e", "cat(.libPaths(), sep = ':')"] and SECRET not in repr(e) for c, e, _ in others)
+    seen = [s for s in seen if s not in others]
     assert len(seen) == 1
     cmd, env, cwd = seen[0]
     assert SECRET not in " ".join(cmd) + repr(env) and "MY_APP_SECRET" not in env

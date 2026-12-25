@@ -55,6 +55,7 @@ class Needs(BaseModel):
     min_months: int | None = None   # months with a response and a temperature below which the analysis stops
     split_date: bool = False
     contaminant: str | None = None
+    declared: str | None = None     # a part of `analysis` the study must declare for the analysis to run (off when absent)
     r: bool = False
 
     @field_validator("variables")
@@ -133,18 +134,24 @@ ANALYSES: tuple[Analysis, ...] = (
              ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual", in_command=True),
     Analysis("mhw_annual_changepoint", "Change point of the annual heatwave series", Needs(heatwaves=True),
              ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint", in_command=True),
-    Analysis("forecast", "Forecast of the response under environmental scenarios", Needs(variables=("ph", "temperature"), heatwaves=True),
+    # The engine's forecast is a method of its own (ADR-0025, decision 2): the variables and scenarios the study declares, off
+    # when it declares none. Livorno's files stay those of its pipeline; the engine writes the three forecast_projection / _exogenous / _summary.
+    Analysis("forecast", "Projection of the response under declared scenarios", Needs(declared="forecast"),
              ("forecast_bad.csv", "forecast_env_bad.csv", "forecast_env_good.csv", "forecast_env_mean.csv", "forecast_good.csv",
-              "forecast_mean.csv", "forecast_meta.json"), module="forecast",
-             note="its scenarios and the years it is trained on are fixed in the code; " + NOTE_LAGS),
+              "forecast_mean.csv", "forecast_meta.json", "forecast_projection.csv", "forecast_exogenous.csv",
+              "forecast_summary.json"), module="forecast", in_command=True,
+             note="its model (a constant, two annual harmonics and AR(1) errors) is fixed in the code"),
     Analysis("dlnm", "Distributed-lag non-linear model of the heatwave exposure (R)", Needs(heatwaves=True, r=True),
-             ("dlnm_lag_profile.csv", "dlnm_results.csv", "dlnm_slice_lag.csv")),
+             ("dlnm_lag_profile.csv", "dlnm_results.csv", "dlnm_slice_lag.csv", "dlnm_summary.json"), in_command=True,
+             note="its model has a cyclic spline of the calendar month (k = 6) and a linear year, fixed in the code"),
 )
+DECLARED_REASON = "it runs only when the study asks for it (analysis.{}), and this study does not"
+R_REASON = "it needs R (Rscript) with the packages dlnm and mgcv, which are not available here"
 
 
-def _unmet(needs: Needs, *, listed, months, granularity, controls, split_date, contaminant, r_available) -> list[str]:
+def _unmet(needs: Needs, *, listed, months, granularity, controls, split_date, contaminant, r_available, declared) -> list[str]:
     """The reasons, in a fixed order: variables, daily SST, heatwaves, months, individual determinations, controls, split date,
-    contaminant, R. Never a word the study wrote."""
+    contaminant, declaration, R. Never a word the study wrote."""
     reasons = []
     for var in needs.variables:
         sources = VARIABLE_SOURCES[var]
@@ -168,8 +175,10 @@ def _unmet(needs: Needs, *, listed, months, granularity, controls, split_date, c
         reasons.append("it needs a split date, and the study declares none")
     if needs.contaminant and (contaminant or "").strip().lower() != needs.contaminant:
         reasons.append(f"it needs the contaminant to be {needs.contaminant}, and the study does not declare {needs.contaminant} as its contaminant")
+    if needs.declared and needs.declared not in declared:
+        reasons.append(DECLARED_REASON.format(needs.declared))
     if needs.r and not r_available:
-        reasons.append("it needs R (Rscript), which is not available here")
+        reasons.append(R_REASON)
     return reasons
 
 
@@ -177,15 +186,16 @@ def get(analysis_id: str) -> Analysis:
     return next(a for a in ANALYSES if a.id == analysis_id)
 
 
-def evaluate(*, listed, granularity, controls, split_date, contaminant, r_available, months=None) -> list[dict]:
+def evaluate(*, listed, granularity, controls, split_date, contaminant, r_available, months=None, declared=frozenset()) -> list[dict]:
     """One state per analysis, in the order of the registry. `listed`: the catalogue ids the study lists; `granularity`: what a
     row of the response holds ("per_trial", "aggregated" or None); `controls`, `split_date`: whether the study declares them;
-    `contaminant`: its name or None; `r_available`: whether Rscript can run; `months`: months with a response and a temperature
-    (None when not known: the minimum is then not checked)."""
+    `contaminant`: its name or None; `r_available`: whether Rscript can run with the packages of the R analyses; `months`:
+    months with a response and a temperature (None when not known: the minimum is then not checked); `declared`: the parts of
+    `analysis` the study declares that an analysis needs to be asked for (the forecast)."""
     out = []
     for a in ANALYSES:
         reasons = _unmet(a.needs, listed=set(listed), months=months, granularity=granularity, controls=controls, split_date=split_date,
-                         contaminant=contaminant, r_available=r_available)
+                         contaminant=contaminant, r_available=r_available, declared=set(declared))
         if reasons:
             status = "not_applicable"
         elif a.in_command:
@@ -213,7 +223,8 @@ def evaluate_study(spec, *, r_available: bool, months: int | None = None) -> lis
         granularity=getattr(source, "granularity", None),
         controls=bool(getattr(source, "control_columns", None)),
         split_date=response.split_date is not None,
-        contaminant=contaminant, r_available=r_available)
+        contaminant=contaminant, r_available=r_available,
+        declared={"forecast"} if spec.analysis.forecast is not None else set())
 
 
 def document(states: list[dict], *, r_available: bool) -> dict:
