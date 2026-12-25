@@ -27,7 +27,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from . import RERUN_LOCK, chrome, dataset_builder, known_truth, response_csv, step_run, step_site
+from . import RERUN_LOCK, chrome, dataset_builder, known_truth, response_csv, step_advanced, step_run, step_site
 from .study_spec import StudySpec, StudySpecError, load_study
 
 SOURCE_UPLOAD = "Upload a CSV file"
@@ -127,8 +127,23 @@ def study_dict(step1: dict, response: dict) -> dict:
             "responses": [response]}
 
 
-def write_study(ctx, step1: dict, response: dict, csv_bytes: bytes) -> Path:
-    """The study folder of the session. The study is loaded back through the loader (safe YAML, every validator)."""
+def stand_in(granularity: str | None) -> dict:
+    """A response that only lets the advanced options be checked before the questions are answered: never written."""
+    entry = {"id": "response", "label": "Response", "nature": "index", "adverse_direction": "decrease", "unit": "1",
+             "source": {"type": "csv", "file": RESPONSE_FILE, "temporal_resolution": "month",
+                        "granularity": "per_trial" if granularity == "per_trial" else "aggregated",
+                        "column_map": {"date": "date", "value": "value"}}}
+    if granularity == "per_trial":
+        entry["aggregation"] = {"period": "month", "method": "mean", "count_field": "n_assays"}
+    return entry
+
+
+ADVANCED_ERROR = "Some advanced options are not accepted: the reason is under each of them, in Advanced options."
+
+
+def write_study(ctx, step1: dict, response: dict, csv_bytes: bytes, overrides: dict | None = None) -> Path:
+    """The study folder of the session, with the advanced options that differ from the defaults (`step_advanced`). The study
+    is loaded back through the loader (safe YAML, every validator)."""
     folder = ctx.workdir / STUDY_DIR
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
@@ -140,7 +155,8 @@ def write_study(ctx, step1: dict, response: dict, csv_bytes: bytes) -> Path:
         if (inputs / f"{catalog_id}.manifest.json").is_file():
             shutil.copyfile(inputs / f"{catalog_id}.manifest.json", folder / f"{catalog_id}.manifest.json")
     (folder / RESPONSE_FILE).write_bytes(csv_bytes)
-    (folder / "study.yaml").write_text(yaml.safe_dump(study_dict(step1, response), sort_keys=False, allow_unicode=True))
+    study = step_advanced.apply(study_dict(step1, response), overrides or {})
+    (folder / "study.yaml").write_text(yaml.safe_dump(study, sort_keys=False, allow_unicode=True))
     load_study(folder / "study.yaml")
     return folder
 
@@ -167,10 +183,14 @@ def _render_test(ctx, step1: dict):
     lag = st.number_input("Lag (months)", value=3, step=1, key="s2_lag",
                           help="How many months the response follows the temperature anomaly: not 0, not a multiple of 12.")
     share = st.slider("Share of the variance that comes from the temperature", 0.0, 1.0, 0.5, 0.05, key="s2_share")
-    key = ("test", int(seed), int(lag), float(share))
+    adv = step_advanced.render(ctx, study_dict(step1, stand_in("per_trial")), granularity="per_trial", columns=None)
+    key = ("test", int(seed), int(lag), float(share), adv.key)
     if st.button("Generate the test series"):
         ctx.data.pop("step2", None)
         step_run.reset(ctx)
+        if adv.errors:
+            st.error(ADVANCED_ERROR)
+            return key
         if int(seed) < 0:
             st.error("The seed must be 0 or more.")
             return key
@@ -182,6 +202,10 @@ def _render_test(ctx, step1: dict):
                                                lat=step1["site"]["lat"], lon=step1["site"]["lon"], baseline=tuple(step1["baseline"]),
                                                lag=int(lag), signal_share=float(share), name=step1["site"]["name"],
                                                variables=tuple(step1.get("variables", {})))
+            if adv.overrides:
+                raw = yaml.safe_load((folder / "study.yaml").read_text())
+                (folder / "study.yaml").write_text(yaml.safe_dump(step_advanced.apply(raw, adv.overrides), sort_keys=False,
+                                                                  allow_unicode=True))
             load_study(folder / "study.yaml")
         except (known_truth.KnownTruthError, StudySpecError, dataset_builder.DatasetError, ValueError) as e:
             shutil.rmtree(folder, ignore_errors=True)
@@ -302,22 +326,26 @@ def _render_upload(ctx, step1: dict):
     a["nature"] = _choose("What kind of quantity is it?", list(NATURES), "s2_nature", fp)
     a["adverse"] = _choose("Which way does the value move when the organisms do worse?", list(ADVERSE), "s2_adverse", fp, "radio")
     st.caption("No imputation is applied: a month without a measurement stays without one. Dates are read as monthly periods.")
-    key = (fp, tuple(sorted((k, v) for k, v in a.items())))
+    granularity = ROWS[a["rows"]] if a["rows"] else None
+    taken = {a["date_col"], a["value_col"], a["ci_low"], a["ci_high"]}
+    adv = step_advanced.render(ctx, study_dict(step1, stand_in(granularity)), granularity=granularity,
+                               columns=[c for c in columns if c not in taken])
+    key = (fp, tuple(sorted((k, v) for k, v in a.items())), adv.key)
     if not st.button("Check the file and build the study"):
         return key
     ctx.data.pop("step2", None)
     step_run.reset(ctx)
     shutil.rmtree(ctx.workdir / STUDY_DIR, ignore_errors=True)
-    errors = validate_answers(a)
+    errors = validate_answers(a) + ([ADVANCED_ERROR] if adv.errors else [])
     if errors:
         for e in errors:
             st.error(e)
         return key
     try:
         entry = response_entry(a)
-        spec = StudySpec.model_validate(study_dict(step1, entry))
+        spec = StudySpec.model_validate(step_advanced.apply(study_dict(step1, entry), adv.overrides))
         result = response_csv.read_response_text(data, spec.responses[0])
-        write_study(ctx, step1, entry, data)
+        write_study(ctx, step1, entry, data, adv.overrides)
     except response_csv.ResponseCsvError as e:
         _problem(str(e))
         return key
