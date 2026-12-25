@@ -350,7 +350,10 @@ class DlnmSpec(BaseModel):
         default="mhw_peak_intensity", description="The monthly heatwave metric the model reads as the exposure; 0 is a month "
         "without any heatwave, and the effects are centred there.")
     var_df: int = Field(default=3, ge=2, le=6, description="Degrees of freedom of the natural spline on the exposure.")
-    lag_df: int = Field(default=3, ge=3, le=6, description="Degrees of freedom of the B-spline (degree 3) over the lags.")
+    lag_df: int = Field(default=3, ge=3, le=6, description="Degrees of freedom of the B-spline over the lags, with an "
+                        "intercept: degree 3, or 2 when 3 (a cubic one needs 4).")
+    surrogates: int = Field(default=199, ge=19, le=999, description="Circular time shifts of the exposure that give the p of "
+                            "the likelihood-ratio test (seed: analysis.seed); the smallest p is 1 / (surrogates + 1).")
 
 
 class ForecastScenarioSpec(BaseModel):

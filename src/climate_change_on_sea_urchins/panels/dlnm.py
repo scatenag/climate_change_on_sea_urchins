@@ -23,18 +23,15 @@ def _fmt(x: float) -> str:
     return f"{x:+.3g}"
 
 
-def _p(p: float) -> str:
-    return "p < 0.001" if p < 0.001 else f"p = {p:.3g}"
-
-
 def test_sentence(s: dict) -> str:
-    """The verdict of the one test, from its values."""
+    """The verdict of the one test, from its values: its p comes from circular time shifts of the exposure."""
     t = s["test"]
     better = "fits" if t["p_value"] < s["alpha"] else "does not fit"
     detect = "" if t["p_value"] < s["alpha"] else " detectably"
     return (f"Over {s['months_used']} measured months ({s['first_month']} to {s['last_month']}), the model with the {s['exposure_label']} "
             f"of the month and of the {s['max_lag_months']} before it {better} {s['response_label']}{detect} better than the same "
-            f"model without it (likelihood ratio {t['statistic']:.2f} on {t['df']:.1f} degrees of freedom, {_p(t['p_value'])}).")
+            f"model without it (likelihood ratio {t['statistic']:.2f}; {t['surrogates_at_least_as_large']} of {t['surrogates']} "
+            f"shifts of the exposure in time give one at least as large, p = {t['p_value']:.3g}, at the level {s['alpha']:g}).")
 
 
 def profile_sentence(s: dict) -> str:
@@ -138,5 +135,9 @@ def render(out: Path, state: dict) -> None:
     st.caption(f"Model: {s['model']}; cross-basis of {s['var_df']} x {s['lag_df']} degrees of freedom ({s['coefficients']} "
                f"coefficients). Limits: with few heatwaves the curve rests on a few extreme months; a month without the exposure "
                f"of the {s['max_lag_months']} before it is left out (nothing is set to 0); the effects by lag are descriptive, "
-               "only the likelihood ratio is a test. An overall test can be significant with no single lag excluding 0, or the "
-               "opposite: they answer different questions.")
+               "only the likelihood ratio is a test. Its p does not come from a chi-square, which ignores that months next to each "
+               f"other are alike and would reject far too often: the same ratio is computed again with the exposure shifted in time "
+               f"({s['test']['surrogates']} shifts, by more than {s['max_lag_months']} months, wrapping round the end; seed "
+               f"{s['test']['seed']}), which keeps how each series depends on its own past and breaks only their alignment; the "
+               "smallest possible p is 1 / (shifts + 1). An overall test can be significant with no single lag excluding 0, or "
+               "the opposite: they answer different questions.")

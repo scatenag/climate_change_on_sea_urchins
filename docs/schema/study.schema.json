@@ -191,10 +191,18 @@
         },
         "lag_df": {
           "default": 3,
-          "description": "Degrees of freedom of the B-spline (degree 3) over the lags.",
+          "description": "Degrees of freedom of the B-spline over the lags, with an intercept: degree 3, or 2 when 3 (a cubic one needs 4).",
           "maximum": 6,
           "minimum": 3,
           "title": "Lag Df",
+          "type": "integer"
+        },
+        "surrogates": {
+          "default": 199,
+          "description": "Circular time shifts of the exposure that give the p of the likelihood-ratio test (seed: analysis.seed); the smallest p is 1 / (surrogates + 1).",
+          "maximum": 999,
+          "minimum": 19,
+          "title": "Surrogates",
           "type": "integer"
         }
       },
