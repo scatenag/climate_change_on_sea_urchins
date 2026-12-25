@@ -1,7 +1,7 @@
 """M1.9, family F6 (ADR-0025): the forecast and the DLNM in the generic engine.
 
-The forecast is a method of its own (ADR-0025, decision 2): the response regressed on the variables the study declares with SARIMA
-errors, scenarios declared by the study plus two references, the model's intervals, a check of skill. The DLNM runs in R in a
+The forecast is a method of its own (ADR-0025, decision 2): the response regressed on the variables the study declares with AR(1)
+errors, scenarios declared by the study plus two references, intervals with the uncertainty of the parameters, a check of skill. The DLNM runs in R in a
 separate process on the study's own files, off with its reason when R or its packages are not here. Livorno's forecast.run and
 scripts/mhw_lag_analysis.R are untouched (the golden master says so).
 
@@ -246,6 +246,26 @@ def _independent_fit(train, columns=("pH",)):
     return res, scale, regressors
 
 
+def _delta_method_se(res, x_future):
+    """The standard error of the mean forecast from the uncertainty of the parameters: the numerical gradient of statsmodels'
+    forecast with respect to them (sigma2 aside), with their covariance."""
+    names = [n for n in res.params.index if n != "sigma2"]
+    base = res.params.copy()
+
+    def mean_at(p):
+        return np.asarray(res.model.filter(p.to_numpy()).get_forecast(steps=len(x_future), exog=x_future).predicted_mean)
+    m0 = mean_at(base)
+    grad = []
+    for n in names:
+        step = 1e-6 * max(1.0, abs(base[n]))
+        p = base.copy()
+        p[n] += step
+        grad.append((mean_at(p) - m0) / step)
+    g = np.array(grad)
+    cov = res.cov_params().loc[names, names].to_numpy()
+    return np.sqrt(np.einsum("it,ij,jt->t", g, cov, g))
+
+
 @pytest.fixture(scope="module")
 def long_frames(long_run, tmp_path_factory):
     """The frames the analyses of the long run received (rebuilt from its inputs, the same numbers to the last bit)."""
@@ -265,20 +285,35 @@ def test_the_projection_is_the_model_of_the_measured_months_with_the_declared_sc
     recent = w.iloc[-120:]
     clim = recent.groupby(recent["Datetime"].dt.month)["pH"].mean()
     future = pd.date_range(w["Datetime"].max() + pd.DateOffset(months=1), periods=60, freq="MS")
-    years = (w["Datetime"].dt.year + (w["Datetime"].dt.month - 1) / 12).to_numpy()
-    rates = {"persistence": 0.0, "trend continuation": np.polyfit(years, w["pH"].to_numpy(), 1)[0] * 10,
-             "Acidification": -0.05, "Recovery": 0.05}
+
+    def middle(d):                                                                      # a month as a decimal year, at its middle
+        return d.dt.year.to_numpy() + (d.dt.month.to_numpy() - 0.5) / 12
+    centre = (middle(recent["Datetime"].iloc[[0]])[0] + middle(recent["Datetime"].iloc[[-1]])[0]) / 2
+    assert s["climatology"]["centre"] == pytest.approx(centre, abs=1e-4)
+    slope, intercept = np.polyfit(middle(w["Datetime"]), w["pH"].to_numpy(), 1)
+    rates = {"persistence": 0.0, "trend continuation": slope * 10, "Acidification": -0.05, "Recovery": 0.05}
     proj = pd.read_csv(long_run / "forecast_projection.csv", parse_dates=["Datetime"])
     exog = pd.read_csv(long_run / "forecast_exogenous.csv", parse_dates=["Datetime"])
     assert list(proj["scenario"].unique()) == list(rates)
     for name, rate in rates.items():
-        path = clim.reindex(future.month).to_numpy() + rate * np.arange(1, 61) / 12 / 10
+        path = clim.reindex(future.month).to_numpy() + rate * (middle(pd.Series(future)) - centre) / 10
         np.testing.assert_allclose(exog.loc[exog["scenario"] == name, "pH"], path, rtol=1e-9)
-        expected = res.get_forecast(steps=60, exog=regressors(pd.DataFrame({"Datetime": future, "pH": path})).to_numpy()).summary_frame(alpha=0.05)
+        if name == "trend continuation":                    # it goes on from the fitted line, not from five years behind it
+            assert path[:12].mean() == pytest.approx(intercept + slope * middle(pd.Series(future[:12])).mean(), abs=0.003)
+        x_future = regressors(pd.DataFrame({"Datetime": future, "pH": path})).to_numpy()
+        expected = res.get_forecast(steps=60, exog=x_future).summary_frame(alpha=0.05)
         got = proj[proj["scenario"] == name]
         assert (got["Datetime"].to_numpy() == future.to_numpy()).all()
         np.testing.assert_allclose(got["mean"], expected["mean"], rtol=1e-6)
-        np.testing.assert_allclose(got[["lower", "upper"]].to_numpy(), expected[["mean_ci_lower", "mean_ci_upper"]].to_numpy(), rtol=1e-6)
+        np.testing.assert_allclose(got["se_forecast"], expected["mean_se"], rtol=1e-6)
+        # the uncertainty of the parameters, by the delta method on statsmodels' own forecast (the engine draws them)
+        se_par = _delta_method_se(res, x_future)
+        np.testing.assert_allclose(got["se_parameters"], se_par, rtol=0.1)
+        half = 1.959964 * np.sqrt(expected["mean_se"].to_numpy() ** 2 + got["se_parameters"].to_numpy() ** 2)
+        np.testing.assert_allclose(got[["lower", "upper"]].to_numpy(), np.c_[got["mean"] - half, got["mean"] + half], rtol=1e-6)
+    widths = proj.assign(w=proj["upper"] - proj["lower"]).groupby("scenario")["w"].last()
+    assert widths["Acidification"] > widths["persistence"] * 1.01      # a scenario far from the data is less certain
+    assert s["intervals"]["parameters"]["draws"] == forecast.PARAM_DRAWS and s["intervals"]["parameters"]["seed"] == 0
     by_name = {x["name"]: x for x in s["scenarios"]}
     assert by_name["Acidification"]["source"] == "test: a fall of the pH" and by_name["persistence"]["kind"] == "reference"
     assert s["most_adverse_at_the_end"] == "Acidification"         # lower pH, lower response, and lower is worse here
@@ -305,13 +340,13 @@ def test_the_skill_is_the_models_error_against_the_monthly_means_at_three_yearly
 
 def test_the_model_is_stable_to_a_change_far_below_the_precision_of_the_data(long_frames):
     """Why the model is not the SARIMA (1,0,1)(1,0,1,12) of Livorno's forecast: there, noise of 1e-12 on the response moved the
-    coefficient by several percent. Here it must not move it by more than 1%."""
+    coefficient by about 10% (48 to 53). Here it must not move it by more than 0.3%, the figure the code and ADR-0025 give."""
     w = forecast.training_window(long_frames.frames.full, ["pH"], None)
     base = forecast._fit_generic(w, ["pH"])[0].params["pH"]
     rng = np.random.default_rng(0)
     for _ in range(3):
         noisy = w.assign(measured=w["measured"] + rng.normal(0, 1e-12, len(w)))
-        assert forecast._fit_generic(noisy, ["pH"])[0].params["pH"] == pytest.approx(base, rel=1e-2)
+        assert forecast._fit_generic(noisy, ["pH"])[0].params["pH"] == pytest.approx(base, rel=3e-3)
 
 
 def test_the_most_adverse_scenario_follows_the_declared_direction(long_run, tmp_path):
@@ -398,10 +433,19 @@ def test_the_minimums_of_the_dlnm_are_said_with_the_numbers():
     dlnm.check(frame, 12, 10)                                                          # enough of everything: no exception
     with pytest.raises(study_frames.AnalysisNotApplicable, match="at least 120 measured months .* the study has 119"):
         dlnm.check(frame.assign(response=np.r_[np.full(81, np.nan), np.ones(119)]), 12, 10)
-    with pytest.raises(study_frames.AnalysisNotApplicable, match="at least 24 months with a heatwave exposure above 0, and the study has 23"):
+    with pytest.raises(study_frames.AnalysisNotApplicable, match="at least 24 months with a heatwave exposure above 0 among the "
+                                                                 "months it uses, and the study has 23"):
         dlnm.check(frame.assign(exposure=np.r_[np.zeros(177), np.ones(23)]), 12, 10)
-    with pytest.raises(study_frames.AnalysisNotApplicable, match="at least 10 heatwave events, and the study has 9"):
+    with pytest.raises(study_frames.AnalysisNotApplicable, match="at least 10 heatwave events in the months it uses, and the study has 9"):
         dlnm.check(frame, 12, 9)
+    # exposed months the model does not see do not count: the first 30 months are exposed, the response starts at month 42
+    # (index 41), whose history (lags 0..12) reaches back to index 29, the last exposed month
+    early = frame.assign(exposure=np.r_[np.ones(30), np.zeros(170)], response=np.r_[np.full(41, np.nan), np.ones(159)])
+    assert int(dlnm.history(early, 12).sum()) == 171 and not dlnm.history(early, 12)[:29].any()
+    with pytest.raises(study_frames.AnalysisNotApplicable, match="the study has 1$"):
+        dlnm.check(early, 12, 10)
+    events = pd.DataFrame({"peak_date": ["2000-03-10", "2003-01-05", "2016-08-20", "2017-01-01"]})
+    assert dlnm.events_seen(early, 12, events) == 2                          # 2000-03 is not seen, 2017-01 is off the grid
 
 
 def test_the_slices_are_at_a_quarter_of_the_lags():
@@ -430,6 +474,23 @@ def test_a_failure_of_the_r_model_is_a_failed_analysis_not_a_crash(tmp_path, mon
     assert _states(out)["ccf_sst_anomaly"]["status"] == "runs"
 
 
+def test_an_error_of_r_says_no_path_of_this_machine_and_r_has_less_than_the_apps_ten_minutes(tmp_path, monkeypatch):
+    seen = {}
+
+    def failing(cmd, **kw):
+        seen["timeout"] = kw["timeout"]
+        return subprocess.CompletedProcess(cmd, 1, "", f"Error in file({str(tmp_path / 'input.csv')!r}): cannot open\n"
+                                                       f"Calls: source -> {dlnm.R_SCRIPT}\nExecution halted")
+    monkeypatch.setattr(dlnm.shutil, "which", lambda name: "/usr/bin/Rscript")
+    monkeypatch.setattr(dlnm.subprocess, "run", failing)
+    frame = _null_frame(1).assign(Datetime=pd.date_range("2000-01-01", periods=240, freq="MS"))
+    with pytest.raises(RuntimeError) as e:
+        dlnm.fit(frame, max_lag=12, var_df=3, lag_df=3, surrogates=19, seed=0, workdir=tmp_path)
+    text = str(e.value)
+    assert str(tmp_path) not in text and str(dlnm.R_SCRIPT) not in text and "<work folder>" in text and "Execution halted" in text
+    assert seen["timeout"] <= 300                                          # the app stops an analysis after 10 minutes
+
+
 def test_a_study_too_short_for_the_dlnm_has_it_off_with_the_numbers(tmp_path, monkeypatch):
     monkeypatch.setattr(run_study, "_r_available", lambda: True)          # the check comes before R is called
     monkeypatch.setattr(dlnm, "fit", lambda *a, **k: pytest.fail("R must not be called"))
@@ -443,7 +504,10 @@ def _independent_r(frame_csv: Path, max_lag=12):
     code = f"""
 suppressPackageStartupMessages({{library(dlnm); library(mgcv)}})
 d <- read.csv("{frame_csv}")
-cb <- crossbasis(d$x, lag = {max_lag}, argvar = list(fun = "ns", df = 3), arglag = list(fun = "bs", df = 3, degree = 3))
+pos <- d$x[!is.na(d$x) & d$x > 0]
+cb <- crossbasis(d$x, lag = {max_lag},
+                 argvar = list(fun = "ns", knots = quantile(pos, c(1, 2) / 3), Boundary.knots = c(0, max(d$x, na.rm = TRUE))),
+                 arglag = list(fun = "bs", df = 3, degree = 2, intercept = TRUE))
 m <- gam(y ~ cb + s(month, bs = "cc", k = 6) + year, data = d, method = "REML")
 ok <- complete.cases(cb) & !is.na(d$y)
 k <- unclass(cb)[ok, , drop = FALSE]; dd <- d[ok, ]
@@ -451,7 +515,8 @@ l1 <- logLik(gam(y ~ k + s(month, bs = "cc", k = 6) + year, data = dd, method = 
 l0 <- logLik(gam(y ~ s(month, bs = "cc", k = 6) + year, data = dd, method = "ML"))
 h <- unique(unlist(lapply(which(ok), function(t) (t - {max_lag}):t))); e <- d$x[h]; ref <- mean(e[e > 0])
 p <- crosspred(cb, m, at = ref, cumul = TRUE, cen = 0)
-cat(sum(ok), 2 * (as.numeric(l1) - as.numeric(l0)), ref, p$cumfit[1, {max_lag} + 1], p$cumlow[1, {max_lag} + 1], "\\n")
+cat(sum(ok), 2 * (as.numeric(l1) - as.numeric(l0)), ref, p$cumfit[1, {max_lag} + 1], p$cumlow[1, {max_lag} + 1], ncol(cb),
+    attr(l1, "df") - attr(l0, "df"), "\\n")
 """
     done = subprocess.run([shutil.which("Rscript"), "-e", code], capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stderr
@@ -468,15 +533,22 @@ def test_the_dlnm_is_the_documented_model_on_the_measured_months_and_finds_the_k
     frame.to_csv(tmp_path / "frame.csv", index=False, na_rep="NA")
     last = frame.iloc[-1]
     assert np.isnan(last["x"]) and not np.isnan(last["y"])           # the premise: December 2022 is measured, its exposure is not
-    n, lr, ref, cum, cum_low = _independent_r(tmp_path / "frame.csv")
+    n, lr, ref, cum, cum_low, columns, lr_df = _independent_r(tmp_path / "frame.csv")
     s = json.loads((long_run / "dlnm_summary.json").read_text())
     assert s["last_month"] == "2022-11"                                # the month without its exposure is not in the model
     assert s["months_used"] == int(n) and s["test"]["statistic"] == pytest.approx(lr, rel=1e-6)
     assert s["intensity_ref"] == pytest.approx(ref) and s["final_cumulative_effect"] == pytest.approx(cum, rel=1e-6)
     assert s["final_ci"][0] == pytest.approx(cum_low, rel=1e-6)
-    # the known truth: -3 per degree of peak intensity two months later
-    assert s["test"]["p_value"] < 0.001 and s["final_cumulative_effect"] < 0 and s["final_toward_adverse"]
-    assert 2 in s["lags_whose_cumulative_ci_excludes_0"] and 0 not in s["lags_whose_cumulative_ci_excludes_0"]
+    # 3 x 3 is 9 coefficients: the columns of the cross-basis, and the degrees of freedom the ratio adds (up to the smooth of
+    # the month, which the two fits share)
+    assert s["coefficients"] == columns == 9 and s["lag_degree"] == 2 and abs(s["test"]["df"] - 9) < 0.5
+    assert s["test"]["df"] == pytest.approx(lr_df, rel=1e-6)
+    # the known truth: -3 per degree of peak intensity two months later; no time shift of the exposure gives a ratio as large
+    assert s["test"]["surrogates"] == 199 and s["test"]["surrogates_at_least_as_large"] == 0 and s["test"]["p_value"] == 1 / 200
+    assert s["final_cumulative_effect"] < 0 and s["final_toward_adverse"]
+    # with 3 df over 13 lags the lag curve is a quadratic: it cannot put the effect at lag 2 alone, it spreads it over the first
+    # lags (the effect by lag is descriptive); the cumulative change excludes 0 from lag 2 on
+    assert set(range(2, 13)) <= set(s["lags_whose_cumulative_ci_excludes_0"])
     state = _states(long_run)["dlnm"]
     assert state["status"] == "runs" and state["tests"] == 1 and state["files"] == list(dlnm.FILES)
     profile = pd.read_csv(long_run / "dlnm_lag_profile.csv")
@@ -503,9 +575,57 @@ def test_the_exposure_and_the_degrees_of_freedom_come_from_the_study(long_run, t
     dlnm.run_in_study(run)
     s = json.loads((run.out / "dlnm_summary.json").read_text())
     assert (s["exposure"], s["var_df"], s["lag_df"], s["coefficients"], s["max_lag_months"]) == ("mhw_days", 4, 4, 16, 6)
+    assert s["lag_degree"] == 3 and abs(s["test"]["df"] - 16) < 0.5                    # lag_df 4: a cubic B-spline, 16 columns
     assert s["alpha"] == 0.01                                                            # the level the panel's verdict uses
     assert pd.read_csv(run.out / "dlnm_lag_profile.csv")["lag"].tolist() == list(range(7))
     assert s["intensity_max"] <= 31
+
+
+def _null_frame(seed, *, zero_share=0.7, phi_residual=0.5, phi_exposure=0.6, months=240):
+    """No effect of the exposure: an autocorrelated exposure, seasonal, 0 in `zero_share` of the months; a seasonal response
+    with AR(`phi_residual`) errors, 15% of its months not measured."""
+    rng = np.random.default_rng(seed)
+
+    def ar(phi):
+        out, shocks = np.zeros(months), rng.normal(size=months)
+        for t in range(1, months):
+            out[t] = phi * out[t - 1] + shocks[t]
+        return out
+    t = np.arange(months)
+    z = ar(phi_exposure) + np.sin(2 * np.pi * t / 12)
+    x = np.maximum(0, z - np.quantile(z, zero_share))
+    y = 10 + 2 * np.cos(2 * np.pi * t / 12) + ar(phi_residual)
+    y[rng.random(months) < 0.15] = np.nan
+    return pd.DataFrame({"year": 2000 + t // 12, "month": t % 12 + 1, "exposure": x, "response": y})
+
+
+@needs_r
+def test_the_test_keeps_its_level_when_the_residuals_are_autocorrelated(tmp_path):
+    """The size under no effect, with AR(0.5) residuals (the case of the review, 20 years, 15% of months missing, an
+    autocorrelated exposure that is 0 in 70% of the months): a chi-square reference rejects in about half of the studies; the
+    circular time shifts must stay near the level. 30 studies, 49 shifts each (p from 0.02)."""
+    from scipy import stats
+    rejected = rejected_chi2 = 0
+    for i in range(30):
+        work = tmp_path / str(i)
+        work.mkdir()
+        s = dlnm.fit(_null_frame(100 + i), max_lag=12, var_df=3, lag_df=3, surrogates=49, seed=i, workdir=work)["summary"].iloc[0]
+        rejected += s["p_value"] < 0.05
+        rejected_chi2 += stats.chi2.sf(s["lr_statistic"], s["columns"]) < 0.05
+    print("rejected at 0.05 of 30: time shifts", rejected, "chi-square", rejected_chi2)
+    assert rejected <= 3 and rejected_chi2 >= 9
+
+
+@needs_r
+def test_an_exposure_that_is_0_in_most_months_does_not_break_the_model(tmp_path):
+    """With 80% of months without a heatwave, knots at quantiles of all months would all be 0; they are on the positive ones."""
+    frame = _null_frame(5, zero_share=0.8)
+    assert (frame["exposure"] == 0).mean() >= 0.79 and (np.quantile(frame["exposure"], [1 / 3, 2 / 3]) == 0).all()
+    s = dlnm.fit(frame, max_lag=12, var_df=3, lag_df=3, surrogates=19, seed=0, workdir=tmp_path)["summary"].iloc[0]
+    knots = [float(k) for k in str(s["exposure_knots"]).split(";")]
+    positive = frame.loc[frame["exposure"] > 0, "exposure"]
+    np.testing.assert_allclose(knots, np.quantile(positive, [1 / 3, 2 / 3]), rtol=1e-5)
+    assert s["columns"] == 9 and 0 < s["p_value"] <= 1
 
 
 # --- the panels ----------------------------------------------------------------------------------------------------------
@@ -534,6 +654,7 @@ def test_the_forecast_sentences_come_from_the_values():
     assert "the highest" in fc_panel.summary_sentence(_fc_summary(adverse_direction="increase"))
     good, warn = fc_panel.skill_sentence(s)
     assert not warn and "20% smaller" in good and "skill 0.20" in good and "30 measured months" in good and "last 3 years" in good
+    assert "an upper bound of the skill of the projection" in good          # the variables were known there, not in a projection
     bad, warn = fc_panel.skill_sentence(_fc_summary(skill={**s["skill"], "skill": -0.1}))
     assert warn and bad.startswith("Warning") and "no better than the monthly averages" in bad and "skill -0.10" in bad
     none, warn = fc_panel.skill_sentence(_fc_summary(skill={"origins": [], "months_evaluated": 0, "skill": None}))
@@ -565,7 +686,8 @@ def _dl_summary(**over):
     s = {"response_label": "Fertility", "response_unit": "mg/L", "adverse_direction": "decrease", "ci_level": 0.95, "alpha": 0.05,
          "exposure_label": "monthly peak heatwave intensity above the threshold (°C)", "max_lag_months": 12,
          "months_used": 185, "first_month": "2004-01", "last_month": "2022-11",
-         "test": {"statistic": 61.34, "df": 12.03, "p_value": 1.3e-8}, "intensity_ref": 0.6024,
+         "test": {"statistic": 61.34, "df": 9.03, "p_value": 0.005, "surrogates": 199, "surrogates_at_least_as_large": 0,
+                  "seed": 0}, "intensity_ref": 0.6024,
          "final_cumulative_effect": -2.6, "final_ci": [-4.97, -0.23], "final_toward_adverse": True,
          "lags_whose_cumulative_ci_excludes_0": [1, 2, 3]}
     s.update(over)
@@ -576,9 +698,16 @@ def test_the_dlnm_sentences_come_from_the_values():
     s = _dl_summary()
     t = dlnm_panel.test_sentence(s)
     assert t.startswith("Over 185 measured months (2004-01 to 2022-11), the model with the monthly peak heatwave intensity")
-    assert "of the 12 before it fits Fertility better" in t and "likelihood ratio 61.34 on 12.0 degrees of freedom, p < 0.001" in t
-    weak = dlnm_panel.test_sentence(_dl_summary(test={"statistic": 8.0, "df": 9.0, "p_value": 0.53}))
-    assert "does not fit Fertility detectably better" in weak and "p = 0.53" in weak
+    assert "of the 12 before it fits Fertility better" in t
+    assert "(likelihood ratio 61.34; 0 of 199 shifts of the exposure in time give one at least as large, p = 0.005, at the level 0.05)" in t
+    weak = dlnm_panel.test_sentence(_dl_summary(test={"statistic": 8.0, "df": 9.0, "p_value": 0.53, "surrogates": 199,
+                                                      "surrogates_at_least_as_large": 105}))
+    assert "does not fit Fertility detectably better" in weak and "105 of 199 shifts" in weak and "p = 0.53" in weak
+    # the level is the study's: p = 0.03 passes at 0.05 and not at 0.01
+    between = {"statistic": 20.0, "df": 9.0, "p_value": 0.03, "surrogates": 199, "surrogates_at_least_as_large": 5}
+    assert "fits Fertility better" in dlnm_panel.test_sentence(_dl_summary(test=between))
+    strict = dlnm_panel.test_sentence(_dl_summary(test=between, alpha=0.01))
+    assert "does not fit Fertility detectably better" in strict and "at the level 0.01" in strict
     p = dlnm_panel.profile_sentence(s)
     assert p.startswith("At 0.602, the mean exposure of the months with a heatwave, the change in Fertility summed over lags 0 to 12 is -2.6 mg/L")
     assert "(95% interval -4.97 to -0.23), toward the adverse direction (a lower Fertility is worse)" in p
