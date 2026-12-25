@@ -62,8 +62,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   generator seeded with `demo.DEMO_SEED`), with no download, no credentials and no file committed; the guided example starts with it.
   Step 2 offers the test series of known lag only, and its study says that the environment is synthetic and declares a split date
   (so the before/after analyses run). Every step, the results and the provenance table say that the data are synthetic; the manifests
-  of the series carry `synthetic` with the generator and its seed, and the run copies them into `run.json`. The demo's step 3 takes
-  about 20 seconds on the development machine. No analysis, number, golden-master file or credentials handling changes.
+  of the series carry `synthetic` with the generator and its seed, and the run copies them into `run.json`. The demo's step 3 (all
+  sixteen analyses but copper, negative control and forecast) takes about 40 seconds on the development machine. No analysis, number, golden-master file or credentials handling changes.
 - Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
   heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
   response, lags 0..`analysis.max_lag_months`: correlation on levels (descriptive) and on month-to-month changes (response pairs only

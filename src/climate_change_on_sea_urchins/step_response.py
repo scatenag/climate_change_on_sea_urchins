@@ -161,7 +161,7 @@ def _problem(message: str, headline: str = "The file cannot be read as declared:
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
 
 def _render_test(ctx, step1: dict):
-    st.write("A response generated from the temperature anomaly you downloaded, with a lag you know, so that you can see the "
+    st.write("A response generated from the temperature anomaly of step 1, with a lag you know, so that you can see the "
              "tool find it. It is a check of the tool, not a measurement.")
     seed = st.number_input("Seed", value=1, step=1, min_value=0, key="s2_seed", help="The same seed gives the same series.")
     lag = st.number_input("Lag (months)", value=3, step=1, key="s2_lag",

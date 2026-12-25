@@ -326,7 +326,8 @@ Scelte **PROVVISORIE**, da confermare:
 - **Detto ovunque**: un avviso in ogni passo e sopra i risultati (questo dalla provenienza del run, `run.json`), uno nella tabella
   della provenienza; i manifest delle serie hanno `synthetic` (generatore, seme), un nome di dataset che dice «SYNTHETIC … not a
   Copernicus Marine product» e nessun `downloaded_at`. Si esce dalla demo con «Change choice».
-- **Tempo misurato** del passo 3 della demo su questa macchina (25/12, R presente, DLNM compreso): circa 20 s.
+- **Tempo misurato** del passo 3 della demo su questa macchina (26/12, R presente, con F1 fusa: girano tutte le analisi tranne
+  speciazione del rame, controllo negativo e previsione): circa 41 s, dal pulsante al risultato nel browser (40,7 s il solo comando).
 
 ### Famiglia F4 (mhw_lag_extra, mhw_lag_annual)
 
