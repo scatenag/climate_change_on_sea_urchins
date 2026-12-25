@@ -25,11 +25,14 @@ def step_status(ctx) -> tuple[str, str, str]:
     return tuple("done" if d else "current" if i == first_open else "todo" for i, d in enumerate(done))
 
 
-def tour_hint(status: tuple[str, str, str]) -> str:
+def tour_hint(status: tuple[str, str, str], download_available: bool = True) -> str:
     """What to do next in the guided example. A name in *stars* is the label of a button or choice of the steps."""
+    if status[0] != "done" and not download_available:
+        return ("**Guided example, 1 of 3.** The download of the sea temperature is not available on this server, so the example "
+                "cannot go further here. The sea-urchin case, on the first page, shows complete results.")
     if status[0] != "done":
         return ("**Guided example, 1 of 3.** Click on the sea on the map (or type a latitude and a longitude), give the site a "
-                "name and keep the suggested baseline. Then type your Copernicus Marine username and password (a free account, "
+                "name and keep the suggested baseline; the optional fields can be left empty. Then type your Copernicus Marine username and password (a free account, "
                 "from marine.copernicus.eu) and press *Download the sea-surface temperature*: the download can take a few "
                 "minutes. No account? The sea-urchin case, on the first page, shows complete results without one.")
     if status[1] != "done":
@@ -63,5 +66,5 @@ def render(ctx) -> None:
         st.markdown(chrome.progress_html(status), unsafe_allow_html=True)
         if st.session_state.get(TOUR_KEY):
             with st.container(border=True):
-                st.info(tour_hint(status), icon="🧭")
+                st.info(tour_hint(status, step_site.acquisition_available()), icon="🧭")
                 st.button(END_TOUR_BUTTON, on_click=_end_tour)

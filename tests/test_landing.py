@@ -3,6 +3,7 @@ the glossary and the progress across the three steps. Run through streamlit.test
 toolbox (the download is never reached here)."""
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from climate_change_on_sea_urchins import app_entry, catalog, chrome, glossary, landing, own_data, panels, step_site
+from climate_change_on_sea_urchins import analyses, app_entry, catalog, chrome, glossary, landing, own_data, panels, step_run, step_site
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "src" / "climate_change_on_sea_urchins"
@@ -49,17 +50,43 @@ def test_the_landing_presents_the_question_the_steps_the_needs_the_results_and_t
         assert title in text
     for need in ("Copernicus Marine", "CSV", "latitude"):
         assert need in text, need
-    for section in panels.SECTIONS:
-        assert section in text and landing.FAMILIES[section][1] in text, section
+    for section, _, line in landing.result_sections():
+        assert section in text and line in text, section
     for limit in ("not a cause", "grid cell"):
         assert limit in text, limit
     labels = [b.label for b in at.button]
     assert "The sea-urchin case" in labels and "Your own data" in labels
 
 
-def test_every_section_of_the_results_page_is_presented_and_nothing_else():
-    assert set(landing.FAMILIES) == set(panels.SECTIONS)
-    assert all(icon and line for icon, line in landing.FAMILIES.values())
+def _running_sections():
+    ids = [a.id for a in analyses.ANALYSES if a.in_command and panels.panel(a.id) is not None] + list(panels.DATA_PANELS)
+    return {panels.panel(i).SECTION for i in ids}
+
+
+def test_a_card_is_shown_for_a_section_exactly_when_an_analysis_of_it_runs():
+    cards = landing.result_sections()
+    assert {name for name, _, _ in cards} == _running_sections()
+    assert [name for name, _, _ in cards] == [s for s in panels.SECTIONS if s in _running_sections()]      # the page's order
+    assert all(icon and line for _, icon, line in cards)
+
+
+def test_a_section_whose_analyses_do_not_run_gets_no_card_and_a_line_only_for_what_runs(monkeypatch):
+    off = {"stationarity", "thermal_legacy"}
+    monkeypatch.setattr(analyses, "ANALYSES", tuple(dataclasses.replace(a, in_command=False) if a.id in off else a
+                                                    for a in analyses.ANALYSES))
+    cards = {name: line for name, _, line in landing.result_sections()}
+    assert "Stationarity" not in cards
+    assert landing.ANALYSIS_LINES["thermal_legacy"] not in " ".join(cards.values())
+    assert landing.ANALYSIS_LINES["cu_speciation"] in cards["Regime shift"]
+
+
+def test_every_analysis_of_the_registry_has_its_line_ready_for_when_it_runs():
+    assert set(landing.ANALYSIS_LINES) >= {a.id for a in analyses.ANALYSES} - {"ccf_sst_anomaly"} | set(panels.DATA_PANELS)
+    assert set(landing.SECTION_ICONS) == set(panels.SECTIONS)
+
+
+def test_the_copper_line_says_which_studies_it_runs_for():
+    assert "copper" in landing.ANALYSIS_LINES["cu_speciation"] and "natural" in landing.ANALYSIS_LINES["cu_speciation"]
 
 
 def test_the_environmental_variables_named_on_the_landing_are_the_catalogues():
@@ -82,15 +109,15 @@ def test_the_guided_example_opens_the_own_data_way_with_the_first_hint_and_can_b
     _button(at, landing.TOUR_BUTTON).click().run()
     assert not at.exception, [e.value for e in at.exception]
     text = _texts(at)
-    assert "Step 1" in text and own_data.tour_hint(("current", "todo", "todo")) in text
+    assert "Step 1" in text and own_data.tour_hint(("current", "todo", "todo"), download_available=False) in text
     _button(at, own_data.END_TOUR_BUTTON).click().run()
-    assert not at.exception and own_data.tour_hint(("current", "todo", "todo")) not in _texts(at)
+    assert not at.exception and own_data.tour_hint(("current", "todo", "todo"), download_available=False) not in _texts(at)
 
 
 def test_the_guided_example_is_not_shown_on_the_plain_own_data_way():
     at = _app().run()
     _button(at, "Your own data").click().run()
-    assert own_data.tour_hint(("current", "todo", "todo")) not in _texts(at)
+    assert own_data.tour_hint(("current", "todo", "todo"), download_available=False) not in _texts(at)
 
 
 def test_changing_the_choice_ends_the_guided_example():
@@ -98,7 +125,7 @@ def test_changing_the_choice_ends_the_guided_example():
     _button(at, landing.TOUR_BUTTON).click().run()
     _button(at, "Change").click().run()
     _button(at, "Your own data").click().run()
-    assert own_data.tour_hint(("current", "todo", "todo")) not in _texts(at)
+    assert own_data.tour_hint(("current", "todo", "todo"), download_available=False) not in _texts(at)
 
 
 @pytest.mark.parametrize("status, phrase", [
@@ -126,7 +153,7 @@ def test_every_button_a_hint_names_is_a_button_of_the_steps():
 
 # --- the progress across the steps ------------------------------------------------------------------------------------
 
-def test_the_status_of_the_steps_follows_what_the_session_has_made():
+def test_the_status_of_the_steps_follows_what_the_session_has_made(monkeypatch):
     ctx = app_entry.SessionContext.new()
     assert own_data.step_status(ctx) == ("current", "todo", "todo")
     (ctx.workdir / "inputs").mkdir()
@@ -137,6 +164,10 @@ def test_the_status_of_the_steps_follows_what_the_session_has_made():
     (ctx.workdir / "study" / "study.yaml").write_text("format_version: 2\n")
     ctx.data["step2"] = {"kind": "test"}
     assert own_data.step_status(ctx) == ("done", "done", "current")
+    monkeypatch.setattr(step_run, "read_state", lambda c: {"status": "done"})
+    assert own_data.step_status(ctx) == ("done", "done", "done")
+    (ctx.workdir / "study" / "study.yaml").unlink()                        # the study is gone: back to step 2
+    assert own_data.step_status(ctx) == ("done", "current", "todo")
     (ctx.workdir / "inputs" / "sst_daily.csv").unlink()                   # the session folder was swept: back to step 1
     assert own_data.step_status(ctx) == ("current", "todo", "todo")
 
@@ -170,3 +201,44 @@ def test_the_glossary_says_the_definition_of_a_marine_heatwave_it_uses():
 def test_the_landing_offers_the_glossary():
     at = _app().run()
     assert any(glossary.EXPANDER_LABEL == e.label for e in at.expander)
+
+
+def test_the_first_hint_says_the_optional_fields_can_stay_empty_and_when_the_download_is_unavailable():
+    assert "left empty" in own_data.tour_hint(("current", "todo", "todo"))
+    off = own_data.tour_hint(("current", "todo", "todo"), download_available=False)
+    assert "not available" in off and "password" not in off
+
+
+def test_the_guided_example_says_so_when_this_server_cannot_download():
+    at = _app().run()                                     # acquisition_available is False in these tests
+    _button(at, landing.TOUR_BUTTON).click().run()
+    assert own_data.tour_hint(("current", "todo", "todo"), download_available=False) in _texts(at)
+
+
+def test_the_landing_does_not_overclaim():
+    text = _texts(_app().run()).lower()
+    for claim in ("leave a mark", "null models and corrections", "you see the tool find it", "tests that allow for seasons, trends"):
+        assert claim not in text, claim
+    assert "descriptive" in text and "first differences" in text
+
+
+def test_the_glossary_has_two_groups_and_says_what_this_version_does_not_run():
+    assert glossary.TERMS == tuple(t[:2] for t in glossary.STEP3_TERMS + glossary.SECTION_TERMS)
+    notes = dict(glossary.terms_with_availability(glossary.SECTION_TERMS))
+    for term, _, ids in glossary.SECTION_TERMS:
+        runs = any(a.id in ids and a.in_command for a in analyses.ANALYSES)
+        assert (glossary.NOT_RUN_NOTE in notes[term]) == (bool(ids) and not runs), term
+    edf = dict(glossary.TERMS)["Effective degrees of freedom"]
+    assert "Correlations" in edf and "step 3" in edf
+    mhw = next(d for t, d in glossary.TERMS if t.startswith("Marine heatwave"))
+    assert "±5 days" in mhw and "31 days" in mhw
+    assert "at least as strong" in dict(glossary.TERMS)["p value"]
+    assert "positive dependence" in next(d for t, d in glossary.TERMS if "Benjamini" in t)
+    assert "every lag tested" in dict(glossary.TERMS)["Multiple testing"]
+
+
+def test_the_glossary_marks_a_term_of_an_analysis_that_does_not_run(monkeypatch):
+    monkeypatch.setattr(analyses, "ANALYSES", tuple(dataclasses.replace(a, in_command=False) if a.id == "stationarity" else a
+                                                    for a in analyses.ANALYSES))
+    notes = dict(glossary.terms_with_availability(glossary.SECTION_TERMS))
+    assert glossary.NOT_RUN_NOTE in notes["Stationarity (ADF, KPSS)"]

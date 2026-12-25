@@ -8,27 +8,49 @@ import math
 import streamlit as st
 
 from . import analyses, baseline, catalog, chrome, glossary, response_csv, step_site
+from . import panels
 from .panels import theme
 
 TOUR_BUTTON = "🧭 Take the guided example"
 
-FAMILIES = {
-    "Data": ("🗂️", "Your series and the environment month by month: what was measured, what is missing (never filled in), where "
-                   "each series starts and ends."),
-    "Time series": ("📈", "The trend of each series (Sen's slope, Mann-Kendall test allowing for autocorrelation), its seasonal "
-                          "cycle, and how unusual each month is when all variables are taken together."),
-    "Marine heatwaves": ("🌡️", "The heatwaves found in the daily sea temperature (Hobday et al. 2016): when, how long, how intense, "
-                               "which category, year by year."),
-    "Heatwaves and response": ("⏱️", "What your response does in the months and years after a heatwave: superposed epochs, a "
-                                     "mixed-effects model, annual lags."),
-    "Before / after": ("⚖️", "Each series before and after a date you declare, compared with a rank test."),
-    "Correlations": ("🔗", "How the trends of the series move together (Spearman), with p values that allow for autocorrelation."),
-    "Stationarity": ("〰️", "Whether each series keeps a stable mean and variability over time (ADF and KPSS), an assumption of "
-                          "many tests."),
-    "Regime shift": ("🔀", "Abrupt changes and accumulated stress: change points, the thermal dose above a threshold, the part of "
-                          "a change that pH could explain through copper speciation."),
-    "Forecast": ("🔮", "Where the response could go under environmental scenarios that you declare."),
+SECTION_ICONS = {"Data": "🗂️", "Time series": "📈", "Marine heatwaves": "🌡️", "Heatwaves and response": "⏱️", "Before / after": "⚖️",
+                 "Correlations": "🔗", "Stationarity": "〰️", "Regime shift": "🔀", "Forecast": "🔮"}
+
+# One line per analysis (and per data panel). A section's card is made of the lines of the analyses that the command runs now and that
+# have a panel (`result_sections`): a line written here for an analysis that does not run yet is never shown.
+ANALYSIS_LINES = {
+    "data": "Your series and the environment month by month: what was measured and what is missing (never filled in).",
+    "heatwaves": "The heatwaves found in the daily sea temperature (Hobday et al. 2016): when, how long, how intense, which category.",
+    "mhw_annual_changepoint": "Whether the yearly heatwave series changes level at some year.",
+    "timeseries": "The trend of each series (Sen's slope, Mann-Kendall test allowing for autocorrelation), its seasonal cycle, and "
+                  "how unusual each month is when all variables are taken together.",
+    "period_split": "Each series before and after a date you declare, compared with a rank test.",
+    "negative_control": "Whether the negative controls of your assays stay stable (for studies that declare them).",
+    "correlations": "How the trends of the series move together (Spearman), descriptive, with p values from effective degrees of "
+                    "freedom.",
+    "stationarity": "Whether each series keeps a stable mean and variability over time (ADF and KPSS).",
+    "mhw_analysis": "Each heatwave metric against each variable: lagged correlation, Granger causality, ARDL.",
+    "mhw_lag_extra": "What your response does in the months after a heatwave: superposed epochs and a mixed-effects model.",
+    "mhw_lag_annual": "Yearly heatwave metrics against the yearly response, with lags in years.",
+    "mhw_robustness": "The heatwave-to-response lag checked with other methods.",
+    "changepoint": "Whether your response changes level at some date, with a test that allows for autocorrelation.",
+    "regime_shift": "Where the environmental series split most (descriptive), an environmental index, and early-warning signals.",
+    "thermal_legacy": "The heat accumulated above a stress threshold, against your response.",
+    "cu_speciation": "For studies that declare copper and tests in natural water of the site: the part of a change that pH could "
+                     "explain through copper speciation.",
+    "forecast": "Where the response could go under environmental scenarios that you declare.",
+    "dlnm": "How the effect of heatwave exposure spreads over lags (a distributed-lag non-linear model, when R is on the server).",
 }
+
+
+def result_sections() -> list[tuple[str, str, str]]:
+    """(section, icon, text) for every section of the results page that has something to show with this version: the data panels
+    and the analyses the command runs that have a panel, in the order of the page."""
+    ids = list(panels.DATA_PANELS) + [a.id for a in analyses.ANALYSES if a.in_command and panels.panel(a.id) is not None]
+    by_section: dict[str, list[str]] = {}
+    for i in sorted(ids, key=list(ANALYSIS_LINES).index):          # within a card, the order of ANALYSIS_LINES
+        by_section.setdefault(panels.panel(i).SECTION, []).append(ANALYSIS_LINES[i])
+    return [(s, SECTION_ICONS[s], " ".join(by_section[s])) for s in panels.SECTIONS if s in by_section]
 
 
 def _path(points, x0, y0, width, height, lo, hi) -> str:
@@ -54,7 +76,7 @@ def how_it_works_svg() -> str:
         f'<text x="20" y="62" font-size="15" font-weight="600" fill="{theme.HEAT_DARK}">Environment</text>'
         f'<text x="20" y="82" font-size="12" fill="#495057">sea temperature,</text>'
         f'<text x="20" y="97" font-size="12" fill="#495057">heatwaves, pH, O₂…</text>'
-        f'<text x="20" y="192" font-size="15" font-weight="600" fill="{theme.RESPONSE}">Response</text>'
+        f'<text x="20" y="192" font-size="15" font-weight="600" fill="{theme.RESPONSE_DARK}">Response</text>'
         f'<text x="20" y="212" font-size="12" fill="#495057">what you measured</text>'
         f'<rect x="{xp - 14:.1f}" y="24" width="28" height="92" rx="6" fill="{theme.HEAT}" opacity="0.15"/>'
         f'<text x="{xp:.1f}" y="20" font-size="12" text-anchor="middle" fill="{theme.HEAT_DARK}">heatwave</text>'
@@ -85,10 +107,10 @@ def render(on_choose, own: str, case: str, on_tour) -> None:
     chrome.inject_css()
     st.markdown(
         '<div class="ccsu-hero"><h1>Climate Response Explorer</h1>'
-        '<div class="ccsu-question">Does the sea leave a mark on your organisms, and after how long?</div>'
+        '<div class="ccsu-question">Does your series follow the sea, and after how long?</div>'
         '<p>Relate the sea at your site (temperature and marine heatwaves, and if you wish pH, oxygen, salinity and CO₂, from '
         'Copernicus Marine) to a biological series you measured (fertilization success, an EC50, growth, an index…), month by '
-        'month and with delays, using tests that allow for seasons, trends and autocorrelation.</p></div>', unsafe_allow_html=True)
+        'month and with delays.</p></div>', unsafe_allow_html=True)
 
     left, right = st.columns(2)
     with left.container(border=True):
@@ -97,7 +119,7 @@ def render(on_choose, own: str, case: str, on_tour) -> None:
                    "Copernicus Marine account.")
         st.button("Your own data", on_click=on_choose, args=(own,), type="primary", use_container_width=True)
         st.button(TOUR_BUTTON, on_click=on_tour, use_container_width=True,
-                  help="The three steps with a test series whose lag is known: you see the tool find it.")
+                  help="The three steps with a test series whose lag is known: you see whether the tool finds it.")
     with right.container(border=True):
         st.markdown("#### 🌊 The sea-urchin case")
         st.caption("A complete worked example: a long series of sea-urchin bioassays with every analysis already computed. "
@@ -125,15 +147,15 @@ def render(on_choose, own: str, case: str, on_tour) -> None:
     with get:
         st.markdown("### What you get")
         st.markdown(
-            "- **The lagged correlation** between the temperature anomaly and your series, lag by lag, corrected for multiple "
-            "testing, said in words.\n"
+            "- **The lagged correlation** between the temperature anomaly and your series, lag by lag: first differences of the "
+            "monthly anomalies, a correction for the number of lags tested, said in words.\n"
             "- **Every other analysis your data allow**, in sections, with charts you can download as images; for each one that "
             "does not run, the reason.\n"
             "- **The study file** (`study.yaml`), so the same analysis can be run again.")
     st.markdown("#### The sections of the results")
     st.caption("An analysis runs only when your data allow it; the results page says which ones ran, how many tests each made, "
                "and why the others did not.")
-    st.markdown(chrome.cards([(icon, name, line) for name, (icon, line) in FAMILIES.items()]), unsafe_allow_html=True)
+    st.markdown(chrome.cards([(icon, name, line) for name, icon, line in result_sections()]), unsafe_allow_html=True)
 
     st.markdown("### What it can and cannot tell you")
     st.markdown(
@@ -141,7 +163,9 @@ def render(on_choose, own: str, case: str, on_tour) -> None:
         "- The environment is a **reanalysis**: a model of the sea constrained by observations, averaged over the grid cells "
         "around your site (a few kilometres each). Near a coast, a lagoon or a strait the grid cell may not represent the water "
         "your organisms live in.\n"
-        "- Seasonal, autocorrelated series make ordinary tests too optimistic: the tool uses null models and corrections, and "
-        "says how many tests each analysis ran. A lag that does not pass the correction is not evidence of no effect.\n"
+        "- Seasonal, autocorrelated series make ordinary tests too optimistic. The lagged correlation works on first differences of "
+        "the monthly anomalies and corrects for the number of lags tested, but not for autocorrelation (its limits say how much "
+        "that matters); some analyses of the sections allow for autocorrelation, others are descriptive. Each analysis says how "
+        "many tests it ran. A lag that does not pass the correction is not evidence of no effect.\n"
         "- Nothing is filled in silently: a month without a measurement stays without one.")
     glossary.render()

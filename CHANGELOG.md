@@ -61,7 +61,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   example that opens the own-data way with a hint for the next thing to do at every step (a download with Copernicus credentials is
   still needed in step 1), a glossary of the words of the results (on the landing page and on the results page), the progress across
   the three steps, the step titles and the chart of the lagged correlation in the theme's style (the lags that pass the correction in
-  colour). No analysis, number or credentials handling changes.
+  colour and with a tick, the adverse direction on the axis, the known lag of a test series as a dashed line). The cards of the
+  sections of the results come from the registry: a section appears when an analysis of it runs in the command. The glossary says
+  which words belong to an analysis this version does not run yet. No analysis, number or credentials handling changes.
 - M1.9, family F5 (dose and chemistry, ADR-0025, PROVISIONAL choices): `thermal_legacy` and `cu_speciation` run in the engine of
   `ccsu-run-study`, each with its panel under "Regime shift" (the charts of the case's dashboard: per-window table and bars with both
   tests, detrended scatter, dose series with the response, threshold sensitivity; the four numbers of the decomposition, measured and

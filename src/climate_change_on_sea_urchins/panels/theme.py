@@ -61,3 +61,8 @@ def fmt_p(p) -> str:
     if p is None or p != p:
         return "not computed"
     return "< 0.001" if p < 0.001 else f"= {p:.3g}"
+
+
+# --- the chrome of the app (landing page, progress, the chart of step 3): darker shades for text and for what did not pass ----
+RESPONSE_DARK = "#1f7a70"  # the response's colour for text on white (contrast)
+MUTED = "#868e96"          # a bar or mark that did not pass a test
