@@ -255,7 +255,12 @@ def test_progress_is_readable_at_every_step(study):
     ran = [run_study.ANALYSIS_STEP + s["id"] for s in analyses.evaluate_study(load_study(spec), r_available=run_study._r_available())
            if s["id"] in run_study.RUNNERS and s["status"] == "runs"]
     assert ran, "no analysis of the engine ran: the test would not see their steps"
-    assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", *ran, "write_results"]
+    # a step for every analysis the command started; one may end off for this study's data (its own check), never pending
+    started = [n for n in names if n.startswith(run_study.ANALYSIS_STEP)]
+    assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", *started, "write_results"]
+    assert set(ran) <= set(started)
+    status = {s["id"]: s["status"] for s in json.loads((out / "analyses.json").read_text())["analyses"]}
+    assert all(status[n[len(run_study.ANALYSIS_STEP):]] in ("runs", "not_applicable") for n in started)
     assert all(p["status"] == "running" and p["step"] == n for n, p in seen)
     final = json.loads((out / "progress.json").read_text())
     assert final["status"] == "done" and [s["name"] for s in final["steps"]] == names
@@ -498,7 +503,7 @@ def test_a_run_writes_the_state_of_every_analysis_for_the_study(tmp_path, monkey
     assert states["thermal_legacy"]["status"] in ("runs", "not_applicable")
     # run by the command, and off for this study's data (six years, no heatwave): its own check, with the reason
     assert states["mhw_lag_annual"]["status"] == "not_applicable" and states["mhw_lag_annual"]["reasons"]
-    assert states["changepoint"]["status"] == "pending"            # individual determinations are there
+    assert states["changepoint"]["status"] == "runs"               # in the command (M1.9): its monthly test needs the response only
 
 
 def test_no_file_of_an_analysis_that_is_not_run_is_written(tmp_path):
