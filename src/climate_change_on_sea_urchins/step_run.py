@@ -42,7 +42,9 @@ RUN_DIR = "run"
 PID_FILE = "run.pid"
 LOG_FILE = "run.log"
 POLL_SECONDS = 2
-ENV_ALLOWLIST = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "PYTHONPATH", "VIRTUAL_ENV", "LD_LIBRARY_PATH", "SYSTEMROOT")
+R_LIBRARY_VARIABLES = ("R_LIBS", "R_LIBS_USER", "R_LIBS_SITE")      # where R looks for packages (the DLNM needs two)
+ENV_ALLOWLIST = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "PYTHONPATH", "VIRTUAL_ENV", "LD_LIBRARY_PATH", "SYSTEMROOT",
+                 *R_LIBRARY_VARIABLES)
 STEP_NAMES = {"load_study": "reading the study", "read_response": "reading the response", "read_sst": "reading the temperature",
               "build_dataset": "building the dataset (monthly table and heatwaves)", "correlate": "correlating",
               "write_results": "writing the results"}
@@ -64,12 +66,31 @@ LIMITS = (
 
 # ── the process ──────────────────────────────────────────────────────────────────────────────────
 
+def r_library_paths(parent: dict) -> str | None:
+    """The R libraries `parent` sees (R's .libPaths(), joined by ':'), or None without Rscript. A user library is found from
+    HOME, which the analysis process does not get: without this, R there would not find packages installed for the user."""
+    rscript = shutil.which("Rscript", path=parent.get("PATH"))
+    if rscript is None:
+        return None
+    env = {k: v for k, v in parent.items() if k in ENV_ALLOWLIST or k == "HOME"}      # nothing secret reaches R either
+    try:
+        done = subprocess.run([rscript, "-e", "cat(.libPaths(), sep = ':')"], env=env, capture_output=True, text=True,
+                              timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return (done.stdout.strip() or None) if done.returncode == 0 else None
+
+
 def child_env(parent: dict, home: Path) -> dict:
-    """The environment of the analysis process: the allowlisted variables of `parent`, a fresh empty HOME, and nothing else."""
+    """The environment of the analysis process: the allowlisted variables of `parent`, a fresh empty HOME, the R libraries of
+    `parent` when it names none (R_LIBS), one thread for the numerical libraries, and nothing else."""
     env = {k: v for k, v in parent.items() if k in ENV_ALLOWLIST}
+    if not any(k in env for k in R_LIBRARY_VARIABLES) and (libs := r_library_paths(parent)):
+        env["R_LIBS"] = libs
     env["HOME"] = str(home)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["OMP_NUM_THREADS"] = "1"
+    for threads in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        env[threads] = "1"
     return env
 
 

@@ -199,7 +199,7 @@ def test_every_analysis_the_command_runs_has_a_panel_in_a_known_section():
 
 
 def test_the_sections_follow_the_states_and_skip_what_has_no_panel():
-    states = [{"id": "stationarity", "status": "runs"}, {"id": "timeseries", "status": "pending"}, {"id": "dlnm", "status": "runs"}]
+    states = [{"id": "stationarity", "status": "runs"}, {"id": "timeseries", "status": "pending"}, {"id": "no_such_analysis", "status": "runs"}]
     grouped = panels.by_section(states)
     assert grouped["Stationarity"] == [states[0]] and sum(len(v) for v in grouped.values()) == 1
     assert not any(panels.by_section([{"id": "stationarity", "status": "pending"}]).values())     # possible, not run: no panel
@@ -247,11 +247,11 @@ def test_the_panels_render_from_the_files_of_a_real_run(study):
     at = AppTest.from_string(script, default_timeout=60).run()
     assert not at.exception, [e.value for e in at.exception]
     # only the sections with something to show (before/after is there to say why it is off: this study has no split date; the
-    # events analyses are off for this short study, and said there)
+    # events analyses and the DLNM are off for this short study, and said there; the forecast is not asked for, and said there)
     grouped = panels.by_section(json.loads((out / "analyses.json").read_text())["analyses"])
     assert at.radio[0].options == [s for s in panels.SECTIONS if s in ("Data", "Marine heatwaves") or grouped[s]]
-    assert {"Time series", "Heatwaves and response", "Before / after", "Correlations", "Stationarity", "Regime shift"} <= set(at.radio[0].options)
-    assert "Forecast" not in at.radio[0].options
+    assert {"Time series", "Heatwaves and response", "Before / after", "Correlations", "Stationarity", "Regime shift",
+            "Forecast"} <= set(at.radio[0].options)
     assert [m.label for m in at.metric][:2] == ["Months with a measurement", "Period of the response"]
     at.radio[0].set_value("Stationarity").run()
     shown = " ".join(str(m.value) for m in at.markdown)

@@ -53,6 +53,21 @@
         },
         "annual": {
           "$ref": "#/$defs/AnnualSpec"
+        },
+        "dlnm": {
+          "$ref": "#/$defs/DlnmSpec"
+        },
+        "forecast": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForecastSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Absent: the forecast is off."
         }
       },
       "title": "AnalysisSpec",
@@ -180,6 +195,49 @@
       "title": "CorrelationsSpec",
       "type": "object"
     },
+    "DlnmSpec": {
+      "additionalProperties": false,
+      "description": "The distributed-lag non-linear model of the generic engine (M1.9, ADR-0025 family F6, PROVISIONAL). Its lags are\n0..`max_lag_months`.",
+      "properties": {
+        "exposure": {
+          "default": "mhw_peak_intensity",
+          "description": "The monthly heatwave metric the model reads as the exposure; 0 is a month without any heatwave, and the effects are centred there.",
+          "enum": [
+            "mhw_peak_intensity",
+            "mhw_days",
+            "mhw_cum_intensity"
+          ],
+          "title": "Exposure",
+          "type": "string"
+        },
+        "var_df": {
+          "default": 3,
+          "description": "Degrees of freedom of the natural spline on the exposure.",
+          "maximum": 6,
+          "minimum": 2,
+          "title": "Var Df",
+          "type": "integer"
+        },
+        "lag_df": {
+          "default": 3,
+          "description": "Degrees of freedom of the B-spline over the lags, with an intercept: degree 3, or 2 when 3 (a cubic one needs 4).",
+          "maximum": 6,
+          "minimum": 3,
+          "title": "Lag Df",
+          "type": "integer"
+        },
+        "surrogates": {
+          "default": 199,
+          "description": "Circular time shifts of the exposure that give the p of the likelihood-ratio test (seed: analysis.seed); the smallest p is 1 / (surrogates + 1).",
+          "maximum": 999,
+          "minimum": 19,
+          "title": "Surrogates",
+          "type": "integer"
+        }
+      },
+      "title": "DlnmSpec",
+      "type": "object"
+    },
     "EnvironmentRef": {
       "additionalProperties": false,
       "description": "An environmental variable named by its id in the catalogue (format 2).",
@@ -193,6 +251,91 @@
         "catalog_id"
       ],
       "title": "EnvironmentRef",
+      "type": "object"
+    },
+    "ForecastScenarioSpec": {
+      "additionalProperties": false,
+      "description": "One scenario of the forecast: how each exogenous variable changes per decade from the recent monthly climatology, and\nwhere those rates come from (for example a regional climate projection).",
+      "properties": {
+        "name": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the rates come from (a publication, a projection, a choice).",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "deltas_per_decade": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Change per decade of each exogenous variable, by catalogue id, in the unit of the analysis of that variable.",
+          "title": "Deltas Per Decade",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "deltas_per_decade"
+      ],
+      "title": "ForecastScenarioSpec",
+      "type": "object"
+    },
+    "ForecastSpec": {
+      "additionalProperties": false,
+      "description": "The projection of the response under declared scenarios (generic engine, M1.9, ADR-0025 family F6, PROVISIONAL). Absent:\nno forecast. A projection conditional on the scenarios, not a prediction.",
+      "properties": {
+        "exogenous": {
+          "description": "Catalogue ids of the variables the response is regressed on (at lag 0); each must be listed in `environment`.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Exogenous",
+          "type": "array"
+        },
+        "training_start": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "First month of the training period; absent: the split date of the response when declared, otherwise the first month of the data.",
+          "title": "Training Start"
+        },
+        "horizon_years": {
+          "default": 10,
+          "description": "Years projected; at most half of the training period.",
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Horizon Years",
+          "type": "integer"
+        },
+        "scenarios": {
+          "description": "At least one; persistence and trend continuation are always added as references.",
+          "items": {
+            "$ref": "#/$defs/ForecastScenarioSpec"
+          },
+          "minItems": 1,
+          "title": "Scenarios",
+          "type": "array"
+        }
+      },
+      "required": [
+        "exogenous",
+        "scenarios"
+      ],
+      "title": "ForecastSpec",
       "type": "object"
     },
     "ImputationSpec": {
