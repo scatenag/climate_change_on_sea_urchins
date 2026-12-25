@@ -262,6 +262,27 @@ Scelte PROVVISORIE, da confermare:
   è nominata), perché con la sua HOME vuota non troverebbe quelle dell'utente. Il tempo massimo di R è 300 s, sotto i 10 minuti
   dell'app.
 
+### La demo «Try it — no account needed» (esperienza d'uso)
+
+Scelte **PROVVISORIE**, da confermare:
+
+- **Ambiente sintetico generato all'avvio, nessun file nel repository** (`demo.py`): SST giornaliera 1991-01-01 → 2025-12-31 e le
+  quattro variabili mensili che le analisi leggono (pH, salinità, O₂, CO₂; non la temperatura 0–10 m, ADR-0022), da un solo
+  generatore con seme `demo.DEMO_SEED` (7), estratto in ordine fisso. Modello: ciclo stagionale (media 19,5 °C, ampiezza 5,5 °C,
+  picco al giorno 228), riscaldamento di 0,3 °C per decennio, due anomalie AR(1) (giornaliera 0,92 con DS 0,7 °C; lenta 0,998 con DS
+  0,35 °C); le variabili mensili seguono l'anomalia mensile della temperatura con un trend e un rumore AR(1) propri. Valori tondi
+  dell'ordine giusto per il mare aperto del Mediterraneo, scelti per rendere la demo leggibile, **non stimati da alcun dato**.
+- **Sito fittizio** «Demo site (synthetic data)», 40,0 N 5,0 E (un punto di mare aperto, solo per la mappa); baseline 1991–2020
+  (`baseline.DEFAULT_BASELINE`).
+- **Data di separazione della demo** 2009-01-01 (circa la metà del periodo), con `split_date_basis: external`: fissata nel codice
+  prima di qualunque dato, così le analisi prima/dopo girano. Il previsionale resta spento (lo studio non lo chiede).
+- **Passo 2 della demo**: solo la serie di prova a ritardo noto (le misure di un utente su un ambiente sintetico non vorrebbero dire
+  niente); lo `study.yaml` aggiunge alla descrizione che l'ambiente è sintetico, con il seme.
+- **Detto ovunque**: un avviso in ogni passo e sopra i risultati (questo dalla provenienza del run, `run.json`), uno nella tabella
+  della provenienza; i manifest delle serie hanno `synthetic` (generatore, seme), un nome di dataset che dice «SYNTHETIC … not a
+  Copernicus Marine product» e nessun `downloaded_at`. Si esce dalla demo con «Change choice».
+- **Tempo misurato** del passo 3 della demo su questa macchina (25/12, R presente, DLNM compreso): circa 20 s.
+
 ### Famiglia F4 (mhw_lag_extra, mhw_lag_annual)
 
 Scelte PROVVISORIE, da M1-9-METODO §6 e §10; la pipeline di Livorno (`run`) chiama le stesse funzioni con i propri valori e i suoi
