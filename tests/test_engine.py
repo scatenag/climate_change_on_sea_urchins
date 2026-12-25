@@ -247,7 +247,8 @@ def test_the_panels_render_from_the_files_of_a_real_run(study):
     at = AppTest.from_string(script, default_timeout=60).run()
     assert not at.exception, [e.value for e in at.exception]
     # only the sections with something to show (before/after is there to say why it is off: this study has no split date; the
-    # events analyses and the DLNM are off for this short study, and said there; the forecast is not asked for, and said there)
+    # heatwave and events analyses and the DLNM are off for this short study, and said there; the forecast is not asked for,
+    # and said there)
     grouped = panels.by_section(json.loads((out / "analyses.json").read_text())["analyses"])
     assert at.radio[0].options == [s for s in panels.SECTIONS if s in ("Data", "Marine heatwaves") or grouped[s]]
     assert {"Time series", "Heatwaves and response", "Before / after", "Correlations", "Stationarity", "Regime shift",

@@ -288,19 +288,26 @@ def compute_granger(df: pd.DataFrame, driver: str, targets: list[str]) -> dict:
             results[target] = {}
             continue
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                # No verbose= kwarg: removed in recent statsmodels, and passing
-                # it there raises TypeError instead of a deprecation warning.
-                gc = grangercausalitytests(data[["y", "x"]], maxlag=TAU_MAX)
-            p_raw = {lag: float(gc[lag][0]["ssr_ftest"][1]) for lag in range(1, TAU_MAX + 1)}
-            p_fdr_arr = multipletests(list(p_raw.values()), method="fdr_bh")[1]
-            p_fdr = {lag: float(p) for lag, p in zip(p_raw.keys(), p_fdr_arr)}
-            results[target] = {"p": p_raw, "p_fdr": p_fdr}
+            results[target] = granger_pvalues(data, TAU_MAX)
         except Exception as e:
             results[target] = {"error": str(e)}
 
     return results
+
+
+def granger_pvalues(data: pd.DataFrame, max_lag: int) -> dict:
+    """Granger F-test (ssr) of `x` on `y` (columns of `data`, already differenced, no gap) at lags 1..max_lag, with
+    Benjamini-Hochberg over those lags: {"p": {lag: p}, "p_fdr": {lag: p}}. The one implementation behind the pipeline's
+    compute_granger and the generic engine."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        # No verbose= kwarg: removed in recent statsmodels, and passing
+        # it there raises TypeError instead of a deprecation warning.
+        gc = grangercausalitytests(data[["y", "x"]], maxlag=max_lag)
+    p_raw = {lag: float(gc[lag][0]["ssr_ftest"][1]) for lag in range(1, max_lag + 1)}
+    p_fdr_arr = multipletests(list(p_raw.values()), method="fdr_bh")[1]
+    p_fdr = {lag: float(p) for lag, p in zip(p_raw.keys(), p_fdr_arr)}
+    return {"p": p_raw, "p_fdr": p_fdr}
 
 
 # ── 3. ARDL cumulative response EC50 ~ MHW ───────────────────────────────────
@@ -330,34 +337,42 @@ def compute_ardl(df_real: pd.DataFrame, df_full: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame()
 
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            model = ARDL(data[RESPONSE_COL], lags=3, exog=data[["MHW"]], order={"MHW": TAU_MAX})
-            fit   = model.fit(cov_type="HC1")
-
-        # Extract MHW lag coefficients
-        rows = []
-        for lag in range(0, TAU_MAX + 1):
-            coef_name = f"MHW.L{lag}" if lag > 0 else "MHW"
-            # statsmodels ARDL may name differently; search
-            matches = [n for n in fit.params.index if f"MHW" in n and
-                       (f".L{lag}" in n if lag > 0 else not any(f".L{k}" in n for k in range(1, TAU_MAX+1)))]
-            if matches:
-                c = float(fit.params[matches[0]])
-                se = float(fit.bse[matches[0]])
-            else:
-                c, se = np.nan, np.nan
-            rows.append(dict(lag=lag, coef=c, se=se))
-
-        df_out = pd.DataFrame(rows)
-        # Cumulative response
-        df_out["cumul"] = df_out["coef"].cumsum()
-        df_out["n_obs"] = int(len(data))
+        df_out, _fit, _names = ardl_lag_coefficients(data, RESPONSE_COL, 3, TAU_MAX)
         return df_out
 
     except Exception as e:
         print(f"  ARDL failed: {e}")
         return pd.DataFrame()
+
+
+def ardl_lag_coefficients(data: pd.DataFrame, response: str, response_lags: int, max_lag: int):
+    """ARDL of `data[response]` on its own `response_lags` lags and on `data["MHW"]` at lags 0..max_lag, HC1 errors; the rows
+    are taken as consecutive. Returns the table (lag, coef, se, cumul, n_obs), the fit, and the parameter name of each lag
+    (None where none matched). The one implementation behind the pipeline's compute_ardl and the generic engine."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = ARDL(data[response], lags=response_lags, exog=data[["MHW"]], order={"MHW": max_lag})
+        fit   = model.fit(cov_type="HC1")
+
+    # Extract MHW lag coefficients
+    rows, names = [], []
+    for lag in range(0, max_lag + 1):
+        # statsmodels ARDL may name differently; search
+        matches = [n for n in fit.params.index if f"MHW" in n and
+                   (f".L{lag}" in n if lag > 0 else not any(f".L{k}" in n for k in range(1, max_lag+1)))]
+        if matches:
+            c = float(fit.params[matches[0]])
+            se = float(fit.bse[matches[0]])
+        else:
+            c, se = np.nan, np.nan
+        rows.append(dict(lag=lag, coef=c, se=se))
+        names.append(matches[0] if matches else None)
+
+    df_out = pd.DataFrame(rows)
+    # Cumulative response
+    df_out["cumul"] = df_out["coef"].cumsum()
+    df_out["n_obs"] = int(len(data))
+    return df_out, fit, names
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -451,6 +466,206 @@ def run(response=None, results=None):
     if not ardl_df.empty:
         ardl_df.to_csv(results / "ardl_response.csv", index=False)
         print(f"\n✓ ARDL response saved ({len(ardl_df)} lags)")
+
+
+# ── The generic engine (M1.9, ADR-0025 family F1, PROVISIONAL) ────────────────
+
+DRIVER = "mhw_peak_intensity"
+DRIVER_LABEL = "monthly peak heatwave intensity (°C above the heatwave threshold)"
+MIN_EVENTS = 5              # fewer heatwaves: a correlation would measure a handful of months
+MIN_DRIVER_SHARE = 0.10     # share of the months with a heatwave value above 0
+MIN_PAIRS = 10              # a lag with fewer pairs is not tested (the rule of ccf_at_lags)
+PREWHITENING_REASON = ("not performed in the generic engine: the ARIMA order chosen for the driver, and so the ranks of the "
+                       "residuals, are not reproducible across machines (docs/adr/0000 item 10, issue #9); the first "
+                       "differences are the detrended result")
+
+
+def heatwave_minimums(full: pd.DataFrame, events: pd.DataFrame) -> dict:
+    """The counts the heatwave analyses of the engine start from; raises AnalysisNotApplicable below the minimums."""
+    from .study_frames import AnalysisNotApplicable
+    driver = full[DRIVER] if DRIVER in full.columns else pd.Series(dtype=float)
+    months = int(driver.notna().sum())
+    nonzero = int((driver > 0).sum())
+    if len(events) < MIN_EVENTS:
+        raise AnalysisNotApplicable(f"it needs at least {MIN_EVENTS} marine heatwaves, and the study has {len(events)}")
+    if months == 0 or nonzero < MIN_DRIVER_SHARE * months:
+        raise AnalysisNotApplicable(
+            f"it needs a heatwave value above 0 in at least {MIN_DRIVER_SHARE:.0%} of the months, and the study has "
+            f"{nonzero} of {months}: a correlation would measure the few months with a heatwave")
+    return {"events": int(len(events)), "driver_months": months, "driver_nonzero_months": nonzero}
+
+
+TEMPERATURE = "Temperature"     # the dataset's monthly mean of the daily SST the heatwaves are detected from
+TEMPERATURE_REASON = ("left out: it is the monthly mean of the same daily sea-surface temperature the heatwaves are detected "
+                      "from, so its correlation with the heatwave intensity is circular")
+
+
+def _bh(p: pd.Series) -> pd.Series:
+    out = pd.Series(np.nan, index=p.index)
+    ok = p.notna()
+    if ok.any():
+        out[ok] = multipletests(p[ok], method="fdr_bh")[1]
+    return out
+
+
+def _lag_table(raw: pd.DataFrame, adverse_sign: int, *, bh: bool) -> pd.DataFrame:
+    """The engine's columns on a ccf_at_lags table (variables by their id; the response is `response`): BH within each
+    variable and BH over every test of the table together (when the family is inferential), the smallest detectable |r| for
+    the pairs of each lag, r in the adverse direction for the response."""
+    from .study_frames import min_detectable_r
+    out = raw.copy()
+    if bh:
+        out["p_bh"] = np.nan
+        for _, idx in out.groupby("variable", sort=False).groups.items():
+            out.loc[idx, "p_bh"] = _bh(out.loc[idx, "p_value"])
+        out["p_bh_all"] = _bh(out["p_value"])
+    out["min_detectable_r"] = [min_detectable_r(int(n)) if n >= MIN_PAIRS else np.nan for n in out["n"]]
+    out["r_toward_adverse"] = np.where(out["variable"] == RESPONSE_COL, adverse_sign * out["spearman_r"], np.nan)
+    return out
+
+
+def untested_reason(n: int) -> str:
+    """Why a lag with `n` pairs has no p value (shared with the severe arm of mhw_robustness)."""
+    return (f"fewer than {MIN_PAIRS} pairs ({n})" if n < MIN_PAIRS else
+            f"{n} pairs, but one of the two series has the same value in all of them: no rank correlation")
+
+
+def _span(run_frame: pd.DataFrame) -> dict:
+    if run_frame.empty:
+        return {"run_start": None, "run_end": None, "months": 0}
+    return {"run_start": f"{run_frame['Datetime'].iloc[0]:%Y-%m}", "run_end": f"{run_frame['Datetime'].iloc[-1]:%Y-%m}",
+            "months": int(len(run_frame))}
+
+
+def run_in_study(run):
+    """The generic engine: the monthly peak heatwave intensity against every environmental variable of the study and the
+    response (real months only), lags 0..analysis.max_lag_months.
+
+    - lagged Spearman correlation on the levels (`ccf_results.csv`): descriptive, confounded by trend and season;
+    - on first differences (`ccf_results_diff.csv`): a response difference only between two consecutive real months;
+      Benjamini-Hochberg within each variable; a lag with fewer than MIN_PAIRS pairs is not tested and is said;
+    - Granger causality on the differences (`granger_results.json`), on the longest run of consecutive months where the driver
+      and the variable both have a value (nothing filled), when the run is at least max(3L, 2L+31) months; BH over the lags;
+    - ARDL of the response on the driver (`ardl_response.csv`), on the longest run of consecutive real months, when it is at
+      least 5(L+5) months: coefficients and the cumulative effect with its 95% interval (descriptive);
+    - the ARIMA pre-whitened correlation is not performed (PREWHITENING_REASON).
+    What ran and why a part did not is in `mhw_analysis_summary.json`."""
+    from .run_study import consecutive_real_difference
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, longest_contiguous_run
+    f, L = run.frames, run.spec.analysis.max_lag_months
+    sign, alpha = run.adverse_sign, run.spec.analysis.alpha
+    full = f.full.sort_values("Datetime").reset_index(drop=True)
+    counts = heatwave_minimums(full, f.events)
+    real = full[RESPONSE_COL].where(~full[IMPUTED_COL].astype(bool))
+    variables = [c for c in f.variables if c != TEMPERATURE]
+    targets = [*variables, RESPONSE_COL]
+    excluded = [{"variable": TEMPERATURE, "reason": TEMPERATURE_REASON}] if TEMPERATURE in f.variables else []
+
+    levels = full[["Datetime", DRIVER, *variables]].copy()
+    levels[RESPONSE_COL] = real
+    diff = levels[["Datetime"]].copy()
+    for c in (DRIVER, *variables):
+        diff[c] = full[c].diff()          # rows are consecutive months: a difference across a missing month is missing
+    diff[RESPONSE_COL] = consecutive_real_difference(full, RESPONSE_COL, IMPUTED_COL)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ccf_lev = _lag_table(ccf_at_lags(levels, DRIVER, targets, L), sign, bh=False)
+        ccf_dif = _lag_table(ccf_at_lags(diff, DRIVER, targets, L), sign, bh=True)
+    if ccf_dif["p_value"].notna().sum() == 0:
+        raise AnalysisNotApplicable(f"no lag has {MIN_PAIRS} pairs of consecutive months for any variable")
+    not_performed = [{"family": f"first differences: {r.variable}", "lag": int(r.lag), "n": int(r.n), "reason": untested_reason(int(r.n))}
+                     for r in ccf_dif[ccf_dif["p_value"].isna()].itertuples()]
+    families = [{"id": f"first differences: {v}", "inferential": True, "correction": "Benjamini-Hochberg within the family",
+                 "declared": L + 1, "performed": int(sub["p_value"].notna().sum()),
+                 "significant": int((sub["p_bh"] < alpha).sum())} for v, sub in ccf_dif.groupby("variable", sort=False)]
+    families += [{"id": f"levels: {v}", "inferential": False, "correction": None, "declared": 0, "performed": 0,
+                  "reason": "descriptive: trend and season are shared"} for v in targets]
+
+    granger, granger_state = {}, {}
+    min_granger = max(3 * L, 2 * L + 31)
+    for target in targets:
+        frame = pd.DataFrame({"Datetime": full["Datetime"], "x": full[DRIVER], "y": real if target == RESPONSE_COL else full[target]})
+        stretch = longest_contiguous_run(frame, ["x", "y"])
+        state = _span(stretch)
+        if len(stretch) < min_granger:
+            state.update(status="not_performed", reason=(
+                f"the longest run of consecutive months with both values is {len(stretch)} months, and it needs {min_granger} "
+                f"(max(3L, 2L+31) with L={L})"))
+        else:
+            data = pd.concat([stretch["y"].diff(), stretch["x"].diff()], axis=1).dropna()
+            data.columns = ["y", "x"]
+            try:
+                granger[target] = granger_pvalues(data, L)
+                state.update(status="runs")
+            except Exception as e:          # said on the page, never dropped
+                state.update(status="failed", reason=f"{type(e).__name__}: {e}")
+        granger_state[target] = state
+        g = granger.get(target)
+        families.append({"id": f"Granger: {target}", "inferential": True, "correction": "Benjamini-Hochberg within the family",
+                         "declared": L, "performed": len(g["p"]) if g else 0,
+                         "significant": sum(p < alpha for p in g["p_fdr"].values()) if g else 0})
+        if not g:
+            not_performed.append({"family": f"Granger: {target}", "lag": None, "n": state["months"], "reason": state["reason"]})
+
+    ardl_state = {"response_lags": run.spec.analysis.mhw_lags.ardl_response_lags, "exog_lags": L}
+    min_ardl = 5 * (L + 5)
+    stretch = longest_contiguous_run(pd.DataFrame({"Datetime": full["Datetime"], RESPONSE_COL: real, "MHW": full[DRIVER]}),
+                                     [RESPONSE_COL, "MHW"])
+    ardl_state.update(_span(stretch))
+    ardl = None
+    if len(stretch) < min_ardl:
+        ardl_state.update(status="not_performed", reason=(
+            f"the longest run of consecutive months with a measured response and a heatwave value is {len(stretch)} months, "
+            f"and it needs {min_ardl} (5(L+5) with L={L})"))
+    else:
+        try:
+            ardl, fit, names = ardl_lag_coefficients(stretch, RESPONSE_COL, ardl_state["response_lags"], L)
+            cov = fit.cov_params()
+            se = []
+            for k in range(len(names)):
+                used = [n for n in names[:k + 1] if n is not None]
+                se.append(float(np.sqrt(cov.loc[used, used].to_numpy().sum())) if len(used) == k + 1 else np.nan)
+            ardl["cumul_se"] = se
+            ardl["cumul_ci_low"] = ardl["cumul"] - 1.96 * ardl["cumul_se"]
+            ardl["cumul_ci_high"] = ardl["cumul"] + 1.96 * ardl["cumul_se"]   # a 95% interval, whatever alpha the study declares
+            ardl_state.update(status="runs")
+        except Exception as e:
+            ardl_state.update(status="failed", reason=f"{type(e).__name__}: {e}")
+
+    performed_ccf = int(ccf_dif["p_value"].notna().sum())
+    performed_granger = sum(len(g["p"]) for g in granger.values())
+    summary = {
+        "driver": DRIVER, "driver_label": DRIVER_LABEL, "max_lag_months": L, "alpha": alpha, "min_pairs": MIN_PAIRS, **counts,
+        "excluded": excluded,
+        "ccf_levels": {"inferential": False, "reason": "levels share trend and seasonal cycle: their p values are not a test of "
+                                                        "a lagged effect"},
+        "ccf_diff": {"inferential": True, "correction": "Benjamini-Hochberg within each variable, and over all its tests together",
+                     "pairs": "consecutive months; for the response both months measured", "tests": performed_ccf,
+                     "significant_within": int((ccf_dif["p_bh"] < alpha).sum()),
+                     "significant_all": int((ccf_dif["p_bh_all"] < alpha).sum())},
+        "prewhitening": {"status": "not_performed", "reason": PREWHITENING_REASON},
+        "granger": {"min_months": min_granger, "correction": "Benjamini-Hochberg within each variable", "tests": performed_granger,
+                    "variables": granger_state},
+        "ardl": {"min_months": min_ardl, **ardl_state},
+        "tests": {"declared": len(targets) * (2 * L + 1), "performed": performed_ccf + performed_granger,
+                  "not_performed": not_performed, "families": families},
+    }
+    ccf_lev.to_csv(run.out / "ccf_results.csv", index=False)
+    ccf_dif.to_csv(run.out / "ccf_results_diff.csv", index=False)
+    (run.out / "granger_results.json").write_text(json.dumps(granger, indent=2))
+    files = ["ccf_results.csv", "ccf_results_diff.csv", "granger_results.json"]
+    if ardl is not None:
+        ardl.to_csv(run.out / "ardl_response.csv", index=False)
+        files.append("ardl_response.csv")
+    (run.out / "mhw_analysis_summary.json").write_text(json.dumps(summary, indent=2))
+    files.append("mhw_analysis_summary.json")
+    notes = ["ARIMA pre-whitened correlation: " + PREWHITENING_REASON + "."]
+    if excluded:
+        notes.append("The monthly temperature is " + TEMPERATURE_REASON + ".")
+    untested = sum(1 for x in not_performed if x["family"].startswith("first differences"))
+    if untested:
+        notes.append(f"{untested} lag(s) of the first differences not tested (the reasons are in the summary file).")
+    return AnalysisOutcome(files=files, tests=summary["tests"]["performed"], notes=notes)
 
 
 if __name__ == "__main__":

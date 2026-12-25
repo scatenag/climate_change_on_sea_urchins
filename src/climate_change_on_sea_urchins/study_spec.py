@@ -354,6 +354,51 @@ class MhwClimatologySpec(BaseModel):
     baseline_end_year: int
 
 
+class CcmEmbeddingSpec(BaseModel):
+    """The delay embedding of convergent cross mapping (Sugihara et al. 2012): E dimensions, tau months apart."""
+    model_config = ConfigDict(extra="forbid")
+    E: int = Field(default=3, ge=2, le=10, description="Embedding dimension.")
+    tau: int = Field(default=1, ge=1, le=12, description="Delay between the coordinates, in months.")
+
+
+class MhwLagsSpec(BaseModel):
+    """Choices of the monthly heatwave -> response analyses of the generic engine (mhw_analysis, mhw_robustness; M1.9,
+    ADR-0025 family F1, PROVISIONAL). Every field has a documented default, written into the outputs that use it."""
+    model_config = ConfigDict(extra="forbid")
+    ardl_response_lags: int = Field(default=3, ge=1, le=12, description="Lags of the response itself in the ARDL model.")
+    warm_season_months: list[int] | None = Field(
+        default=None, description="Three consecutive calendar months (1-12; December to February is consecutive) of the warm "
+        "season of the robustness battery. Absent: the three consecutive months with the highest mean temperature over the "
+        "climatology baseline years.")
+    ccm_embedding: CcmEmbeddingSpec = Field(default_factory=CcmEmbeddingSpec)
+    wavelet_band_months: list[int] = Field(
+        default=[2, 8], description="[shortest, longest] period, in months, of the wavelet coherence band; the shortest is "
+        "at least 2 (a monthly series cannot show a shorter period).")
+    ml_permutation_repeats: int = Field(default=20, ge=5, le=200, description="Shuffles per feature of the permutation "
+                                        "importance of the random forest (the slowest step of the battery: about 1 s each on "
+                                        "20 years).")
+    wavelet_surrogates: int = Field(default=999, ge=99, le=9999, description="Circular-shift surrogates of the wavelet "
+                                    "significance; the smallest p it can give is 1/(surrogates+1).")
+
+    @field_validator("warm_season_months")
+    @classmethod
+    def _three_consecutive_months(cls, v):
+        if v is None:
+            return v
+        if len(v) != 3 or any(not 1 <= m <= 12 for m in v):
+            raise ValueError("warm_season_months must be three calendar months, 1 to 12")
+        if [(v[0] - 1 + k) % 12 + 1 for k in range(3)] != list(v):
+            raise ValueError(f"warm_season_months must be three consecutive months in order, e.g. [7, 8, 9] or [12, 1, 2]; got {v}")
+        return v
+
+    @field_validator("wavelet_band_months")
+    @classmethod
+    def _band(cls, v):
+        if len(v) != 2 or v[0] < 2 or v[1] <= v[0]:
+            raise ValueError(f"wavelet_band_months must be [shortest, longest] with 2 <= shortest < longest; got {v}")
+        return v
+
+
 class DlnmSpec(BaseModel):
     """The distributed-lag non-linear model of the generic engine (M1.9, ADR-0025 family F6, PROVISIONAL). Its lags are
     0..`max_lag_months`."""
@@ -536,6 +581,7 @@ class AnalysisSpec(BaseModel):
         default="additive", description="The model of the seasonal decomposition (period 12 months) of the generic engine. "
         "Multiplicative only for series whose values are all above 0.")
     correlations: CorrelationsSpec = Field(default_factory=CorrelationsSpec)
+    mhw_lags: MhwLagsSpec = Field(default_factory=MhwLagsSpec, description="Monthly heatwave -> response analyses (F1).")
     breaks: BreaksSpec = Field(default_factory=BreaksSpec, description="The change-point analyses (M1.9).")
     sea: SeaSpec = Field(default_factory=SeaSpec)
     annual: AnnualSpec = Field(default_factory=AnnualSpec)

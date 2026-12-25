@@ -227,6 +227,16 @@ def step_label(step: str | None) -> str:
     return STEP_NAMES.get(step, step or "start")
 
 
+def analyses_caption(states: list[dict]) -> str:
+    """The caption of the table of the analyses, from the states: the word for an analysis the command does not run is
+    defined only when one is in the table."""
+    text = "Every analysis of the tool, for this study: which ones ran"
+    if any(s["status"] == "pending" for s in states):
+        text += (f", which ones its data allow (\"{STATE_WORDS['pending']}\": the data are there, this version does not run it "
+                 "yet)")
+    return text + " and which are off, with the reason. An analysis that is off wrote no file."
+
+
 def analyses_table(states: list[dict]) -> pd.DataFrame:
     """The analyses of the tool and what this study allows, as the page shows them: one row each, the state in words, why, and
     the note about a choice the code fixes. Built from analyses.json only."""
@@ -410,8 +420,7 @@ def _show_result(ctx) -> None:
     panels.render_sections(out, states)
     st.divider()
     st.markdown("**All the analyses of this tool**")
-    st.caption("The tool has more analyses than this version runs. For this study, which ones its data allow (\"possible, not run\": the data "
-               "are there, this version does not run it yet) and which are off, with the reason. An analysis that is off wrote no file.")
+    st.caption(analyses_caption(states))
     st.dataframe(analyses_table(states), hide_index=True)
     st.markdown("**What this result is, and is not**")
     for line in LIMITS:

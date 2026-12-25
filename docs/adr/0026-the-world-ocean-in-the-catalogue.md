@@ -63,8 +63,9 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   prodotto comincia dopo il primo anno della baseline (il globale nel 1993) lo dice nella sua frase: i mesi prima resteranno senza
   valore, come già diceva la nota del download; nulla si accorcia in silenzio.
 - **PROVVISORIA: cosa le analisi assumono e un sito del mondo può non rispettare** si dice al passo 1, dalle note del registro
-  (`analyses.py`, ADR-0020): fuori dal Mediterraneo la speciazione del rame usa un'alcalinità mediterranea; nell'emisfero sud due
-  analisi (SEA ed effetti misti, batteria di robustezza) usano le stagioni dell'emisfero nord. Le analisi non cambiano: se spegnerle
+  (`analyses.py`, ADR-0020): fuori dal Mediterraneo la speciazione del rame usa un'alcalinità mediterranea; nell'emisfero sud l'analisi
+  SEA ed effetti misti usa le stagioni dell'emisfero nord (la batteria di robustezza, dopo F1, prende i tre mesi più caldi della
+  climatologia della baseline). La frase si costruisce dalle note del registro, e segue i loro cambiamenti. Le analisi non cambiano: se spegnerle
   o adattarle lo decide il proprietario.
 - **Verifica sul servizio vero** (`scripts/verify_download.py`, lanciata dal proprietario): il caso del Mar Nero diventa un caso del
   prodotto globale; al suo posto, per il messaggio che non sceglie, un punto interno dentro il riquadro (Anatolia, 39.0° N 33.0° E);
