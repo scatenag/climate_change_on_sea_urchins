@@ -217,7 +217,20 @@ MIN_REAL_MONTHS = 30
 MIN_EVENTS_PER_LAG = 5
 MIN_POST_EVENT_OBS = 60       # about 10 per fixed parameter of the model (Harrell 2015)
 MIN_PER_SEASON = 5
-SEASONS = ("Winter", "Spring", "Summer", "Autumn")
+SEASONS = ("Winter", "Spring", "Summer", "Autumn")       # `_season_of`, the codes of the model's season factor
+# The engine names a season by its months, in every file and text it writes (methodologist, 26/12, PROVISIONAL; ADR-0026): the
+# model is fitted on the same codes as before, so its numbers do not change, and the names are put in on the way out.
+SEASON_NAMES = {"Winter": "Dec–Feb", "Spring": "Mar–May", "Summer": "Jun–Aug", "Autumn": "Sep–Nov"}
+
+
+def _named(terms: dict) -> dict:
+    """The model's coefficients (or p values, standard errors) with each season level named by its months."""
+    out = {}
+    for k, v in terms.items():
+        for code, name in SEASON_NAMES.items():
+            k = k.replace(f"C(season)[T.{code}]", f"C(season)[T.{name}]")
+        out[k] = v
+    return out
 INTENSITY_PERCENTILES = (10, 50, 90)
 TESTED_TERMS = ("lag_post_end", "intensity_max", "lag_post_end:intensity_max")
 NULL_WINDOW_YEARS = 5         # measured on simulations (PR #97): ±3 too liberal without a trend, ±5 near the nominal size
@@ -357,7 +370,8 @@ def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.D
     """The mixed-effects model of one study, or the reason it is not fitted (too few data, no convergence)."""
     seasons = {s: int((post["season"] == s).sum()) for s in SEASONS}
     out = {"status": "not_fitted", "reason": None, "n_obs": int(len(post)), "n_events": int(post["event_id"].nunique()),
-           "max_lag_months": int(max_lag), "seasons": seasons, "alpha": alpha, "formula": FORMULA.replace(RESPONSE_COL, "response"),
+           "max_lag_months": int(max_lag), "seasons": {SEASON_NAMES[s]: n for s, n in seasons.items()}, "alpha": alpha,
+           "formula": FORMULA.replace(RESPONSE_COL, "response"),
            "shared_measurements": int((post["month"].value_counts() > 1).sum()) if len(post) else 0}
     short = [s for s, n in seasons.items() if n < MIN_PER_SEASON]
     if out["n_events"] < MIN_EVENTS:
@@ -366,7 +380,7 @@ def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.D
         out["reason"] = f"it needs at least {MIN_POST_EVENT_OBS} measurements after the events, and the study has {len(post)}"
     elif short:
         out["reason"] = (f"it needs at least {MIN_PER_SEASON} measurements after the events in every season, and "
-                         + ", ".join(f"{s.lower()} has {seasons[s]}" for s in short))
+                         + ", ".join(f"{SEASON_NAMES[s]} has {seasons[s]}" for s in short))
     if out["reason"]:
         return None, out
     intensities = post.drop_duplicates("event_id")["intensity_max"].to_numpy(float)
@@ -406,9 +420,10 @@ def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.D
     rows = [{"lag_post_end": lag, "intensity_percentile": pct, "intensity_max": inten,
              "predicted_response": _predicted(params, lag - 1, inten - median, duration, time_index, season_effect)}
             for pct, inten in grid for lag in range(1, max_lag + 1)]
-    out.update(status="fitted", converged=True, params=params, pvalues=pvalues,
-               bse={k: float(v) for k, v in fit.bse.items()}, tests=tests, variance_ratio=ratio,
-               intensity_grid=[{"percentile": p, "intensity_max": v} for p, v in grid], season_weights=weights,
+    out.update(status="fitted", converged=True, params=_named(params), pvalues=_named(pvalues),
+               bse=_named({k: float(v) for k, v in fit.bse.items()}), tests=tests, variance_ratio=ratio,
+               intensity_grid=[{"percentile": p, "intensity_max": v} for p, v in grid],
+               season_weights={SEASON_NAMES[s]: w for s, w in weights.items()},
                duration_days_median=duration, time_index_median=time_index)
     return pd.DataFrame(rows), out
 
