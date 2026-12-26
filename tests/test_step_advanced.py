@@ -14,7 +14,7 @@ import pytest
 import yaml
 from pydantic import BaseModel
 
-from climate_change_on_sea_urchins import analyses, glossary, landing, panels, step_advanced as sa, step_response
+from climate_change_on_sea_urchins import analyses, glossary, landing, negative_control, panels, step_advanced as sa, step_response
 from climate_change_on_sea_urchins.study_spec import (AnalysisSpec, ResponseCsvSourceSpec, ResponseSpec, StudySpec, load_study)
 from test_step_response import (PKG, TEST_SERIES, _build, _code, _csv, _ctx, _errors, _fill_answers, _pick, _shown, _start_upload,
                                 _study_dir, _trials, _upload, after_step1, _isolated)  # noqa: F401
@@ -444,6 +444,8 @@ def test_the_help_of_the_significance_level_names_what_stays_at_005():
     for part in ("step 3", "test series", "stationarity"):
         assert part in h, part
     assert "0.05" in h and "every section" not in h
+    assert "corrections for multiple tests" in h                 # the methodologist, 26/12: what the study's alpha drives
+    assert "independent of the study" in h and "KPSS p is tabulated only between 0.01 and 0.10" in h
 
 
 @pytest.mark.parametrize("branch", ["file", "test"])
@@ -534,7 +536,6 @@ def test_the_copper_group_lists_every_condition_and_says_which_the_answers_miss(
 
 def test_the_help_texts_named_in_the_review():
     assert "Correlations" in sa.help_text(_opt(("analysis", "decomposition")))
-    assert "the columns it has" in sa.help_text(_opt(("response", "source", "control_columns")))
     assert "piecewise cubic" in sa.help_text(_opt(("analysis", "dlnm", "lag_df")))
     assert "degC" not in " ".join(o.label for o in sa.forecast_options(["sst_daily"], 1))
     assert "pairs at the start" in sa.help_text(_opt(("analysis", "max_lag_months")))
@@ -556,3 +557,66 @@ def test_a_starting_value_other_than_the_default_is_shown_and_only_a_change_from
     assert sa.overrides([opt], {opt.path: "2015-01-01"}, lambda o: True, start) == {}
     assert sa.overrides([opt], {opt.path: "2016-01-01"}, lambda o: True, start) == {"response": {"split_date": "2016-01-01"}}
     assert sa.overrides([opt], {opt.path: None}, lambda o: True, start) == {"response": {"split_date": None}}
+
+
+# --- the methodologist's decisions of 26/12 (PROVISIONAL) ------------------------------------------------------------
+
+CONTROLS = ("response", "source", "control_columns")
+CHOSEN = "The control value of each assay is the mean of the chosen columns it has; an assay with none is left out."
+
+
+def test_the_help_of_the_controls_says_what_they_are_and_what_not_and_its_minimum_is_the_analysis_constant():
+    h = sa.help_text(_opt(CONTROLS))
+    for words in ("each row of your file is one assay", "negative control of that same assay", "without the contaminant",
+                  "Do not choose replicates of the response, covariates or concentrations", "drift or jump over the years",
+                  "a quality check of the assay, not a result about the environment",
+                  f"at least {negative_control.MIN_TRIALS} assays with a control"):
+        assert words in h, words
+    assert "negative_control.MIN_TRIALS" in (PKG / "step_advanced.py").read_text()          # read from the constant, not typed
+
+
+def test_with_control_columns_chosen_the_page_says_how_the_control_value_is_made(after_step1, monkeypatch):
+    df = _trials(n_months=80)
+    df["c1"] = np.random.default_rng(1).normal(5, 1, len(df)).round(2)
+    at = _ready(after_step1, monkeypatch, _csv(df))
+    assert CHOSEN not in _shown(at)
+    at = _set(at, CONTROLS, ["c1"])
+    assert CHOSEN in _shown(at)
+
+
+def test_a_control_column_that_is_not_numeric_is_refused_under_its_option(after_step1, monkeypatch):
+    df = _trials(n_months=80)
+    rng = np.random.default_rng(2)
+    df["c1"] = rng.normal(5, 1, len(df)).round(2)
+    df["note"] = ["ok"] * len(df)
+    at = _ready(after_step1, monkeypatch, _csv(df))
+    at = _set(at, CONTROLS, ["c1", "note"])
+    under = _texts(_block_after(at, CONTROLS))
+    assert "'note'" in under and "is not a number" in under and "line 2" in under and "'c1'" not in under
+    assert "Before / after › Columns of the negative controls" in _shown(at)
+    _build(at)
+    assert step_response.ADVANCED_ERROR.lower() in _errors(at) and not (_study_dir(at) / "study.yaml").exists()
+    at = _set(at, CONTROLS, ["c1"])
+    assert "is not a number" not in _shown(at)
+    _build(at)
+    assert not at.error, _errors(at) + _code(at)
+
+
+def test_the_r_options_are_off_with_the_reason_where_rscript_is_missing_and_as_today_where_it_is(after_step1, monkeypatch):
+    paths = [o.path for o in sa.OPTIONS if o.block == "dlnm"]
+    monkeypatch.setattr(sa, "_rscript", lambda: None)
+    at = _ready(after_step1, monkeypatch)
+    assert all(_w(at, p).disabled for p in paths)
+    assert sa.R_MISSING in _shown(at) and analyses.R_REASON not in _shown(at)
+    monkeypatch.setattr(sa, "_rscript", lambda: "/usr/bin/Rscript")
+    at.run()
+    assert not any(_w(at, p).disabled for p in paths)
+    assert sa.R_MISSING not in _shown(at) and "It runs only on a server with R" in _shown(at)
+
+
+def test_the_r_check_asks_for_rscript_on_the_path(monkeypatch):
+    asked = []
+    monkeypatch.setattr(sa.shutil, "which", lambda name: asked.append(name) or None)
+    assert sa._rscript() is None and asked == ["Rscript"]
+    assert sa.R_MISSING == ("it needs R (≥ 4.4) with the packages dlnm and mgcv, which this server does not have; it runs when "
+                            "the app is installed on a computer that has them")
