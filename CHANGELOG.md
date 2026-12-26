@@ -68,6 +68,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   specification's errors are shown under their option and stop the build, the options of an analysis that is off for the study are
   greyed out with the reason and not written, and the values come back when the step is drawn again (from the session, or from the
   `study.yaml` of the session). They apply to the test series too. The forecast card of the landing page says where to ask for it.
+  After the independent review: the help of the significance level names the parts that stay at 0.05 (step 3's first result, the
+  test-series verdict, stationarity); typed numbers must be finite and written plainly, a single number takes a decimal point; an
+  error opens the box and is named "Section › option" at its top; the copper group lists every condition of MILESTONE-M1 §6 and the
+  ones the answers miss; the control columns stay (greyed out) while their option is off; a longest lag below the known lag of the
+  test series is warned. The control-columns question is reopened provisionally, pending the owner (M1.15, ADR-0017, ADR-0025).
   No change to the engine or to any number.
 - Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
   heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
