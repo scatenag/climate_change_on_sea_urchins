@@ -87,8 +87,10 @@ CU_ALKALINITY_NOTE = ("alkalinity estimated from salinity with a Mediterranean r
                       "depends on it (±30% alkalinity moves the free-copper factor by under 0.2 points for −0.05 pH at pH 8.1, "
                       "20 °C and salinity 38, under 0.5 over the range of the carbonate constants); copper bound to organic matter, "
                       "larger near coasts and estuaries, is not modelled")
-NOTE_YEAR = ("it adds up the heatwaves by calendar year (January to December), which in the southern hemisphere splits the summer "
-             "between two years")
+# PROVISIONAL (methodologist, 26/12; ADR-0026): the heatwave year of the annual analyses (study_frames.heatwave_year_start).
+NOTE_YEAR = ("it adds up the heatwaves by heatwave year, counting an event in the year it starts: from January, or from July when "
+             "the warm season (declared, or the three warmest months of the baseline) includes December or January; "
+             "analysis.annual.year_start_month overrides it")
 
 ANALYSES: tuple[Analysis, ...] = (
     Analysis("ccf_sst_anomaly", "Lagged correlation of the SST anomaly with the response (first differences)",
@@ -119,9 +121,8 @@ ANALYSES: tuple[Analysis, ...] = (
              note="its heatwave metric is the monthly peak intensity above the threshold, fixed in the code"),
     Analysis("mhw_lag_extra", "Superposed epoch analysis and mixed-effects model on the heatwave events", Needs(heatwaves=True),
              ("mixed_effects_predictions.csv", "mixed_effects_summary.json", "sea_results.csv"), module="mhw_lag_extra", in_command=True,
-             note="its seasons are the meteorological seasons of the northern hemisphere (winter is December to February); in the "
-                  "mixed-effects model they are a factor of four levels averaged over, so in the southern hemisphere only their names "
-                  "change (its \"Summer\" is the austral winter)"),
+             note="its seasons are four groups of three calendar months named by their months (Dec–Feb, Mar–May, Jun–Aug, "
+                  "Sep–Nov); in the mixed-effects model they are a factor of four levels averaged over"),
     Analysis("mhw_robustness", "Robustness battery for the heatwave to response lag", Needs(variables=("temperature",), heatwaves=True),
              ("robustness_ccm.csv", "robustness_ml_cv_r2.json", "robustness_ml_importance.csv", "robustness_severe_ccf.csv",
               "robustness_severe_ccf_note.json", "robustness_summer_temp.csv", "robustness_wavelet.json", "mhw_robustness_summary.json"),

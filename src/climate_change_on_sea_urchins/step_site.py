@@ -287,7 +287,8 @@ def source_table(lat: float, lon: float, coverage_of, baseline_start: int | None
 
 def assumption_notes(lat: float, lon: float) -> list[str]:
     """What the analyses assume that does not hold at the point (from the registry's own notes): outside the Mediterranean
-    products, the analyses whose note names the Mediterranean; in the southern hemisphere, those whose note names a hemisphere."""
+    products, the analyses whose note names the Mediterranean; in the southern hemisphere, those that count heatwave years
+    (their year may start in July)."""
     def which(word):
         named = [f"“{a.label}”" for a in analyses.ANALYSES if word in (a.note or "")]
         return None if not named else (f"the analysis {named[0]} uses" if len(named) == 1 else f"the analyses {', '.join(named)} use")
@@ -297,9 +298,9 @@ def assumption_notes(lat: float, lon: float) -> list[str]:
     if catalog.source_for(sst, lat, lon) is not sst and mediterranean:
         notes.append("This point is outside the Mediterranean products. "
                      + " ".join(f"“{a.label}”: {a.note}." for a in mediterranean))
-    if lat < 0 and (named := which("hemisphere")):
-        notes.append(f"This point is in the southern hemisphere: {named} the seasons or the calendar years of the northern "
-                     "hemisphere (their notes on the results page say how).")
+    if lat < 0 and (named := which("heatwave year")):
+        notes.append(f"This point is in the southern hemisphere: {named} years from July to June when the warmest months "
+                     "include December or January (the results page says which).")
     return notes
 
 
