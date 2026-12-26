@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from climate_change_on_sea_urchins import (app_entry, catalog, dataset_builder, demo, download, known_truth, landing, own_data,
-                                           panels, step_response, step_site)
+                                           panels, step_response, step_run, step_site)
 from climate_change_on_sea_urchins.study_spec import load_study
 from climate_change_on_sea_urchins.panels import data as data_panel
 from test_landing import _app, _button, _texts
@@ -109,8 +109,14 @@ def test_step_1_offers_the_demo_also_where_the_download_is_unavailable():
 def test_the_guided_example_points_to_the_demo_when_there_is_no_account_or_no_download():
     for available in (True, False):
         assert step_site.DEMO_BUTTON in own_data.tour_hint(("current", "todo", "todo"), download_available=available)
-    done = own_data.tour_hint(("done", "done", "done"), demo=True)
+    done = own_data.tour_hint(("done", "done", "done"), is_demo=True)
     assert "synthetic" in done and done != own_data.tour_hint(("done", "done", "done"))
+    two = own_data.tour_hint(("done", "current", "todo"), is_demo=True)
+    assert "the demo's synthetic temperature" in two and "your site's temperature" not in two
+    for final in (done, own_data.tour_hint(("done", "done", "done"))):          # what the page shows, and that one lag only was put in
+        assert own_data.KNOWN_LAG_HINT in final
+    assert "blue box" in own_data.KNOWN_LAG_HINT and "dashed line" in own_data.KNOWN_LAG_HINT
+    assert "any other lag that passes the correction is not in the series" in own_data.KNOWN_LAG_HINT
 
 
 def test_step_2_of_the_demo_offers_the_test_series_only_and_says_synthetic():
@@ -129,6 +135,7 @@ def test_the_study_of_the_demo_says_the_environment_is_synthetic_and_declares_a_
     assert demo.STUDY_NOTE.format(seed=demo.DEMO_SEED) in spec.description and "known lag" in spec.description
     assert spec.responses[0].split_date == demo.SPLIT_DATE and spec.responses[0].split_date_basis == "external"
     assert raw["sites"][0]["name"] == demo.SITE["name"]
+    assert "Demo" in _ctx(at).label                                          # still said to be the demo after step 2
     assert json.loads((folder / "sst_daily.manifest.json").read_text())["synthetic"]["seed"] == demo.DEMO_SEED
 
 
@@ -137,6 +144,7 @@ def test_changing_the_choice_leaves_the_demo():
     _button(at, "Change").click().run()
     _button(at, "Your own data").click().run()
     assert not demo.is_demo(_ctx(at)) and not _banner(at)
+    assert _ctx(at).label is None and "Demo" not in " ".join(t.value for t in at.text)       # the study's name goes too
 
 
 # --- the whole way, run for real -------------------------------------------------------------------------------------
@@ -153,6 +161,7 @@ def test_the_demo_runs_end_to_end_and_every_section_is_shown_and_said_synthetic(
     assert all(m["synthetic"]["seed"] == demo.DEMO_SEED for m in run["variable_manifests"].values())
     shown = _shown(at)
     assert demo.RESULTS_BANNER.format(seed=demo.DEMO_SEED) in shown and "The known lag was FOUND" in shown
+    assert step_run.GRID_LIMIT not in shown and "about 4 km" not in shown          # no grid cell behind synthetic data
     assert known_truth.verify(out)["recovered"]
     section = next(r for r in at.radio if r.key == "s3_section")
     assert set(EXPECTED_SECTIONS) <= set(section.options)
@@ -174,3 +183,49 @@ def test_the_demo_module_reads_no_environment_and_no_network():
     source = (PKG / "demo.py").read_text()
     for forbidden in ("os.environ", "getenv", "copernicusmarine", "requests", "urllib", "Credentials(", "st.cache"):
         assert forbidden not in source, forbidden
+
+
+# --- what the review asked (PR #104) -----------------------------------------------------------------------------------
+
+def test_the_record_of_step_1_and_the_manifests_name_a_synthetic_product_and_no_copernicus_variable_or_depth():
+    at = _demo_from_landing()
+    step1 = _ctx(at).data["step1"]
+    for record in (step1, *step1["variables"].values()):                     # what the world-coverage step reads (ADR-0026)
+        assert record["dataset"] == demo.DATASET_ID and record["product"]["id"] == "synthetic"
+        assert record["product"]["kind"] == "synthetic" and record["product"]["resolution"] is None
+    for result in demo.environment().values():
+        m = result.manifest
+        assert m["product"]["kind"] == "synthetic" and m["dataset"]["variable"] == "synthetic" and "depth_m" not in m["dataset"]
+
+
+def test_the_demo_says_its_coordinates_are_a_placeholder_and_its_data_are_not_of_that_point():
+    assert "placeholder coordinates" in demo.SITE["name"]
+    for text in (demo.BANNER, demo.STUDY_NOTE):
+        assert "placeholder coordinates" in text and "not data of that point or of any other place" in text
+
+
+def test_the_landing_says_the_demo_needs_no_copernicus_account():
+    assert f"Not needed for *{landing.DEMO_BUTTON}*, which generates synthetic data." in _texts(_app().run())
+
+
+def test_the_page_of_the_demo_is_headed_as_the_demo():
+    at = _demo_from_landing()
+    assert "🔬 Your own data — demo" in [h.value for h in at.header]
+    _button(at, "Change").click().run()
+    _button(at, "Your own data").click().run()
+    assert "🔬 Your own data" in [h.value for h in at.header]
+
+
+def test_the_demo_button_of_step_1_is_not_offered_over_a_completed_download(monkeypatch):
+    import datetime as dt
+    from test_step_site import COVERAGE_2003, FIXTURE_SST, RecordingClient, _fill, _open, _submit
+    monkeypatch.setattr(step_site, "acquisition_available", lambda: True)
+    sst = pd.read_csv(FIXTURE_SST, parse_dates=["Datetime"]).set_index("Datetime")["Temperature"]
+    c = RecordingClient(coverage=COVERAGE_2003.__class__(start=dt.date(2003, 1, 1), end=sst.index.max().date(), version="202511"),
+                        series=sst)
+    monkeypatch.setattr(step_site, "make_client", lambda: c)
+    at = _open()
+    assert [b for b in at.button if b.label == step_site.DEMO_BUTTON]                # offered before any download
+    at = _submit(_fill(at))
+    assert not at.exception, [e.value for e in at.exception]
+    assert _ctx(at).data.get("step1") and not [b for b in at.button if b.label == step_site.DEMO_BUTTON]
