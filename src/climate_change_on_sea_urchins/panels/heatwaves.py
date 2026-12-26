@@ -2,6 +2,7 @@
 Not an analysis: the events every heatwave analysis reads."""
 from __future__ import annotations
 
+import calendar
 import json
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from ..study_frames import complete_years
+from ..study_frames import annual_by_heatwave_year, complete_years, heatwave_year, year_label
 from . import theme
 
 SECTION = "Marine heatwaves"
@@ -57,11 +58,21 @@ def per_year(annual: pd.DataFrame) -> pd.DataFrame:
     return annual[["year", "event_count", "max_intensity"]].rename(columns={"event_count": "events"}).reset_index(drop=True)
 
 
-def read_annual(out: Path, daily: pd.DataFrame | None) -> pd.DataFrame | None:
-    path = out / "dataset" / "mhw_annual.csv"
-    if daily is None or not path.read_text().strip():
+def read_year_start(out: Path) -> int:
+    """The first month of the heatwave year of the run (`run.json`; study_frames.heatwave_year_start)."""
+    return json.loads((out / "run.json").read_text())["parameters"]["heatwave_year"]["year_start_month"]
+
+
+def read_annual(events: pd.DataFrame, daily: pd.DataFrame | None, start_month: int) -> pd.DataFrame | None:
+    """The complete heatwave years, from the events (each in the year of its start day) and the daily temperature."""
+    if daily is None or events.empty:
         return None
-    return complete_years(pd.read_csv(path), daily[["Datetime", "Temperature"]])
+    return complete_years(annual_by_heatwave_year(events, start_month), daily[["Datetime", "Temperature"]], start_month)
+
+
+def year_axis(years, start_month: int) -> list:
+    """The years as the charts show them: the year itself, or "2004–05" when the year does not start in January."""
+    return list(years) if start_month == 1 else [year_label(int(y), start_month) for y in years]
 
 
 def days_by_year_and_category(events: pd.DataFrame) -> pd.DataFrame:
@@ -99,22 +110,30 @@ def render(out: Path, state) -> None:
         st.caption("A marine heatwave is at least five days in a row above the threshold (the 90th percentile of the same days of "
                    "the baseline years); the red areas are the heatwave days. Drag the bar under the chart to move in time.")
         theme.show(daily_figure(daily), height=380, key="mhw_daily")
-    annual = read_annual(out, daily)
+    start = read_year_start(out)
+    events = events.assign(year=heatwave_year(events["start_date"], start).to_numpy())     # the year of the annual analyses
+    annual = read_annual(events, daily, start)
     if annual is None or annual.empty:
-        return _rest(events)
+        return _rest(events, start)
     yearly = per_year(annual)
+    x = year_axis(yearly["year"], start)
     fig = make_subplots(rows=1, cols=2, subplot_titles=("Heatwaves per year", "Strongest peak of the year (°C above the threshold)"))
-    fig.add_trace(go.Bar(x=yearly["year"], y=yearly["events"], marker_color=theme.HEAT, showlegend=False), row=1, col=1)
-    fig.add_trace(go.Bar(x=yearly["year"], y=yearly["max_intensity"], marker_color=theme.HEAT_DARK, showlegend=False), row=1, col=2)
+    fig.add_trace(go.Bar(x=x, y=yearly["events"], marker_color=theme.HEAT, showlegend=False), row=1, col=1)
+    fig.add_trace(go.Bar(x=x, y=yearly["max_intensity"], marker_color=theme.HEAT_DARK, showlegend=False), row=1, col=2)
     theme.show(fig, height=280, key="mhw_per_year")
-    st.caption(f"Complete years only ({int(yearly['year'].min())}–{int(yearly['year'].max())}); an event is counted in the year it "
-               "starts.")
-    _rest(events[events["year"].isin(yearly["year"])])
+    if start == 1:
+        st.caption(f"Complete years only ({int(yearly['year'].min())}–{int(yearly['year'].max())}); an event is counted in the year it "
+                   "starts.")
+    else:
+        st.caption(f"Complete years only ({x[0]} to {x[-1]}), each from {calendar.month_name[start]} to "
+                   f"{calendar.month_name[start - 1]}, as in the annual analyses; an event is counted in the year it starts.")
+    _rest(events[events["year"].isin(yearly["year"])], start)
 
 
-def _rest(events: pd.DataFrame) -> None:
+def _rest(events: pd.DataFrame, start_month: int) -> None:
     table = days_by_year_and_category(events)
-    fig = go.Figure([go.Bar(x=table.index, y=table[c], name=c, marker_color=theme.CATEGORY_COLORS[c]) for c in table.columns])
+    x = year_axis(table.index, start_month)
+    fig = go.Figure([go.Bar(x=x, y=table[c], name=c, marker_color=theme.CATEGORY_COLORS[c]) for c in table.columns])
     fig.update_layout(barmode="stack")
     fig.update_yaxes(title_text="heatwave days")
     theme.show(fig, height=300, title="Heatwave days per year, by category", key="mhw_days_year")

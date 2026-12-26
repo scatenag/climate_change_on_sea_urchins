@@ -13,6 +13,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from ..study_frames import heatwave_year, year_label
 from . import theme
 
 SECTION = "Regime shift"
@@ -31,23 +32,24 @@ def qlr_breaks(out: Path) -> tuple[dict | None, dict | None]:
     return response, heat
 
 
-def break_distance(response: dict | None, heat: dict | None) -> int | None:
+def break_distance(response: dict | None, heat: dict | None, start_month: int = 1) -> int | None:
     """Years from the heatwave break to the break of the response (positive: the heatwaves changed first), each the first
-    year of the new level; only when both tests ran and both breaks are significant."""
+    (heatwave) year of the new level; only when both tests ran and both breaks are significant."""
     if response is None or heat is None or not (response["significant"] and heat["significant"]):
         return None
-    return int(response["break_date"][:4]) - int(heat["break_year"])
+    return int(heatwave_year([response["break_date"]], start_month).iloc[0]) - int(heat["break_year"])
 
 
-def distance_sentence(response: dict | None, heat: dict | None, label: str) -> str | None:
+def distance_sentence(response: dict | None, heat: dict | None, label: str, start_month: int = 1) -> str | None:
     """What the two tests that allow for autocorrelation say about the order of the breaks, from their values."""
     if response is None or heat is None:
         return None
-    d = break_distance(response, heat)
+    d = break_distance(response, heat, start_month)
     if d is None:
         which = [name for name, part in ((f"the {label}", response), ("the heatwave days", heat)) if not part["significant"]]
         return f"No distance between the breaks is given: the change-point test finds no significant break in {' nor in '.join(which)}."
-    when = (f"Heatwave days per year changed level from {heat['break_year']}, the {label} from {response['break_date'][:7]} "
+    when = (f"Heatwave days per year changed level from {year_label(int(heat['break_year']), start_month)}, the {label} from "
+            f"{response['break_date'][:7]} "
             "(change-point tests that allow for autocorrelation): ")
     if d > 0:
         order = f"the heatwave break comes first, {d} yr before."
@@ -80,9 +82,9 @@ def breaks_sentence(table: pd.DataFrame) -> str:
             "independent, which they are not, so these p values are too small.")
 
 
-def _month_x(date: str) -> float:
-    """A month on the yearly axis, where year Y spans Y - 0.5 to Y + 0.5: the start of the month."""
-    return int(date[:4]) - 0.5 + (int(date[5:7]) - 1) / 12
+def _month_x(date: str, start_month: int = 1) -> float:
+    """A month on the yearly axis, where (heatwave) year Y spans Y - 0.5 to Y + 0.5: the start of the month."""
+    return int(heatwave_year([date], start_month).iloc[0]) - 0.5 + (int(date[5:7]) - start_month) % 12 / 12
 
 
 def exposure_figure(summary: dict, response: dict | None = None, heat: dict | None = None) -> go.Figure | None:
@@ -90,6 +92,7 @@ def exposure_figure(summary: dict, response: dict | None = None, heat: dict | No
     autocorrelation when significant, each at the start of the first year or month of the new level."""
     days = summary["annual_heatwaves"].get("heatwave days per year")
     resp = pd.DataFrame(summary["response_monthly"])
+    start = summary["year_start_month"]
     if days is None and resp.empty:
         return None
     fig = make_subplots(specs=[[{"secondary_y": True}]])
@@ -97,17 +100,20 @@ def exposure_figure(summary: dict, response: dict | None = None, heat: dict | No
         fig.add_trace(go.Bar(x=days["years"], y=days["values"], name="heatwave days per year", marker_color=theme.HEAT, opacity=0.45),
                       secondary_y=False)
     if not resp.empty:
-        yearly = resp.assign(year=pd.to_datetime(resp["dates"]).dt.year).groupby("year")["values"].mean()
+        yearly = resp.assign(year=heatwave_year(resp["dates"], start)).groupby("year")["values"].mean()
         fig.add_trace(go.Scatter(x=yearly.index, y=yearly.values, mode="lines+markers", name=f"{summary['response_label']} (yearly mean)",
                                  line=dict(color=theme.RESPONSE, width=2)), secondary_y=True)
     if heat is not None and heat["significant"]:
         x = int(heat["break_year"]) - 0.5
         fig.add_shape(type="line", xref="x", yref="paper", x0=x, x1=x, y0=0, y1=1, line=dict(color=theme.HEAT_DARK, width=2, dash="dash"))
     if response is not None and response["significant"]:
-        x = _month_x(response["break_date"])
+        x = _month_x(response["break_date"], start)
         fig.add_shape(type="line", xref="x", yref="paper", x0=x, x1=x, y0=0, y1=1, line=dict(color=theme.DEEP, width=2, dash="dash"))
     fig.update_yaxes(title_text="heatwave days", secondary_y=False)
     fig.update_yaxes(title_text=summary["response_label"], secondary_y=True, showgrid=False)
+    if start != 1:
+        years = sorted(set(days["years"] if days is not None else []) | set(int(y) for y in (yearly.index if not resp.empty else [])))
+        fig.update_xaxes(tickvals=years, ticktext=[year_label(y, start) for y in years])
     return fig
 
 
@@ -129,7 +135,7 @@ def loadings_figure(loadings: dict) -> go.Figure:
                             marker_color=[theme.color_of(n) for n in names])).update_xaxes(title_text="weight in the index")
 
 
-def environment_figure(annual: dict) -> go.Figure:
+def environment_figure(annual: dict, start_month: int = 1) -> go.Figure:
     """The yearly means of each variable; no break is drawn, since the only test of them here is descriptive."""
     names = list(annual)
     fig = make_subplots(rows=len(names), cols=1, shared_xaxes=True, vertical_spacing=0.06, subplot_titles=names)
@@ -137,6 +143,8 @@ def environment_figure(annual: dict) -> go.Figure:
         a = annual[name]
         fig.add_trace(go.Scatter(x=a["years"], y=a["values"], mode="lines+markers", name=name, showlegend=False,
                                  line=dict(color=theme.color_of(name), width=1.8)), row=i, col=1)
+        if start_month != 1:
+            fig.update_xaxes(tickvals=a["years"], ticktext=[year_label(y, start_month) for y in a["years"]], row=i, col=1)
     return fig
 
 
@@ -158,11 +166,12 @@ def render(out: Path, state: dict) -> None:
     st.markdown(f"*What this shows:* whether the {label} and its environment changed state, and when; an index that sums up "
                 "how the environment moved; and whether the response showed the signs that often come before a tipping point.")
     response, heat = qlr_breaks(out)
-    metrics = headline_metrics(summary, break_distance(response, heat))
+    start = summary["year_start_month"]
+    metrics = headline_metrics(summary, break_distance(response, heat, start))
     if metrics:
         for c, (name, value) in zip(st.columns(len(metrics)), metrics):
             c.metric(name, value)
-    distance = distance_sentence(response, heat, label)
+    distance = distance_sentence(response, heat, label, start)
     if distance:
         st.markdown(distance)
     st.markdown(summary["verdict"])
@@ -195,7 +204,7 @@ def render(out: Path, state: dict) -> None:
         st.markdown("**Where each variable split most**")
         st.write(breaks_sentence(table))
         n = len(summary["annual_environment"])
-        theme.show(environment_figure(summary["annual_environment"]), height=120 + 140 * n,
+        theme.show(environment_figure(summary["annual_environment"], start), height=120 + 140 * n,
                    title="Yearly means (years with all 12 months)", key="regime_shift_environment")
         st.caption("How to read it: the yearly mean of each variable, over the years that have all 12 months. The split named "
                    "above is where the values before and after differ most in rank; it describes the series and is not drawn as "
