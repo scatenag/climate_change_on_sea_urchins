@@ -47,13 +47,18 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   (un lago o un punto interno: il download lo rifiuta con il messaggio che non sceglie fra «interno» e «mare non coperto»).
 - **PROVVISORIA: un punto su terra non si sposta.** Il download, come prima, lo rifiuta e nomina la cella di mare più vicina e la sua
   distanza (anche con il prodotto globale); il passo 1 lo dice sotto la mappa. Spostarlo da sé cambierebbe il sito senza dirlo.
-- **PROVVISORIA, aperta per il proprietario: la scatola resta di 0.1°.** Sulla griglia di 0.25° della biogeochimica globale contiene al
-  più una cella per asse; se non ne contiene nessuna, il toolbox prende la cella più vicina all'angolo sud-ovest della scatola (fino a
-  circa 0.15° dal sito, fuori dalla scatola). Sulla griglia di 0.05° di OSTIA ne contiene 4×4. Allargarla per i prodotti più
-  grossolani è una scelta di metodo: non si fa. Si dice invece quali celle sono state usate: il manifest registra in `cells`
-  quante celle il prodotto ha restituito (`returned`, che sostituisce `in_box`, nome che non era vero quando la cella sta fuori),
-  quante sono mare con dati, la latitudine, longitudine e distanza dal sito di ognuna (`used`, `km`) e quante stanno fuori dalla
-  scatola (`outside_box`); il messaggio del download al passo 1 lo ripete, e la didascalia non dice più «entro 0.1°» senza riserva.
+- **PROVVISORIA (metodologo, 26/12): la scatola si allarga sulle griglie grossolane.** Semi-ampiezza effettiva
+  h = max(semi-ampiezza dichiarata, metà del passo di griglia della fonte + 1e-6); ogni fonte del catalogo ha il passo in gradi
+  (`grid_step_deg`: 1/24 per il Mediterraneo, 0.05 per OSTIA, 1/12 per la fisica globale, 0.25 per la biogeochimica globale). Il
+  download costruisce la scatola con h e con h conta le celle dentro e fuori; il manifest registra `box_half_width_deg` e il motivo
+  (`box_reason`), il messaggio del passo 1 li dice. Perché: una scatola di 0.1° non contiene nessun centro di cella di una griglia di
+  0.25° per circa il 36% dei siti, e il toolbox prende allora la cella più vicina all'angolo sud-ovest della scatola, fino a circa
+  0.15° dal sito e fuori dalla scatola. Con h = 0.125001° la scatola contiene sempre la cella più vicina. Tutti i prodotti
+  mediterranei, OSTIA e la fisica globale tengono h = 0.1°: le richieste del Mediterraneo sono identiche byte per byte (un test lo
+  verifica per ogni voce). Il manifest registra anche in `cells` quante celle il prodotto ha restituito (`returned`, che
+  sostituisce `in_box`), quante sono mare con dati, latitudine, longitudine e distanza dal sito di ognuna (`used`, `km`) e quante
+  stanno fuori dalla scatola (`outside_box`); i testi dei risultati (limiti del passo 3, provenienza) prendono il passo della griglia
+  e la scatola dai manifest, non da una misura scritta a mano.
 - **Download e provenienza.** `download._open_product` usa il prodotto di `source_for`; il manifest della serie dice in `dataset` il
   dataset usato e in `product` identificativo, passo della griglia, unità nativa, primo giorno del prodotto, **che cosa è**
   (`kind`: `model` o `satellite`) e che cosa è il suo valore (`description`: per OSTIA un'analisi satellitare della temperatura di
@@ -76,7 +81,7 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   prodotto comincia dopo il primo anno della baseline (il globale nel 1993) lo dice nella sua frase: i mesi prima resteranno senza
   valore, come già diceva la nota del download; nulla si accorcia in silenzio.
 - **PROVVISORIA: cosa le analisi assumono e un sito del mondo può non rispettare** si dice al passo 1, dalle note del registro
-  (`analyses.py`, ADR-0020): fuori dal Mediterraneo la speciazione del rame usa un'alcalinità mediterranea; nell'emisfero sud:
+  (`analyses.py`, ADR-0020): fuori dal Mediterraneo la nota della speciazione del rame (sotto); nell'emisfero sud:
   - l'analisi SEA ed effetti misti chiama le stagioni come nell'emisfero nord; nel motore generico la stagione è un fattore di quattro
     livelli su cui la previsione fa la media, quindi a sud cambiano solo i **nomi** (il suo «Summer» è l'inverno australe);
   - le metriche annuali delle ondate contro la risposta (`mhw_lag_annual`) e il cambiamento d'anno della serie annuale delle ondate
@@ -86,6 +91,14 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
 
   La frase si costruisce dalle note del registro, e segue i loro cambiamenti. **Aperto per il proprietario:** le analisi non
   cambiano; se spegnerle, adattarle (per esempio un anno da luglio a giugno a sud) o lasciarle così lo decide lui.
+- **PROVVISORIA (metodologo, 26/12): la speciazione del rame è ammessa ovunque**, alle condizioni di MILESTONE-M1 §6, che non
+  cambiano (costanti di Lueker per salinità 19–43 e temperatura 2–35 °C, prove in acqua naturale del sito, …); l'alcalinità non la
+  blocca. La nota del registro, l'avviso del passo 1 e i limiti del pannello dicono: alcalinità stimata dalla salinità con il
+  rapporto mediterraneo (2600 µmol/kg a 38); la correzione ne dipende appena (±30% di alcalinità sposta il fattore del rame libero
+  di meno di 0.2 punti per −0.05 di pH a pH 8.1, 20 °C e salinità 38, e di meno di 0.5 punti in tutto l'intervallo delle costanti:
+  misura dell'assistente, il metodologo aveva scritto 0.2 per tutto l'intervallo, ma il caso peggiore è circa 0.34); il rame legato
+  alla materia organica, maggiore vicino alle coste e agli estuari, non è modellato. Un test lo misura, e fallirebbe se l'alcalinità
+  entrasse come valore assoluto e non nel rapporto.
 - **Verifica sul servizio vero** (`scripts/verify_download.py`, lanciata dal proprietario): il caso del Mar Nero diventa un caso del
   prodotto globale; al suo posto, per il messaggio che non sceglie, un punto interno dentro il riquadro (Anatolia, 39.0° N 33.0° E);
   in più l'Atlantico al largo di Lisbona (38.5, −9.6) e il Pacifico al largo di Monterey (36.6, −122.2), SST dal 2020, e con il terzo
@@ -108,8 +121,8 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   (fino a 0.25°, circa 28 km) e la sua SST è un prodotto satellitare (temperatura di fondazione), non il modello 0–5 m del
   Mediterraneo: un sito può avere variabili da prodotti diversi (per esempio a ovest di −5.54° la fisica mediterranea e la
   biogeochimica globale), e la pagina lo dice variabile per variabile.
-- Le scelte del codice fatte per il Mediterraneo restano finché il proprietario non decide (alcalinità della speciazione, stagioni e
-  anni solari dell'emisfero nord, scatola di 0.1° sulle griglie più grossolane): sono dette all'utente.
+- Le scelte del codice fatte per il Mediterraneo restano finché il proprietario non decide (rapporto mediterraneo dell'alcalinità
+  della speciazione, stagioni e anni solari dell'emisfero nord, il cui adattamento sarà una PR a sé): sono dette all'utente.
 - Per i prodotti globali **non c'è ancora una verifica sul servizio vero**: la danno i casi nuovi di `verify_download.yml`.
 - Il dataset analysis-forecast OSTIA e quelli globali non sono usati (come per il Mediterraneo); il ritiro di versioni (#88) li
   riguarderà allo stesso modo.

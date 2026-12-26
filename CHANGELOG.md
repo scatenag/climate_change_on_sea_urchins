@@ -82,6 +82,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   analyses (`mhw_lag_annual`, `mhw_annual_changepoint`) and the season names of the mixed-effects model are said for a site in the
   southern hemisphere; the Bay of Biscay box reaches 0° (the Gironde); the real client describes each dataset of the catalogue
   once for all its variables; `scripts/verify_download.py` applies the whole conversion (factor and offset) to its two grid means.
+  Decided by the methodologist on 26/12 (PROVISIONAL): the box around a site is at least half the product's grid step wide on each
+  side (`grid_step_deg` per source; on the 0.25° global biogeochemistry ±0.125001° instead of ±0.1°, so that it holds the nearest
+  cell; every Mediterranean request unchanged), recorded in the manifest (`box_half_width_deg`, `box_reason`) and said in step 1;
+  the limits of step 3 and the provenance caption take the grid from the manifests instead of "about 4 km"; the copper speciation
+  runs anywhere under the conditions of MILESTONE-M1 §6, and its note says the Mediterranean alkalinity ratio, how little the
+  correction depends on it (measured by a test) and that copper bound to organic matter is not modelled.
 - Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
   heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
   response, lags 0..`analysis.max_lag_months`: correlation on levels (descriptive) and on month-to-month changes (response pairs only
