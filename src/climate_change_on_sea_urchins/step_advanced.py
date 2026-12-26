@@ -274,6 +274,13 @@ def _words(opt: Option, value) -> str:
     return f"{value:g}" if isinstance(value, (int, float)) else str(value)
 
 
+def label_text(opt: Option) -> str:
+    """The label, with the default after it when it is short enough to read there (otherwise it is in the help)."""
+    d = default_of(opt)
+    words = _words(opt, d)
+    return f"{opt.label} · default {words}" if d is not None and opt.kind != "checkbox" and len(words) <= 20 else opt.label
+
+
 def help_text(opt: Option) -> str:
     out = f"{opt.help} Default: {_words(opt, default_of(opt))}."
     if a := accepted(opt):
@@ -535,7 +542,7 @@ def _widget(opt: Option, stored: dict, disabled: bool, choices=None):
     key = _key(opt.path)
     if key not in st.session_state:
         st.session_state[key] = stored.get(key, _to_widget(opt, default_of(opt)))
-    k, label, helptext = opt.kind, opt.label, help_text(opt)
+    k, label, helptext = opt.kind, label_text(opt), help_text(opt)
     if k == "int":
         return st.number_input(label, step=1, key=key, help=helptext, disabled=disabled)
     if k == "float":
@@ -555,7 +562,7 @@ def _widget(opt: Option, stored: dict, disabled: bool, choices=None):
 def _show(slot, messages) -> None:
     with slot.container():
         for m in messages:
-            st.error("Not accepted by the study format:", icon="⚠️")
+            st.error("Not accepted:", icon="⚠️")
             st.code(m, language=None)            # a message can quote a typed value: as code, never as Markdown
 
 

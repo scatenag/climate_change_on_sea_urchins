@@ -115,6 +115,8 @@ def test_the_help_of_an_option_states_its_default_its_range_and_its_glossary_wor
     assert f"Accepted: {lo:g} to {hi:g}." in helps[("analysis", "alpha")] and "Glossary: p value." in helps[("analysis", "alpha")]
     assert "Default: Not declared." in helps[("response", "split_date_basis")]
     assert all("Default:" in h for h in helps.values())
+    assert _w(at, ("analysis", "alpha")).label.endswith(f"default {AnalysisSpec().alpha:g}")       # short defaults: in the label too
+    assert _w(at, ("analysis", "sea", "bootstrap")).label.endswith(f"default {AnalysisSpec().sea.bootstrap}")
 
 
 def test_the_glossary_words_sections_and_groups_exist():
