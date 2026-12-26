@@ -21,7 +21,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from . import landing, own_data, step_run
+from . import demo, landing, own_data, step_run
 
 CONTEXT_KEY = "ccsu_ctx"
 CHOICE_KEY = "ccsu_choice"
@@ -100,6 +100,12 @@ def _start_tour() -> None:
     st.session_state[own_data.TOUR_KEY] = True
 
 
+def _start_demo() -> None:
+    """The demo: the guided example on the synthetic environment of `demo`, with step 1 already done (no account needed)."""
+    _start_tour()
+    demo.start(st.session_state[CONTEXT_KEY])
+
+
 def _change_choice() -> None:
     """Back to the entry, leaving nothing of the other way: every key but the session's own goes."""
     for key in [k for k in st.session_state if k not in KEEP_KEYS]:
@@ -107,6 +113,7 @@ def _change_choice() -> None:
     ctx = st.session_state.get(CONTEXT_KEY)
     if ctx is not None:                      # what the steps produced goes too (the catalogue's coverage is public: it stays)
         step_run.stop(ctx)                   # and an analysis that is still running
+        ctx.label = None
         for key in [k for k in ctx.data if k != "coverage"]:
             del ctx.data[key]
         for child in ctx.workdir.iterdir():
@@ -128,7 +135,7 @@ def render() -> str | None:
     ctx = session_context()
     choice = st.session_state.get(CHOICE_KEY)
     if choice is None:
-        landing.render(_choose, OWN, RICCI, _start_tour)
+        landing.render(_choose, OWN, RICCI, _start_tour, _start_demo)
         return None
     st.button("← Change choice", on_click=_change_choice)
     if choice == OWN:

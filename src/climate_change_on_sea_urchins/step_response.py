@@ -27,7 +27,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from . import RERUN_LOCK, chrome, dataset_builder, known_truth, response_csv, step_run, step_site
+from . import RERUN_LOCK, chrome, dataset_builder, demo, known_truth, response_csv, step_run, step_site
 from .study_spec import StudySpec, StudySpecError, load_study
 
 SOURCE_UPLOAD = "Upload a CSV file"
@@ -161,7 +161,7 @@ def _problem(message: str, headline: str = "The file cannot be read as declared:
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
 
 def _render_test(ctx, step1: dict):
-    st.write("A response generated from the temperature anomaly you downloaded, with a lag you know, so that you can see the "
+    st.write("A response generated from the temperature anomaly of step 1, with a lag you know, so that you can see the "
              "tool find it. It is a check of the tool, not a measurement.")
     seed = st.number_input("Seed", value=1, step=1, min_value=0, key="s2_seed", help="The same seed gives the same series.")
     lag = st.number_input("Lag (months)", value=3, step=1, key="s2_lag",
@@ -182,6 +182,8 @@ def _render_test(ctx, step1: dict):
                                                lat=step1["site"]["lat"], lon=step1["site"]["lon"], baseline=tuple(step1["baseline"]),
                                                lag=int(lag), signal_share=float(share), name=step1["site"]["name"],
                                                variables=tuple(step1.get("variables", {})))
+            if demo.is_demo(ctx):                # the study says that its environment is synthetic too
+                demo.mark_study(folder / "study.yaml", demo.seed_of(ctx))
             load_study(folder / "study.yaml")
         except (known_truth.KnownTruthError, StudySpecError, dataset_builder.DatasetError, ValueError) as e:
             shutil.rmtree(folder, ignore_errors=True)
@@ -192,7 +194,7 @@ def _render_test(ctx, step1: dict):
                                      f"anomaly goes up, with a known lag of {truth['lag_months']} months and "
                                      f"{truth['signal_share_of_variance']:.0%} of its variance from the temperature. It is a check of "
                                      "the tool, not a measurement.", "series": None}
-        ctx.label = "Test series"
+        ctx.label = "Demo (synthetic data): test series" if demo.is_demo(ctx) else "Test series"
     return key
 
 
@@ -375,7 +377,12 @@ def render(ctx) -> None:
     if view.get("error"):
         st.error("Step 2 cannot go on: the temperature downloaded in step 1 cannot be used as it is. " + view["error"])
         return
-    source = st.radio("Where does the response series come from?", [SOURCE_UPLOAD, SOURCE_TEST], index=None, key="s2_source")
+    sources = [SOURCE_UPLOAD, SOURCE_TEST]
+    if demo.is_demo(ctx):                         # measurements against a synthetic environment would mean nothing
+        st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
+        st.caption("In the demo the response is a test series too: your own measurements go with the temperature of your site.")
+        sources = [SOURCE_TEST]
+    source = st.radio("Where does the response series come from?", sources, index=None, key="s2_source")
     key = None
     if source == SOURCE_UPLOAD:
         key = _render_upload(ctx, step1)
