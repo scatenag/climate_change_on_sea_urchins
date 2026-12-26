@@ -5,7 +5,18 @@
 > (milestone in corso), [`../COME_SI_LAVORA.md`](../COME_SI_LAVORA.md) (regole), negli ADR e
 > nelle issue.
 
-**Ultimo aggiornamento:** 24 dicembre 2026
+**Ultimo aggiornamento:** 26 dicembre 2026
+
+**24–26/12, le sedici analisi sono nel motore generico.** Fuse, ognuna dopo una rilettura indipendente, sabotaggi visti fallire
+e golden master invariato: mappa del passo 1 (#93), contratto del motore e pagina a sezioni (#94), F2 descrittive (#95), F4 eventi e
+anni (#97), F5 dose e chimica (#98), F3 rotture (#99), F6 DLNM e forecast (#100), pagina iniziale, glossario e esempio guidato
+(#101), F1 ritardi mensili (#96). Le riletture hanno trovato e fatto correggere nulli mal calibrati, ora misurati con simulazioni
+(SEA 72%→0%, dose 24%→5.8%, DLNM 52–70%→6–8%; Pettitt solo descrittivo). Il forecast è spento di norma. Le scelte di metodo
+restano **PROVVISORIE** in ADR-0025. App di sviluppo riavviata dal proprietario il 25/12: serve il codice nuovo (Streamlit Cloud
+non l'aveva ridistribuito da solo, perché i moduli dell'app restano in memoria fino al riavvio del processo). **26/12, decisione del
+proprietario:** l'app generica deve coprire tutto il mondo, non solo il Mediterraneo (rivede D1): prodotti globali Copernicus fuori
+dal Mediterraneo, quelli di oggi dentro. In corso tre PR: copertura mondiale, demo senza credenziali con dati sintetici, «Advanced
+options» del passo 2.
 
 **24/12, nuovo obiettivo (decisioni del proprietario, ADR-0025).** L'app generica diventa completa come quella del caso dei ricci:
 tutte le sedici analisi nel motore, comprese dose termica, controllo negativo, forecast e DLNM (rivede ADR-0023), con le scelte del
@@ -115,9 +126,9 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 
 ## In attesa del proprietario
 
-- Esperienza d'uso dell'app generica (25/12): pagina di presentazione, esempio guidato, glossario e avanzamento dei tre passi sono
-  nella PR `m1/9-ux-landing`; da guardare sull'app di sviluppo dopo la fusione (l'esempio guidato richiede comunque il download con le
-  credenziali Copernicus al passo 1).
+- Le scelte di metodo **PROVVISORIE** delle sedici analisi (ADR-0025): si presentano insieme, con l'elenco, a motore finito.
+- Il DLNM richiede R con `dlnm` (R ≥ 4.4): sull'app pubblicata, se R manca, l'analisi risulta spenta con il motivo (`analyses.py`); se
+  installarlo su Streamlit Cloud è una scelta del proprietario.
 - Lancio della verifica sul servizio vero (`verify_download.yml`, da `main`); poi completamento delle issue #84 e #85.
 - Domanda ai coautori sull'acqua delle prove di Livorno (la fa il proprietario).
 - M1.9: gli anni di riferimento di Livorno, e conferma della formulazione del criterio (ADR-0024: indica 1991–2020).
