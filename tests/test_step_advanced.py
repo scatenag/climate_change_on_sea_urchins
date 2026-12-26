@@ -548,3 +548,11 @@ def test_with_the_test_series_a_longest_lag_below_the_known_lag_is_warned(after_
     assert any("known lag" in w.value for w in at.warning)
     _set(at, ("analysis", "max_lag_months"), 6)
     assert not any("known lag" in w.value for w in at.warning)
+
+
+def test_a_starting_value_other_than_the_default_is_shown_and_only_a_change_from_it_is_written():
+    opt = _opt(("response", "split_date"))
+    start = {opt.path: "2015-01-01"}
+    assert sa.overrides([opt], {opt.path: "2015-01-01"}, lambda o: True, start) == {}
+    assert sa.overrides([opt], {opt.path: "2016-01-01"}, lambda o: True, start) == {"response": {"split_date": "2016-01-01"}}
+    assert sa.overrides([opt], {opt.path: None}, lambda o: True, start) == {"response": {"split_date": None}}

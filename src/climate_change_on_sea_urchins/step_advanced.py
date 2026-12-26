@@ -452,16 +452,17 @@ def values_from_study(raw: dict) -> dict:
     return out
 
 
-def _differs(opt: Option, value) -> bool:
-    d = default_of(opt)
+def _differs(opt: Option, value, starting: dict | None = None) -> bool:
+    d = (starting or {}).get(opt.path, default_of(opt))
     if opt.kind in ("numbers", "ints") and value is not None and d is not None:
         return sorted(value) != sorted(d)
     return value != d
 
 
-def overrides(options, values: dict, enabled) -> dict:
+def overrides(options, values: dict, enabled, starting: dict | None = None) -> dict:
     """The part of the study the options change: {"analysis": {...}, "response": {...}}, with only the values that differ from
-    the default, of the options that are enabled. `values`: the study value of each option, by path."""
+    the default, of the options that are enabled. `values`: the study value of each option, by path; `starting`: values, by
+    path, that the study already holds in place of the default (written by the app before the options are applied)."""
     ov: dict = {}
     on = {o.path for o in options if enabled(o)}
     by_path = {o.path: o for o in options}
@@ -478,7 +479,7 @@ def overrides(options, values: dict, enabled) -> dict:
             if values.get(("analysis", "forecast")) and v is not None and (o.model is None or o.field == "exogenous"
                                                                            or _differs(o, v)):
                 _set(ov, o.path, v)
-        elif _differs(o, v):
+        elif _differs(o, v, starting):
             _set(ov, o.path, v)
     for path, items in pairs.items():
         vs = [items[i][1] for i in sorted(items)]
@@ -568,10 +569,10 @@ def _stored(ctx) -> dict:
     return {}
 
 
-def _widget(opt: Option, stored: dict, disabled: bool, choices=None):
+def _widget(opt: Option, stored: dict, disabled: bool, choices=None, starting: dict | None = None):
     key = _key(opt.path)
     if key not in st.session_state:
-        st.session_state[key] = stored.get(key, _to_widget(opt, default_of(opt)))
+        st.session_state[key] = stored.get(key, _to_widget(opt, (starting or {}).get(opt.path, default_of(opt))))
     k, label, helptext = opt.kind, label_text(opt), help_text(opt)
     if k == "int":
         return st.number_input(label, step=1, key=key, help=helptext, disabled=disabled)
@@ -600,14 +601,17 @@ def _show(slot, messages) -> None:
 
 
 def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str] | None, response: dict | None = None,
-           known_lag: int | None = None) -> Advanced:
+           known_lag: int | None = None, starting: dict | None = None) -> Advanced:
     """The folded options of step 2, below the questions and above the button that builds the study. `base_study`: the study
     step 2 would write without them (its response may be a stand-in: only the options are checked here); `granularity`: what a
     row of the response holds (None while unanswered); `columns`: the columns of the uploaded file that may hold the controls
     (None for the test series); `response`: the answers that the copper speciation checks (`adverse_direction`, `unit`), when
-    given; `known_lag`: the lag of the test series."""
+    given; `known_lag`: the lag of the test series; `starting`: values, by path, that the study step 2 writes already holds in
+    place of the specification's default (the demo's split date): the widgets start from them and only a change is written."""
     stored = dict(_stored(ctx))
-    st_get = lambda opt: st.session_state.get(_key(opt.path), stored.get(_key(opt.path), _to_widget(opt, default_of(opt))))
+    starting = starting or {}
+    st_get = lambda opt: st.session_state.get(_key(opt.path), stored.get(_key(opt.path),
+                                                                          _to_widget(opt, starting.get(opt.path, default_of(opt)))))
     by_path = {o.path: o for o in OPTIONS}
     listed = [e["catalog_id"] for e in base_study.get("environment", [])]
     candidates = [i for i in listed if i not in analyses.IN_DATASET_ONLY]
@@ -682,9 +686,9 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
                                          disabled=not forecast_on, help="Persistence and trend continuation are always added "
                                          "as references.")
                     if opt.path == ("analysis", "forecast", "exogenous"):
-                        w = _widget(opt, stored, reasons is not None, choices=candidates)
+                        w = _widget(opt, stored, reasons is not None, choices=candidates, starting=starting)
                     else:
-                        w = _widget(opt, stored, reasons is not None, choices=columns)
+                        w = _widget(opt, stored, reasons is not None, choices=columns, starting=starting)
                     stored[_key(opt.path)] = w
                     if not opt.gated and reasons:
                         st.caption("Not available: " + "; ".join(reasons) + ".")
@@ -705,7 +709,7 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
     first, last = ("analysis", "annual", "years", 0), ("analysis", "annual", "years", 1)
     if first in values and last in values and (values[first] is None) != (values[last] is None):     # the years come together
         problems.setdefault(first if values[first] is None else last, []).append("Give both the first and the last year, or neither.")
-    ov = overrides(options, values, enabled)
+    ov = overrides(options, values, enabled, starting)
     try:
         StudySpec.model_validate(apply(base_study, ov))
     except ValidationError as e:
