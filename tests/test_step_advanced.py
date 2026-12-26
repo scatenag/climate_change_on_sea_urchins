@@ -435,3 +435,116 @@ def test_the_options_read_no_environment_cache_nothing_and_load_no_unsafe_yaml(f
 def test_the_options_do_not_read_the_loaded_study():
     from test_app_entry import FORBIDDEN, _names
     assert not (_names(PKG / "step_advanced.py") & FORBIDDEN)
+
+
+# --- review of PR #105 -----------------------------------------------------------------------------------------------------
+
+def test_the_help_of_the_significance_level_names_what_stays_at_005():
+    h = sa.help_text(_opt(("analysis", "alpha")))
+    for part in ("step 3", "test series", "stationarity"):
+        assert part in h, part
+    assert "0.05" in h and "every section" not in h
+
+
+@pytest.mark.parametrize("branch", ["file", "test"])
+def test_changing_an_option_after_the_build_flags_the_study_as_not_matching(after_step1, monkeypatch, branch):
+    if branch == "file":
+        at = _ready(after_step1, monkeypatch)
+        _build(at)
+    else:
+        at = _generate(_test_branch(after_step1))
+    assert not at.error and "answers changed since" not in _shown(at)
+    _set(at, ("analysis", "seed"), 5)
+    assert "answers changed since" in _shown(at)
+
+
+def test_a_forecast_with_two_scenarios_is_read_back_with_both():
+    base = step_response.study_dict({"baseline": (2003, 2012), "site": {"id": "s", "name": "S", "lat": 43.4, "lon": 10.4,
+                                                                         "bbox_delta": 0.1}, "variables": {}},
+                                    step_response.stand_in("per_trial"))
+    study = sa.apply(base, {"analysis": {"forecast": {"exogenous": ["sst_daily"], "scenarios": [
+        {"name": "A", "source": "x", "deltas_per_decade": {"sst_daily": 0.1}},
+        {"name": "B", "source": "y", "deltas_per_decade": {"sst_daily": 0.4}}]}}})
+    back = sa.values_from_study(study)
+    assert back[sa.SCENARIOS_KEY] == 2
+    assert back[sa._key(("analysis", "forecast", "scenarios", 1, "name"))] == "B"
+    assert back[sa._key(("analysis", "forecast", "scenarios", 1, "deltas_per_decade", "sst_daily"))] == "0.4"
+
+
+def test_the_default_windows_typed_in_another_order_are_not_written():
+    opt = _opt(("analysis", "thermal_dose", "windows_months"))
+    shuffled = list(reversed(AnalysisSpec().thermal_dose.windows_months))
+    assert shuffled != AnalysisSpec().thermal_dose.windows_months
+    assert sa.overrides([opt], {opt.path: shuffled}, lambda o: True) == {}
+
+
+@pytest.mark.parametrize("typed", ["nan", "inf", "1e400", "1_0", "-inf"])
+def test_a_number_that_is_not_finite_or_not_plainly_written_is_refused(typed):
+    for path in (("analysis", "thermal_dose", "threshold", "value_degC"), ("analysis", "thermal_dose", "sensitivity_offsets_degC")):
+        with pytest.raises(sa._Bad):
+            sa._from_widget(_opt(path), typed if path[-1] == "value_degC" else f"0, {typed}")
+    with pytest.raises(sa._Bad):
+        sa._from_widget(_opt(("analysis", "annual", "years", 0)), "2_005")
+
+
+def test_a_decimal_comma_in_a_single_number_is_refused_with_the_point_asked_for():
+    with pytest.raises(sa._Bad, match="point"):
+        sa._from_widget(_opt(("analysis", "thermal_dose", "threshold", "value_degC")), "24,5")
+    assert sa._from_widget(_opt(("analysis", "thermal_dose", "threshold", "value_degC")), "24.5") == 24.5
+    assert sa._from_widget(_opt(("analysis", "thermal_dose", "sensitivity_offsets_degC")), "-0.5, 0, 0.5") == [-0.5, 0.0, 0.5]
+
+
+def test_a_number_with_many_digits_comes_back_unchanged():
+    for path, v in ((("analysis", "thermal_dose", "threshold", "value_degC"), 24.1234567891),
+                    (("analysis", "thermal_dose", "sensitivity_offsets_degC"), [-1.23456789, 0.0])):
+        o = _opt(path)
+        assert sa._from_widget(o, sa._to_widget(o, v)) == v, path
+
+
+def test_the_control_columns_survive_a_visit_to_the_test_series(after_step1, monkeypatch):
+    df = _trials(n_months=80)
+    df["c1"] = np.random.default_rng(1).normal(5, 1, len(df)).round(2)
+    at = _ready(after_step1, monkeypatch, _csv(df))
+    cols = ("response", "source", "control_columns")
+    _set(at, cols, ["c1"])
+    at = _test_branch(at)
+    assert _w(at, cols).disabled
+    _pick(at, "Where does the response series come from?", step_response.SOURCE_UPLOAD); at.run()
+    _fill_answers(at); at.run()
+    assert _w(at, cols).value == ["c1"]
+
+
+def test_an_error_opens_the_options_and_is_named_with_its_section_at_the_top(after_step1, monkeypatch):
+    at = _ready(after_step1, monkeypatch)
+    _set(at, ("analysis", "thermal_dose", "windows_months"), "18")
+    at.run()
+    exp = next(e for e in at.expander if e.label == sa.EXPANDER)
+    assert exp.proto.expanded is True
+    assert "Regime shift › Windows of the dose" in _texts(exp)
+
+
+def test_the_copper_group_lists_every_condition_and_says_which_the_answers_miss(after_step1, monkeypatch):
+    at = _ready(after_step1, monkeypatch, adverse="It goes up (increase)", unit="cells")
+    shown = _shown(at)
+    for words in ("copper", "natural sea water of the site", "lower value", "concentration", "pH", "salinity", "split date",
+                  "alkalinity"):
+        assert words in shown, words
+    assert "a higher value is worse" in shown and "not a concentration" in shown
+
+
+def test_the_help_texts_named_in_the_review():
+    assert "Correlations" in sa.help_text(_opt(("analysis", "decomposition")))
+    assert "the columns it has" in sa.help_text(_opt(("response", "source", "control_columns")))
+    assert "piecewise cubic" in sa.help_text(_opt(("analysis", "dlnm", "lag_df")))
+    assert "degC" not in " ".join(o.label for o in sa.forecast_options(["sst_daily"], 1))
+    assert "pairs at the start" in sa.help_text(_opt(("analysis", "max_lag_months")))
+    assert analyses.COPPER_CAS in sa.help_text(_opt(("response", "contaminant", "cas")))
+
+
+def test_with_the_test_series_a_longest_lag_below_the_known_lag_is_warned(after_step1):
+    at = _test_branch(after_step1)
+    next(n for n in at.number_input if n.label == "Lag (months)").set_value(5).run()
+    _set(at, ("analysis", "max_lag_months"), 4)
+    assert any("known lag" in w.value for w in at.warning)
+    _set(at, ("analysis", "max_lag_months"), 6)
+    assert not any("known lag" in w.value for w in at.warning)
