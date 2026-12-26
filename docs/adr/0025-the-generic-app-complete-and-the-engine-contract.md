@@ -317,15 +317,27 @@ Scelte **PROVVISORIE**, da confermare:
   picco al giorno 228), riscaldamento di 0,3 °C per decennio, due anomalie AR(1) (giornaliera 0,92 con DS 0,7 °C; lenta 0,998 con DS
   0,35 °C); le variabili mensili seguono l'anomalia mensile della temperatura con un trend e un rumore AR(1) propri. Valori tondi
   dell'ordine giusto per il mare aperto del Mediterraneo, scelti per rendere la demo leggibile, **non stimati da alcun dato**.
-- **Sito fittizio** «Demo site (synthetic data)», 40,0 N 5,0 E (un punto di mare aperto, solo per la mappa); baseline 1991–2020
-  (`baseline.DEFAULT_BASELINE`).
+- **Sito fittizio** «Demo site (synthetic data, placeholder coordinates)», 40,0 N 5,0 E: è un punto **vero** di mare aperto (Mar
+  delle Baleari, circa 60 km a est di Minorca), usato **solo come segnaposto** sulla mappa; i valori **non sono di quel punto**, anche
+  se la climatologia sintetica, fatta di valori tondi da Mediterraneo aperto, gli somiglia: per questo nome, avvisi e `study.yaml`
+  dicono «placeholder coordinates … not data of that point or of any other place». Baseline 1991–2020 (`baseline.DEFAULT_BASELINE`).
 - **Data di separazione della demo** 2009-01-01 (circa la metà del periodo), con `split_date_basis: external`: fissata nel codice
   prima di qualunque dato, così le analisi prima/dopo girano. Il previsionale resta spento (lo studio non lo chiede).
 - **Passo 2 della demo**: solo la serie di prova a ritardo noto (le misure di un utente su un ambiente sintetico non vorrebbero dire
   niente); lo `study.yaml` aggiunge alla descrizione che l'ambiente è sintetico, con il seme.
 - **Detto ovunque**: un avviso in ogni passo e sopra i risultati (questo dalla provenienza del run, `run.json`), uno nella tabella
   della provenienza; i manifest delle serie hanno `synthetic` (generatore, seme), un nome di dataset che dice «SYNTHETIC … not a
-  Copernicus Marine product» e nessun `downloaded_at`. Si esce dalla demo con «Change choice».
+  Copernicus Marine product», un `product` con `id` e `kind` «synthetic» (la stessa chiave che registra un download, ADR-0026), la
+  variabile «synthetic», nessuna profondità e nessun `downloaded_at`. Le frasi sulle celle della griglia (circa 4 km) non si dicono
+  per dati sintetici. Si esce dalla demo con «Change choice», che toglie anche il nome dello studio; il pulsante della demo nel passo
+  1 non compare sopra un download già fatto, che sostituirebbe.
+- **Limite noto:** i file che si scaricano dalla pagina (la tabella mensile in CSV, i grafici) non dicono di essere sintetici; lo
+  dicono `study.yaml` (la descrizione), i manifest e `run.json`, e la pagina che li offre.
+- **Altri ritardi nell'elenco di quelli che superano la correzione:** con la serie di prova (seme 1, ritardo 3, quota 0,5) il ritardo
+  noto è trovato (r = −0,62), ma superano la correzione anche il 2, il 4 e il 5, tutti con segno opposto (r da +0,18 a +0,29): è l'eco
+  delle differenze prime attorno al ritardo vero, non un ritardo messo nella serie. Il generatore non è
+  stato cambiato per nasconderla; il suggerimento finale dice che la risposta ha un solo ritardo e che ogni altro che supera la
+  correzione non è nella serie. Se e come intervenire è una scelta di metodo del proprietario.
 - **Tempo misurato** del passo 3 della demo su questa macchina (26/12, R presente, con F1 fusa: girano tutte le analisi tranne
   speciazione del rame, controllo negativo e previsione): circa 41 s, dal pulsante al risultato nel browser (40,7 s il solo comando).
 

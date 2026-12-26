@@ -58,11 +58,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - M1.9, the experience of use (ADR-0025, PROVISIONAL): "Try it — no account needed", a demo of the generic app. A button on the
   landing page (and one in step 1, also on a server that cannot download) fills step 1 with a SYNTHETIC environment generated at run
-  time by `demo.py` for a fictitious site (daily sea-surface temperature 1991–2025 and monthly pH, salinity, oxygen and CO₂, from one
+  time by `demo.py` for a fictitious site at placeholder coordinates (a real point of open sea, whose data these are not; daily sea-surface temperature 1991–2025 and monthly pH, salinity, oxygen and CO₂, from one
   generator seeded with `demo.DEMO_SEED`), with no download, no credentials and no file committed; the guided example starts with it.
   Step 2 offers the test series of known lag only, and its study says that the environment is synthetic and declares a split date
   (so the before/after analyses run). Every step, the results and the provenance table say that the data are synthetic; the manifests
-  of the series carry `synthetic` with the generator and its seed, and the run copies them into `run.json`. The demo's step 3 (all
+  of the series carry `synthetic` with the generator and its seed and a `product` of kind `synthetic`, and the run copies them into
+  `run.json`; the sentences about the grid cells are not said for synthetic data. The demo's step 3 (all
   sixteen analyses but copper, negative control and forecast) takes about 40 seconds on the development machine. No analysis, number, golden-master file or credentials handling changes.
 - Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
   heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
