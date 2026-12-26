@@ -136,17 +136,18 @@ def compare_intervals(downloaded: Path, reference: Path, column: str, reference_
             "from_2023_06": compare_series(downloaded, reference, column, since=SPLIT_MONTH, reference_column=reference_column)}
 
 
-def reduce_both(cube, factor: float) -> pd.DataFrame:
+def reduce_both(cube, factor: float, offset: float = 0.0) -> pd.DataFrame:
     """Two means of one grid (time, depth, latitude, longitude): `grid_at_once` as the package and the full script (the sea cells
     at each depth, then the depths); `grid_one_dim` as scripts/fetch_copernicus_update.py (depth, then latitude, then longitude,
-    each over the values left by the one before)."""
+    each over the values left by the one before). Both converted as the package converts (`download._converted`)."""
     v = cube.values
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)        # land cells are all-NaN slices
         at_once = np.nanmean(np.nanmean(v, axis=(2, 3)), axis=1)
         one_dim = np.nanmean(np.nanmean(np.nanmean(v, axis=1), axis=1), axis=1)
     index = pd.DatetimeIndex(cube.times.astype("datetime64[M]").astype("datetime64[ns]"))
-    return pd.DataFrame({"grid_at_once": at_once * factor, "grid_one_dim": one_dim * factor}, index=index)
+    return pd.DataFrame({"grid_at_once": download._converted(at_once, factor, offset),
+                         "grid_one_dim": download._converted(one_dim, factor, offset)}, index=index)
 
 
 def months_table(case: dict, downloaded: Path, reference: Path) -> pd.DataFrame:
@@ -189,7 +190,7 @@ def grid_means(case: dict, client, credentials, end: str) -> tuple[pd.DataFrame,
     with quiet():
         cube, version = download._call(read, credentials, "downloading the grid")
     if cube is not None:
-        grid = reduce_both(cube, variable.conversion.factor if variable.conversion else 1.0)
+        grid = reduce_both(cube, *download._factors(variable))
     return grid, version
 
 

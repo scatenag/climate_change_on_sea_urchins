@@ -626,3 +626,25 @@ def test_main_runs_the_global_cases_and_the_monthly_ones_only_with_the_third_arg
     assert "`cmems_mod_glo_bgc_my_0.25deg_P1M-m`" in text and "### Anatolia (39.0, 33.0)" in text
     code, out = _main(tmp_path / "second", monkeypatch, _values(), third=False)
     assert code == 0 and list(_report(out)["global"]) == [c["name"] for c in vd.GLOBAL_CASES]
+
+
+def test_the_two_means_of_a_grid_apply_the_whole_conversion_of_the_catalogue(monkeypatch):
+    cube = download.Cube(times=np.array(["2026-02-01"], dtype="datetime64[D]"), depths=np.array([1.0, 5.0]),
+                         lats=np.array([43.4, 43.5]), lons=np.array([10.3, 10.4]), values=GRID[None])
+    both = vd.reduce_both(cube, 2.0, -273.15)
+    assert both["grid_at_once"].iloc[0] == pytest.approx(2 * AT_ONCE - 273.15)
+    assert both["grid_one_dim"].iloc[0] == pytest.approx(2 * ONE_DIM - 273.15)
+    seen = []
+    monkeypatch.setattr(vd, "reduce_both", lambda cube, factor, offset=0.0: seen.append((factor, offset)) or pd.DataFrame())
+    sst = catalog.get("sst_daily")
+    kelvin = sst.model_copy(update={"conversion": catalog.KELVIN_TO_CELSIUS})
+    monkeypatch.setitem(catalog.CATALOG, "sst_daily", kelvin)
+
+    class Client:
+        def coverage_of(self, variable):
+            return download.Coverage(start=dt.date(1987, 1, 1), end=dt.date(2026, 9, 30), version="v")
+
+        def subset(self, variable, **kw):
+            return cube
+    vd.grid_means({"variable": "sst_daily", "lat": 43.4278, "lon": 10.3956}, Client(), download.Credentials("u", "p"), "2026-03-01")
+    assert seen == [(1.0, -273.15)]
