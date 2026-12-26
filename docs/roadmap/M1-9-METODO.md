@@ -642,7 +642,8 @@ silenzioso). `analysis.max_lag_months` esiste già.
 | `analysis.warm_season_months` | lista di 3 mesi consecutivi \| null | null → ricavata dalla climatologia della baseline | [6,7,8] | mhw_robustness |
 | `analysis.ccm_embedding` | `{E: int, tau: int}` | `{E: 3, tau: 1}` | idem | mhw_robustness |
 | `analysis.wavelet_band_months` | [min, max], min ≥ 2 | [2, 8] | [1, 8] | mhw_robustness |
-| `analysis.annual.years` | [start, end] \| null | null → anni completi (R7) | [2004, 2025]; intervalli multipli per mhw_annual_changepoint | mhw_lag_annual, mhw_annual_changepoint, regime_shift |
+| `analysis.annual.years` | [start, end] \| null (anni delle ondate, ognuno con l'anno in cui comincia) | null → anni completi (R7) | [2004, 2025]; intervalli multipli per mhw_annual_changepoint | mhw_lag_annual, mhw_annual_changepoint, regime_shift |
+| `analysis.annual.year_start_month` | int (1–12) \| null | null → gennaio, o luglio se la stagione calda comprende dicembre o gennaio (metodologo, 26/12, ADR-0026) | — (pipeline per anno solare) | mhw_lag_annual, mhw_annual_changepoint, regime_shift |
 | `analysis.annual.min_response_months` | int (1–12) | 6 | — (anni dati) | mhw_lag_annual |
 | `analysis.annual.max_lag_years` | int (0–5) | 3 | 3 | mhw_lag_annual |
 | `analysis.thermal_dose.threshold` | `{method: climatology_mmm, offset_degC}` \| `{method: declared, value_degC, source}` | `climatology_mmm`, 0 | `declared`, 24, Amato et al. 2025 | thermal_legacy |

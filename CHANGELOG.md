@@ -58,6 +58,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The heatwave year of the engine** (decided by the methodologist on 26/12, PROVISIONAL; ADR-0026). The annual analyses of the
+  generic engine (`mhw_lag_annual`, `mhw_annual_changepoint`, the annual heatwave series and the yearly means of the variables in
+  `regime_shift`, the yearly charts of the heatwave panel) count a year from January, unless the warm season (the declared
+  `warm_season_months`, else the three warmest months of the baseline, `mhw_robustness.warmest_months`) includes December or
+  January: then from July, so that a summer across the turn of the year is not split. An event counts in the year of its start
+  day; a year is complete when the daily SST covers its twelve months; a year is named by the year it starts in, written
+  "2004–05" when it does not start in January. The new optional field `analysis.annual.year_start_month` (1–12) overrides the
+  rule; `analysis.annual.years` names heatwave years (schema regenerated). The outputs write `year_start_month` and
+  `year_start_basis` (`run.json` under `parameters.heatwave_year`), and a run whose year does not start in January says it in its
+  notes. The seasons of the engine's mixed-effects model are named by their months (Dec–Feb, Mar–May, Jun–Aug, Sep–Nov): the
+  model is fitted on the same codes as before and only the names written change. The registry notes say the rule; the step-1
+  warning for the southern hemisphere names only the annual analyses. `mhw_detection.to_annual`, the dataset's `mhw_annual.csv`,
+  Livorno's season names and formula do not change; a northern or Mediterranean study gets the same numbers as before (every CSV
+  byte for byte, every JSON but the added fields and the season names, on four synthetic studies). No Livorno number changes.
 - The world ocean (ADR-0026): every variable of the catalogue keeps its Mediterranean product first, unchanged, and gains a
   global Copernicus Marine product for every other point: OSTIA reprocessed SST (0.05°, from 1981-10, kelvin converted to °C by
   the named `KELVIN_TO_CELSIUS`), the global physics reanalysis (1/12°, from 1993) for the 0-10 m temperature and the salinity,
