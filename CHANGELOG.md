@@ -72,6 +72,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Black Sea, the Atlantic off Lisbon and the Pacific off Monterey from the global products (and the monthly variables at the
   Atlantic point with the third argument); the refusal of a point inside the box with no sea is now checked at an inland
   point of Anatolia. No Livorno number changes.
+  After the review of the pull request: every product says whether it is a model or a satellite analysis and what its value is
+  (`kind`, `description`: OSTIA is the foundation temperature, with no daily warming and no depth), in step 1, in the manifest,
+  in `run.json` and on the results page; the manifest records the grid cells actually used, their distance from the site and how
+  many lie outside the box (`cells.used`, `cells.outside_box`; `cells.in_box` becomes `cells.returned`), and step 1 says them
+  after the download (on the 0.25° grid the one cell used can lie outside the 0.1° box); step 1 shows the sources of a point as a
+  table in words with the period from first to last day, says that the near-real-time continuation is not used, keeps the ids in
+  an expander, centres the map on the point and proposes the baseline from that point's temperature product; the calendar-year
+  analyses (`mhw_lag_annual`, `mhw_annual_changepoint`) and the season names of the mixed-effects model are said for a site in the
+  southern hemisphere; the Bay of Biscay box reaches 0° (the Gironde); the real client describes each dataset of the catalogue
+  once for all its variables; `scripts/verify_download.py` applies the whole conversion (factor and offset) to its two grid means.
 - Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
   heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
   response, lags 0..`analysis.max_lag_months`: correlation on levels (descriptive) and on month-to-month changes (response pairs only
