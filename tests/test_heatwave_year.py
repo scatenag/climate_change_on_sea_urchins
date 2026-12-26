@@ -80,6 +80,7 @@ def test_a_declared_warm_season_is_the_one_the_rule_reads(tmp_path):
     assert study_frames.heatwave_year_start(_spec(tmp_path / "a", mhw_lags={"warm_season_months": [12, 1, 2]}), northern)[0] == 7
     assert study_frames.heatwave_year_start(_spec(tmp_path / "b", mhw_lags={"warm_season_months": [11, 12, 1]}), northern)[0] == 7
     assert study_frames.heatwave_year_start(_spec(tmp_path / "c", mhw_lags={"warm_season_months": [10, 11, 12]}), northern)[0] == 7
+    assert study_frames.heatwave_year_start(_spec(tmp_path / "f", mhw_lags={"warm_season_months": [1, 2, 3]}), northern)[0] == 7
     assert study_frames.heatwave_year_start(_spec(tmp_path / "d", mhw_lags={"warm_season_months": [2, 3, 4]}), northern)[0] == 1
     south = _monthly_temperature(_sst_south())
     assert study_frames.heatwave_year_start(_spec(tmp_path / "e", mhw_lags={"warm_season_months": [7, 8, 9]}), south)[0] == 1
