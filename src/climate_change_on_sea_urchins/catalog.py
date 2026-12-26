@@ -8,8 +8,8 @@ declared nowhere, 2026-09-10). A study refers to an entry by id (`environment: [
 in format 2); it never carries dataset names of its own.
 
 The catalogue holds names, units and numbers only: no field is executable and none is a path
-(validated models, extra fields refused). It starts with the daily SST, the one variable the
-vertical slice of milestone M1 needs; the monthly variables are added one at a time (M1.8).
+(validated models, extra fields refused). It holds the daily SST and the five monthly variables (M1.8), each with the
+Mediterranean product and a global one (ADR-0026).
 
 Domain. Each entry's own fields describe its regional product, the Mediterranean one (decision D1 of the milestone,
 unchanged for every Mediterranean site); `other_sources` lists, in order, the products for the points outside it: one
@@ -61,6 +61,8 @@ class Source(_Strict):
     depth_min_m: float | None
     depth_max_m: float | None
     resolution: str
+    kind: Literal["model", "satellite"]
+    description: str
     domain: Domain
     excludes: tuple[Domain, ...] = ()
 
@@ -83,6 +85,8 @@ class CatalogVariable(_Strict):
     depth_max_m: float | None
     product: str = Field(..., description="The Copernicus Marine product the datasets belong to.")
     resolution: str = Field(..., description="The grid spacing, as shown to the user.")
+    kind: Literal["model", "satellite"] = Field(..., description="A model's reanalysis or hindcast, or an analysis of satellite data.")
+    description: str = Field(..., description="What the value is, in words, as shown to the user.")
     dataset_multiyear: str = Field(..., description="The reprocessed product, the series' backbone.")
     dataset_analysis_forecast: str | None = Field(
         default=None, description="The product that follows the multiyear one in time, if any.")
@@ -100,7 +104,7 @@ class CatalogVariable(_Strict):
 # drawn wide on the side of the global product (the head of the Gulf of Saros, east of 26.7 E, falls in the first).
 MED_EXCLUDES = (
     Domain(lat_min=40.0, lat_max=46.0, lon_min=26.7, lon_max=36.3),      # Sea of Marmara and Black Sea
-    Domain(lat_min=42.0, lat_max=46.0, lon_min=-6.0, lon_max=-1.0),      # Bay of Biscay
+    Domain(lat_min=42.0, lat_max=46.0, lon_min=-6.0, lon_max=0.0),       # Bay of Biscay (to the Gironde, 0.8 W)
 )
 # The global grids cover every longitude (the last column, 179.92 or 179.75 E, is next to the first, 180 W): the box is written
 # -180 to 180. The models stop at 80 S (their first row), the OSTIA analysis at 89.975 S and N.
@@ -114,15 +118,24 @@ PA_TO_UATM = Conversion(name="spco2 from pascal (Pa) to µatm (1 atm = 101325 Pa
 OSTIA_SST = Source(
     product="SST_GLO_SST_L4_REP_OBSERVATIONS_010_011", dataset_multiyear="METOFFICE-GLO-SST-L4-REP-OBS-SST",
     dataset_analysis_forecast="METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2", variable="analysed_sst", unit_native="K",
-    conversion=KELVIN_TO_CELSIUS, depth_min_m=None, depth_max_m=None, resolution="0.05° (about 5.5 km)", domain=OSTIA_DOMAIN)
+    conversion=KELVIN_TO_CELSIUS, depth_min_m=None, depth_max_m=None, resolution="0.05° (about 5.5 km)", domain=OSTIA_DOMAIN,
+    kind="satellite", description="satellite analysis (Met Office OSTIA, gaps filled): the foundation temperature, the "
+                                  "temperature under the surface layer, with no daily warming; no depth")
 # Monthly physics: the global ocean reanalysis (GLORYS12), 1/12 degree; the 0-10 m levels are 0.49 to 9.57 m (8 levels).
 GLOBAL_PHY_MONTHLY = dict(product="GLOBAL_MULTIYEAR_PHY_001_030", dataset_multiyear="cmems_mod_glo_phy_my_0.083deg_P1M-m",
-                          depth_min_m=0.0, depth_max_m=10.0, resolution="1/12° (about 9 km)", domain=GLOBAL_MODEL_DOMAIN)
+                          depth_min_m=0.0, depth_max_m=10.0, resolution="1/12° (about 9 km)", domain=GLOBAL_MODEL_DOMAIN,
+                          kind="model", description="model reanalysis (GLORYS12): the mean of the model's levels from 0 to 10 m")
 # Monthly biogeochemistry: the global hindcast (PISCES), 0.25 degree; the 0-10 m levels are 0.51 to 9.82 m (8 levels).
 GLOBAL_BGC_MONTHLY = dict(product="GLOBAL_MULTIYEAR_BGC_001_029", dataset_multiyear="cmems_mod_glo_bgc_my_0.25deg_P1M-m",
-                          depth_min_m=0.0, depth_max_m=10.0, resolution="0.25° (about 28 km)", domain=GLOBAL_MODEL_DOMAIN)
-MED_PHY = dict(product="MEDSEA_MULTIYEAR_PHY_006_004", resolution="1/24° (about 4.2 km)", excludes=MED_EXCLUDES)
-MED_BGC = dict(product="MEDSEA_MULTIYEAR_BGC_006_008", resolution="1/24° (about 4.2 km)", excludes=MED_EXCLUDES)
+                          depth_min_m=0.0, depth_max_m=10.0, resolution="0.25° (about 28 km)", domain=GLOBAL_MODEL_DOMAIN,
+                          kind="model", description="biogeochemical model hindcast (PISCES): the mean of the model's levels "
+                                                    "from 0 to 10 m")
+MED_PHY = dict(product="MEDSEA_MULTIYEAR_PHY_006_004", resolution="1/24° (about 4.2 km)", excludes=MED_EXCLUDES, kind="model",
+               description="Mediterranean model reanalysis: the mean of the model's levels from 0 to 10 m")
+MED_BGC = dict(product="MEDSEA_MULTIYEAR_BGC_006_008", resolution="1/24° (about 4.2 km)", excludes=MED_EXCLUDES, kind="model",
+               description="Mediterranean biogeochemical model reanalysis: the mean of the model's levels from 0 to 10 m")
+SURFACE = "a surface value: the product has no depth"
+
 
 
 CATALOG: dict[str, CatalogVariable] = {
@@ -147,7 +160,7 @@ CATALOG: dict[str, CatalogVariable] = {
             # catalogue on 2026-10-08 (the analysis-forecast product extends further west).
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-6.0, lon_max=36.29166793823242),
-            **MED_PHY,
+            **{**MED_PHY, "description": "Mediterranean model reanalysis: the mean of the model's levels from 0 to 5 m"},
             other_sources=(OSTIA_SST,),
         ),
         # The monthly variables are the ones scripts/fetch_copernicus.py downloads for Livorno: the mean over the sea cells
@@ -250,8 +263,9 @@ CATALOG: dict[str, CatalogVariable] = {
             dataset_analysis_forecast="cmems_mod_med_bgc-co2_anfc_4.2km_P1M-m",
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-5.541666507720947, lon_max=36.29166793823242),
-            **MED_BGC,
-            other_sources=(Source(**{**GLOBAL_BGC_MONTHLY, "depth_min_m": None, "depth_max_m": None}, variable="spco2", unit_native="Pa", conversion=PA_TO_UATM, dataset_analysis_forecast="cmems_mod_glo_bgc-co2_anfc_0.25deg_P1M-m"),),
+            **{**MED_BGC, "description": f"Mediterranean biogeochemical model reanalysis: {SURFACE}"},
+            other_sources=(Source(**{**GLOBAL_BGC_MONTHLY, "depth_min_m": None, "depth_max_m": None,
+                                     "description": f"biogeochemical model hindcast (PISCES): {SURFACE}"}, variable="spco2", unit_native="Pa", conversion=PA_TO_UATM, dataset_analysis_forecast="cmems_mod_glo_bgc-co2_anfc_0.25deg_P1M-m"),),
         ),
     ]
 }

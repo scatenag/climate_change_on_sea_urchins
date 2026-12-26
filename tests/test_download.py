@@ -255,7 +255,7 @@ def test_land_cells_inside_the_box_are_left_out_of_the_mean():
     client = FakeClient(sea=lambda lat, lon: lon >= 10.35)   # the western part of the box is land
     result = _fetch(client)
     assert result.series["Temperature"].notna().all()
-    assert result.manifest["cells"]["sea_with_data"] < result.manifest["cells"]["in_box"]
+    assert result.manifest["cells"]["sea_with_data"] < result.manifest["cells"]["returned"]
 
 
 def test_a_missing_day_stays_missing_and_is_reported():

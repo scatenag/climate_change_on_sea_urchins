@@ -18,6 +18,7 @@ from climate_change_on_sea_urchins import catalog, download
 from climate_change_on_sea_urchins.download import Coverage, Credentials, SiteError, fetch_series
 from climate_change_on_sea_urchins.study_spec import SiteSpec
 from test_download import FakeClient
+from test_monthly_variable import FakeMonthlyClient
 
 CREDS = Credentials("mario.rossi-user", "s3cr3t-pa55-w0rd")
 CLOCK = lambda: dt.datetime(2026, 12, 25, 12, 0, tzinfo=dt.timezone.utc)
@@ -152,7 +153,8 @@ def test_a_pacific_site_downloads_the_global_sst_converted_to_celsius_and_the_ma
     assert [d[2:] for d in client.datasets if d[0] == "subset"][0] == ("analysed_sst", None, None)      # no depth is requested
     m = r.manifest
     assert m["dataset"] == {"id": GLOBAL["sst_daily"][1], "version": "202003", "variable": "analysed_sst", "depth_m": [None, None]}
-    assert m["product"] == {"id": GLOBAL["sst_daily"][0], "resolution": "0.05° (about 5.5 km)", "unit_native": "K", "first_day": "1981-10-01"}
+    assert m["product"] == {"id": GLOBAL["sst_daily"][0], "resolution": "0.05° (about 5.5 km)", "unit_native": "K", "first_day": "1981-10-01",
+                            "kind": "satellite", "description": catalog.OSTIA_SST.description}
     assert m["conversion"] == {"name": catalog.KELVIN_TO_CELSIUS.name, "factor": 1.0, "offset": -273.15}
 
 
@@ -167,7 +169,6 @@ def test_a_livorno_download_asks_for_the_mediterranean_dataset_and_its_values_ar
 
 @pytest.mark.parametrize("catalog_id", catalog.monthly_ids())
 def test_a_monthly_variable_in_the_atlantic_comes_from_its_global_product(catalog_id):
-    from test_monthly_variable import FakeMonthlyClient
 
     @dataclass
     class Monthly(FakeMonthlyClient):
@@ -227,3 +228,97 @@ def test_the_results_page_says_the_product_and_its_grid_of_each_series():
     [row] = data_panel.provenance({"download_manifest": m}).to_dict("records")
     assert (row["product"], row["resolution"], row["depth (m)"]) == (GLOBAL["sst_daily"][0], "0.05° (about 5.5 km)", "surface")
     assert list(row)[:3] == ["series", "product", "resolution"]
+
+
+# --- what each product is, the cells actually used, the seas excluded (the review of PR #103) ------------------------------
+
+KIND = {"sst_daily": ("model", "satellite"), "temperature_monthly": ("model", "model"), "salinity_monthly": ("model", "model"),
+        "ph_monthly": ("model", "model"), "o2_monthly": ("model", "model"), "co2_monthly": ("model", "model")}
+
+
+@pytest.mark.parametrize("catalog_id", list(GLOBAL))
+def test_every_product_says_whether_it_is_a_model_or_a_satellite_analysis_and_what_its_value_is(catalog_id):
+    med, glo = catalog.sources(catalog.get(catalog_id))
+    assert (med.kind, glo.kind) == KIND[catalog_id]
+    assert all(s.description for s in (med, glo)) and med.description != glo.description
+
+
+def test_the_satellite_sst_says_it_is_the_foundation_temperature_and_the_model_one_its_depth():
+    med, glo = catalog.sources(catalog.get("sst_daily"))
+    assert "foundation temperature" in glo.description and "no daily warming" in glo.description
+    assert "0 to 5 m" in med.description and "reanalysis" in med.description
+    for catalog_id in ("co2_monthly",):                 # a surface variable in both products: no depth to average
+        assert all("surface" in s.description for s in catalog.sources(catalog.get(catalog_id)))
+
+
+def test_the_manifest_says_what_the_product_is():
+    client = SourceClient(kelvin=288.65, coverage=Coverage(start=dt.date(1981, 10, 1), end=dt.date(2026, 6, 30), version="202003"))
+    r = fetch_series(_site(PACIFIC), catalog_id="sst_daily", start=dt.date(2024, 1, 1), end=dt.date(2024, 1, 3),
+                     credentials=CREDS, client=client, now=CLOCK)
+    glo = catalog.sources(catalog.get("sst_daily"))[1]
+    assert (r.manifest["product"]["kind"], r.manifest["product"]["description"]) == ("satellite", glo.description)
+
+
+def test_the_results_page_says_what_each_product_is():
+    from climate_change_on_sea_urchins.panels import data as data_panel
+    m = {"catalog_id": "sst_daily", "dataset": {"id": GLOBAL["sst_daily"][1], "variable": "analysed_sst", "depth_m": [None, None]},
+         "product": {"id": GLOBAL["sst_daily"][0], "resolution": "0.05°", "kind": "satellite", "description": "the foundation temperature"},
+         "period": {"obtained": {"start": "2020-01-01", "end": "2026-06-30"}}}
+    [row] = data_panel.provenance({"download_manifest": m}).to_dict("records")
+    assert (row["kind"], row["what the value is"]) == ("satellite", "the foundation temperature")
+
+
+@dataclass
+class CoarseClient(FakeMonthlyClient):
+    """A grid coarser than the box, as the toolbox serves it: the one cell nearest to the box's south-west corner (0.25°)."""
+
+    def subset(self, variable, *, lat_min, lat_max, lon_min, lon_max, **kw):
+        lat, lon = round(lat_min * 4) / 4, round(lon_min * 4) / 4
+        return super().subset(variable, lat_min=lat, lat_max=lat, lon_min=lon, lon_max=lon, **kw)
+
+
+def test_the_manifest_records_the_cells_actually_used_their_distance_and_those_outside_the_box():
+    site = SiteSpec(id="s", lat=36.62, lon=-122.18, name="Monterey", bbox_delta=0.1)     # box from 36.52, -122.28
+    client = CoarseClient(coverage=Coverage(start=dt.date(1993, 1, 1), end=dt.date(2026, 10, 1), version="202406"))
+    r = fetch_series(site, catalog_id="ph_monthly", start=dt.date(2024, 1, 1), end=dt.date(2024, 2, 1), credentials=CREDS,
+                     client=client, now=CLOCK)
+    cells = r.manifest["cells"]
+    assert cells["returned"] == 1 and cells["sea_with_data"] == 1 and cells["outside_box"] == 1
+    [used] = cells["used"]
+    assert (used["lat"], used["lon"]) == (36.5, -122.25)
+    assert used["km"] == pytest.approx(download._distance_km(36.62, -122.18, 36.5, -122.25), abs=0.05)
+    assert cells["km"] == [used["km"], used["km"]]
+
+
+def test_at_livorno_the_cells_used_are_all_inside_the_box():
+    r = fetch_series(_site(LIVORNO), catalog_id="sst_daily", start=dt.date(2024, 1, 1), end=dt.date(2024, 1, 2), credentials=CREDS,
+                     client=SourceClient(), now=CLOCK)
+    cells = r.manifest["cells"]
+    assert cells["outside_box"] == 0 and len(cells["used"]) == cells["sea_with_data"] > 1
+    assert max(c["km"] for c in cells["used"]) <= 0.1 * 111 * 1.5 and cells["km"][1] == max(c["km"] for c in cells["used"])
+
+
+def test_the_mouth_of_the_gironde_is_in_the_bay_of_biscay_not_in_the_mediterranean_product():
+    for catalog_id in GLOBAL:
+        assert catalog.source_for(catalog.get(catalog_id), 45.3, -0.8).dataset_multiyear == GLOBAL[catalog_id][1]
+    assert catalog.source_for(catalog.get("sst_daily"), 42.5, 3.2) is catalog.get("sst_daily")      # the Gulf of Lion stays
+
+
+# --- the public catalogue is described once per dataset -------------------------------------------------------------------
+
+def test_the_real_client_describes_a_dataset_once_for_all_its_variables():
+    import types
+    described = []
+    ms = lambda d: dt.datetime.fromisoformat(d).replace(tzinfo=dt.timezone.utc).timestamp() * 1000
+
+    class Toolbox:
+        def describe(self, dataset_id, disable_progress_bar=True):
+            described.append(dataset_id)
+            ns = types.SimpleNamespace
+            return ns(products=[ns(datasets=[ns(versions=[ns(label="202406", parts=[ns(services=[ns(
+                service_name="arco-time-series", variables=[ns(short_name=v, coordinates=[
+                    ns(coordinate_id="time", minimum_value=ms("1993-01-01"), maximum_value=ms("2026-10-01"))]) for v in ("ph", "o2", "spco2")])])])])])])
+    client = download.CopernicusClient(toolbox=Toolbox(), xarray_module=object())
+    for catalog_id in ("ph_monthly", "o2_monthly", "co2_monthly"):
+        assert client.coverage_of(catalog.source_for(catalog.get(catalog_id), *PACIFIC)).start == dt.date(1993, 1, 1)
+    assert described == [GLOBAL["ph_monthly"][1]]

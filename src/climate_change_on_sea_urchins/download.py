@@ -324,7 +324,7 @@ def _manifest_head(variable, site, coverage, start, end, obtained_end, versions)
         "dataset": {"id": variable.dataset_multiyear, "version": coverage.version,
                     "variable": variable.variable, "depth_m": [variable.depth_min_m, variable.depth_max_m]},
         "product": {"id": variable.product, "resolution": variable.resolution, "unit_native": variable.unit_native,
-                    "first_day": coverage.start.isoformat()},
+                    "first_day": coverage.start.isoformat(), "kind": variable.kind, "description": variable.description},
         "site": {"id": site.id, "name": site.name, "lat": site.lat, "lon": site.lon, "bbox_delta": site.bbox_delta},
         "period": {
             "requested": {"start": start.isoformat(), "end": end.isoformat() if end else None},
@@ -350,13 +350,12 @@ def fetch_daily_sst(site, *, start: dt.date, end: dt.date | None = None, credent
                  credentials, "downloading the series")
     series = _daily_series(cube, start, obtained_end, *_factors(variable))
     missing = [x.date().isoformat() for x in series.index[series.isna()]]
-    sea = _sea_cells(cube)
     versions = {"climate_change_on_sea_urchins": _package_version()}
     versions.update(getattr(client, "versions", lambda: {})())
 
     manifest = {"format": 1, "kind": "daily_sst", **_manifest_head(variable, site, coverage, start, end, obtained_end, versions),
                 "conversion": _conversion_record(variable),
-                "cells": {"in_box": int(sea.size), "sea_with_data": int(sea.sum())},
+                "cells": _cells(cube, site),
                 "n_days": int(len(series)),
                 "missing_days": {"count": len(missing), "days": missing[:MAX_LISTED_MISSING_DAYS],
                                  "truncated": len(missing) > MAX_LISTED_MISSING_DAYS},
@@ -364,6 +363,20 @@ def fetch_daily_sst(site, *, start: dt.date, end: dt.date | None = None, credent
                 "versions": versions}
     df = pd.DataFrame({"Datetime": series.index, variable.column: series.to_numpy(float)})
     return Result(series=df, manifest=manifest)
+
+
+def _cells(cube: Cube, site) -> dict:
+    """The grid cells of the cube as the manifest records them: how many the product returned, how many are sea with data, and
+    those (latitude, longitude, distance from the site in km), with the count outside the site's box: where the grid is coarser
+    than the box the toolbox returns the cell nearest to the box's corner, which can lie outside it."""
+    sea = _sea_cells(cube)
+    used = [{"lat": float(cube.lats[i]), "lon": float(cube.lons[j]),
+             "km": round(_distance_km(site.lat, site.lon, float(cube.lats[i]), float(cube.lons[j])), 1)}
+            for i, j in zip(*np.nonzero(sea))]
+    outside = sum(abs(c["lat"] - site.lat) > site.bbox_delta + 1e-9 or abs(c["lon"] - site.lon) > site.bbox_delta + 1e-9 for c in used)
+    km = [c["km"] for c in used]
+    return {"returned": int(sea.size), "sea_with_data": len(used), "outside_box": int(outside), "used": used,
+            "km": [min(km), max(km)] if km else None}
 
 
 def _conversion_record(variable) -> dict | None:
@@ -402,14 +415,13 @@ def fetch_monthly(site, *, catalog_id: str, start: dt.date, end: dt.date | None 
                  credentials, "downloading the series")
     series = _monthly_series(cube, first, obtained_end, *_factors(variable))
     missing = [x.strftime("%Y-%m") for x in series.index[series.isna()]]
-    sea = _sea_cells(cube)
     versions = {"climate_change_on_sea_urchins": _package_version()}
     versions.update(getattr(client, "versions", lambda: {})())
     head = _manifest_head(variable, site, coverage, first, end, obtained_end, versions)
     head["period"]["requested"]["start"] = start.isoformat()
     manifest = {"format": 1, "kind": "monthly_variable", **head,
                 "conversion": _conversion_record(variable),
-                "cells": {"in_box": int(sea.size), "sea_with_data": int(sea.sum())},
+                "cells": _cells(cube, site),
                 "n_months": int(len(series)),
                 "missing_months": {"count": len(missing), "months": missing[:MAX_LISTED_MISSING_DAYS],
                                    "truncated": len(missing) > MAX_LISTED_MISSING_DAYS},
@@ -448,20 +460,24 @@ class CopernicusClient:
     """Adapter to the Copernicus Marine toolbox. The credentials go to `subset()` as arguments: with
     them given the toolbox neither reads nor writes a credentials file."""
 
-    def __init__(self, toolbox=None, xarray_module=None):
+    def __init__(self, toolbox=None, xarray_module=None, descriptions: dict | None = None):
         if toolbox is None:
             import copernicusmarine as toolbox     # extra `acquisition`; not installed in the CI
         if xarray_module is None:
             import xarray as xarray_module
         self._tb = toolbox
         self._xr = xarray_module
+        # dataset id -> the catalogue's description, read once (public, no credentials); a caller may share it (one per session)
+        self.descriptions = {} if descriptions is None else descriptions
 
     def versions(self) -> dict:
         return {"copernicusmarine": getattr(self._tb, "__version__", "unknown")}
 
     def coverage_of(self, variable: CatalogVariable) -> Coverage:
-        description = self._tb.describe(dataset_id=variable.dataset_multiyear, disable_progress_bar=True)
-        return coverage_from_description(description, variable.variable)
+        dataset = variable.dataset_multiyear
+        if dataset not in self.descriptions:
+            self.descriptions[dataset] = self._tb.describe(dataset_id=dataset, disable_progress_bar=True)
+        return coverage_from_description(self.descriptions[dataset], variable.variable)
 
     def subset(self, variable, *, lat_min, lat_max, lon_min, lon_max, start, end, credentials,
                dataset_version=None) -> Cube:

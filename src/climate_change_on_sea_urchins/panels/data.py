@@ -68,6 +68,8 @@ def provenance(run: dict) -> pd.DataFrame:
         row = {"series": m.get("catalog_id", m.get("kind", "—"))}
         if product:                       # recorded since ADR-0026: which product, Mediterranean or global, and its grid
             row.update({"product": product.get("id", "—"), "resolution": product.get("resolution", "—")})
+            if "kind" in product:         # model or satellite, and what the value is (recorded since the review of ADR-0026)
+                row.update({"kind": product["kind"], "what the value is": product.get("description", "—")})
         row.update({"dataset (Copernicus Marine)": d.get("id", "—"), "version": d.get("version", "—"), "variable": d.get("variable", "—"),
                     "depth (m)": ("surface" if depth[0] is None else f"{depth[0]:g}–{depth[1]:g}") if depth else "—",
                     "from": period.get("start", "—"), "to": period.get("end", "—")})
