@@ -56,6 +56,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- App, step 2 (M1.9, ADR-0025, PROVISIONAL): **Advanced options**, folded away under "Advanced options — defaults are fine for most
+  studies", in tabs named after the sections of the results page, so every study field the sixteen analyses read can be set in the app:
+  significance level, longest lag, seed, decomposition, the F1 lags (ARDL, warm season, cross mapping, wavelet band and surrogates,
+  machine-learning repeats), the superposed epochs and the yearly analyses, the DLNM, the split date and how it was chosen, the
+  negative-control columns with their name and unit and the trims of their break test, the smoothing of the response before the
+  correlations, the change-point bootstrap and the order of ties, the thermal dose (threshold from the MMM with an offset, or declared
+  with its source; windows, coverage, sensitivity), the contaminant and the water of the assays, and the forecast (off unless asked
+  for: variables, training start, horizon, up to three scenarios). Defaults and ranges are read from the specification's models,
+  only the values that differ are written to `study.yaml` (a study built with the defaults is the one step 2 always wrote), the
+  specification's errors are shown under their option and stop the build, the options of an analysis that is off for the study are
+  greyed out with the reason and not written, and the values come back when the step is drawn again (from the session, or from the
+  `study.yaml` of the session). They apply to the test series too. The forecast card of the landing page says where to ask for it.
+  No change to the engine or to any number.
 - Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
   heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
   response, lags 0..`analysis.max_lag_months`: correlation on levels (descriptive) and on month-to-month changes (response pairs only
