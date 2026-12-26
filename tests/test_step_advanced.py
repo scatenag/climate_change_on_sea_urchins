@@ -325,6 +325,7 @@ def test_the_forecast_can_be_asked_for_with_declared_scenarios(after_step1, monk
     at = _ready(after_step1, monkeypatch)
     _set(at, ("analysis", "forecast"), True)
     assert not _w(at, ("analysis", "forecast", "exogenous")).disabled
+    assert "This is needed." in _texts(_block_after(at, ("analysis", "forecast", "exogenous")))      # asked for, not yet declared
     _set(at, ("analysis", "forecast", "exogenous"), ["sst_daily"])
     _set(at, ("analysis", "forecast", "scenarios", 0, "name"), "Warmer")
     _set(at, ("analysis", "forecast", "scenarios", 0, "source"), "A regional projection")
