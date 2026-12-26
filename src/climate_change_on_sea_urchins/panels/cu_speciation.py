@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from .. import analyses
 from . import theme
 from .thermal_legacy import plain
 
@@ -158,13 +159,17 @@ def render(out: Path, state: dict) -> None:
         st.dataframe(table, hide_index=True, use_container_width=True)
         st.download_button("Download the monthly table (CSV)", table.to_csv(index=False).encode(), "copper_speciation.csv",
                            "text/csv", key="cu_speciation_download")
-    st.caption(f"Limits: the share is an upper bound (it assumes copper carbonate dominates the inorganic copper; the "
-               f"complexation of copper by dissolved organic matter is not modelled); it holds for assays in natural seawater "
-               f"of the site, as the study declares; the pH and the salinity are those of the model cell nearest the site and "
-               f"the temperature is the monthly mean of the sea-surface temperature, none measured in the assays; alkalinity "
-               f"{s['alkalinity']}. Measured months {s['first_month']} to "
-               f"{s['last_month']}: {s['n_pre']} before and {s['n_post']} after the split date. The p values compare "
-               "autocorrelated months on the two sides of a date: read them as descriptive. " + split_text(s))
+    st.caption(limits_text(s))
+
+
+def limits_text(s: dict) -> str:
+    """The limits under the panel, from the summary and the registry's note (ADR-0026)."""
+    return (f"Limits: the share is an upper bound (it assumes copper carbonate dominates the inorganic copper); it holds for "
+            f"assays in natural seawater of the site, as the study declares; the pH and the salinity are those of the model cell "
+            f"nearest the site and the temperature is the monthly mean of the sea-surface temperature, none measured in the "
+            f"assays; {analyses.CU_ALKALINITY_NOTE}. Measured months {s['first_month']} to "
+            f"{s['last_month']}: {s['n_pre']} before and {s['n_post']} after the split date. The p values compare "
+            "autocorrelated months on the two sides of a date: read them as descriptive. " + split_text(s))
 
 
 def p_text(s: dict) -> str:

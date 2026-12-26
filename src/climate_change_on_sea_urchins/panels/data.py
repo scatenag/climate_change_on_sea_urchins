@@ -64,12 +64,32 @@ def provenance(run: dict) -> pd.DataFrame:
         if not m:
             continue
         d, period = m.get("dataset") or {}, (m.get("period") or {}).get("obtained") or {}      # a partial record shows what it has
-        depth = d.get("depth_m")
-        rows.append({"series": m.get("catalog_id", m.get("kind", "—")), "dataset (Copernicus Marine)": d.get("id", "—"),
-                     "version": d.get("version", "—"), "variable": d.get("variable", "—"),
-                     "depth (m)": f"{depth[0]:g}–{depth[1]:g}" if depth else "—",
-                     "from": period.get("start", "—"), "to": period.get("end", "—")})
+        depth, product = d.get("depth_m"), m.get("product")
+        row = {"series": m.get("catalog_id", m.get("kind", "—"))}
+        if product:                       # recorded since ADR-0026: which product, Mediterranean or global, and its grid
+            row.update({"product": product.get("id", "—"), "resolution": product.get("resolution", "—")})
+            if "kind" in product:         # model or satellite, and what the value is (recorded since the review of ADR-0026)
+                row.update({"kind": product["kind"], "what the value is": product.get("description", "—")})
+        row.update({"dataset (Copernicus Marine)": d.get("id", "—"), "version": d.get("version", "—"), "variable": d.get("variable", "—"),
+                    "depth (m)": ("surface" if depth[0] is None else f"{depth[0]:g}–{depth[1]:g}") if depth else "—",
+                    "from": period.get("start", "—"), "to": period.get("end", "—")})
+        rows.append(row)
     return pd.DataFrame(rows)
+
+
+def grid_words(run: dict) -> str:
+    """The grid of each downloaded series as its manifest records it (cell size, box half-width), for the texts that say what the
+    site's values are: from the data, never written by hand."""
+    manifests = [run.get("download_manifest")] + list((run.get("variable_manifests") or {}).values())
+    parts = []
+    for m in manifests:
+        product = (m or {}).get("product") or {}
+        if not product.get("resolution"):
+            continue
+        h = m.get("box_half_width_deg", (m.get("site") or {}).get("bbox_delta"))
+        parts.append(f"{m.get('catalog_id', m.get('kind', 'series'))}: cells of {product['resolution']}"
+                     + ("" if h is None else f", box ±{h:.3f}°"))
+    return "; ".join(parts) if parts else "the grid is not recorded for these series"
 
 
 def site_figure(lat: float, lon: float, name: str, half_width: float | None) -> go.Figure:
@@ -113,7 +133,8 @@ def render(out: Path, state) -> None:
         left, right = st.columns([1, 1])
         with left:
             st.markdown("##### The site")
-            theme.show(site_figure(site["lat"], site["lon"], site["name"], manifest_site.get("bbox_delta")), height=300,
+            half = (run.get("download_manifest") or {}).get("box_half_width_deg", manifest_site.get("bbox_delta"))
+            theme.show(site_figure(site["lat"], site["lon"], site["name"], half), height=300,
                        key="data_site")
         with right:
             st.markdown("##### Where the data come from")
@@ -122,7 +143,7 @@ def render(out: Path, state) -> None:
                 st.caption("No download record: the environmental series were given as files.")
             else:
                 st.dataframe(table, hide_index=True, use_container_width=True)
-                st.caption("Monthly and daily means over the sea cells of the box around the site (about 4 km each). Near "
-                           "an island, a lagoon or a strait the model cell may not represent the water your organisms live in.")
+                st.caption(f"Monthly and daily means over the sea cells of the box around the site ({grid_words(run)}). Near "
+                           "an island, a lagoon or a strait the grid cell may not represent the water your organisms live in.")
     st.download_button("Download the monthly table (CSV)", monthly.to_csv(index=False).encode(), "monthly.csv", "text/csv",
                        key="data_download")

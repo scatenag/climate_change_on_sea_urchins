@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Decided
 
+- 25/12, project owner: the generic app should support sites anywhere in the world ocean, not only in the Mediterranean; this
+  revises decision D1 of milestone M1. The technical choices of ADR-0026 are PROVISIONAL.
 - 24/12, project owner: the generic app becomes complete like the one of the sea-urchin case. All sixteen analyses enter the engine,
   the four that ADR-0023 left out (thermal dose, negative control, forecast, DLNM) included, with the choices the code fixes for Livorno
   declared in the study, derived from the data, or the analysis off with its reason; the exploratory tests of the case's dashboard alone
@@ -56,6 +58,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The world ocean (ADR-0026): every variable of the catalogue keeps its Mediterranean product first, unchanged, and gains a
+  global Copernicus Marine product for every other point: OSTIA reprocessed SST (0.05°, from 1981-10, kelvin converted to °C by
+  the named `KELVIN_TO_CELSIUS`), the global physics reanalysis (1/12°, from 1993) for the 0-10 m temperature and the salinity,
+  the global biogeochemistry hindcast (0.25°, from 1993) for pH, oxygen and CO2 (the same Pa to µatm conversion). One function,
+  `catalog.source_for`, chooses the product of a point (the Black Sea, the Sea of Marmara and the Bay of Biscay, inside the
+  Mediterranean box, take the global one; provisional). The download uses it and its manifest names the product, its grid and
+  its first day; the results page shows them; a format-2 study may record the dataset of each series (`environment[].dataset`,
+  checked against the catalogue's choice; schema regenerated). Step 1: a world map with the Mediterranean box and the excluded
+  seas, one sentence per variable for the chosen point (product, grid, depth, first day), the baseline checked against the
+  first day of that point's temperature product, a monthly product that starts after the baseline said, and what the analyses
+  assume that does not hold there (Mediterranean alkalinity, northern-hemisphere seasons). `scripts/verify_download.py`: the
+  Black Sea, the Atlantic off Lisbon and the Pacific off Monterey from the global products (and the monthly variables at the
+  Atlantic point with the third argument); the refusal of a point inside the box with no sea is now checked at an inland
+  point of Anatolia. No Livorno number changes.
+  After the review of the pull request: every product says whether it is a model or a satellite analysis and what its value is
+  (`kind`, `description`: OSTIA is the foundation temperature, with no daily warming and no depth), in step 1, in the manifest,
+  in `run.json` and on the results page; the manifest records the grid cells actually used, their distance from the site and how
+  many lie outside the box (`cells.used`, `cells.outside_box`; `cells.in_box` becomes `cells.returned`), and step 1 says them
+  after the download (on the 0.25° grid the one cell used can lie outside the 0.1° box); step 1 shows the sources of a point as a
+  table in words with the period from first to last day, says that the near-real-time continuation is not used, keeps the ids in
+  an expander, centres the map on the point and proposes the baseline from that point's temperature product; the calendar-year
+  analyses (`mhw_lag_annual`, `mhw_annual_changepoint`) and the season names of the mixed-effects model are said for a site in the
+  southern hemisphere; the Bay of Biscay box reaches 0° (the Gironde); the real client describes each dataset of the catalogue
+  once for all its variables; `scripts/verify_download.py` applies the whole conversion (factor and offset) to its two grid means.
+  Decided by the methodologist on 26/12 (PROVISIONAL): the box around a site is at least half the product's grid step wide on each
+  side (`grid_step_deg` per source; on the 0.25° global biogeochemistry ±0.125001° instead of ±0.1°, so that it holds the nearest
+  cell; every Mediterranean request unchanged), recorded in the manifest (`box_half_width_deg`, `box_reason`) and said in step 1;
+  the limits of step 3 and the provenance caption take the grid from the manifests instead of "about 4 km"; the copper speciation
+  runs anywhere under the conditions of MILESTONE-M1 §6, and its note says the Mediterranean alkalinity ratio, how little the
+  correction depends on it (measured by a test) and that copper bound to organic matter is not modelled.
 - Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
   heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
   response, lags 0..`analysis.max_lag_months`: correlation on levels (descriptive) and on month-to-month changes (response pairs only

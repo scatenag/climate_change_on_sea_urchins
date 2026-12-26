@@ -308,6 +308,9 @@ class EnvironmentRef(BaseModel):
     """An environmental variable named by its id in the catalogue (format 2)."""
     model_config = ConfigDict(extra="forbid")
     catalog_id: str
+    dataset: str | None = Field(
+        default=None, description="The Copernicus dataset the series was downloaded from, as the app records it (ADR-0026): "
+                                  "when given it must be the one the catalogue chooses for every site of the study.")
 
 
 class TemperatureCovariateSpec(BaseModel):
@@ -663,13 +666,19 @@ class StudySpec(BaseModel):
                 variable = catalog.get(catalog_id)
             except catalog.CatalogError as e:
                 raise ValueError(str(e)) from None
+            declared = next(ref.dataset for ref in self.environment if ref.catalog_id == catalog_id)
             for site in self.sites:
-                if not catalog.covers(variable, site.lat, site.lon):
-                    d = variable.domain
+                chosen = catalog.source_for(variable, site.lat, site.lon)
+                if chosen is None:
+                    domains = "; ".join(f"lat {s.domain.lat_min:.2f} to {s.domain.lat_max:.2f}, lon {s.domain.lon_min:.2f} to "
+                                        f"{s.domain.lon_max:.2f}" for s in catalog.sources(variable))
                     raise ValueError(
                         f"site {site.name!r} (lat {site.lat}, lon {site.lon}): catalogue variable "
-                        f"{catalog_id!r} has no data there, outside its domain "
-                        f"(lat {d.lat_min:.2f} to {d.lat_max:.2f}, lon {d.lon_min:.2f} to {d.lon_max:.2f})")
+                        f"{catalog_id!r} has no data there, outside the domain of each of its products ({domains})")
+                if declared is not None and declared != chosen.dataset_multiyear:
+                    raise ValueError(
+                        f"site {site.name!r}: environment entry {catalog_id!r} declares the dataset {declared!r}, but the "
+                        f"catalogue takes {chosen.dataset_multiyear!r} there")
         if (forecast := self.analysis.forecast) is not None:
             from .analyses import IN_DATASET_ONLY
             for catalog_id in forecast.exogenous:
