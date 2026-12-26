@@ -33,7 +33,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from . import analyses, catalog, chrome, demo, glossary, known_truth, panels
-from .panels import theme
+from .panels import data as data_panel, theme
 
 MAX_CONCURRENT = 2
 MAX_SECONDS = 600                     # an analysis that takes longer is stopped (the real ones take seconds)
@@ -49,8 +49,6 @@ STEP_NAMES = {"load_study": "reading the study", "read_response": "reading the r
               "build_dataset": "building the dataset (monthly table and heatwaves)", "correlate": "correlating",
               "write_results": "writing the results"}
 ANALYSIS_STEP = "analysis:"             # run_study.ANALYSIS_STEP (not imported: the page does not import the command)
-GRID_LIMIT = ("The temperature is the mean over the grid cells around the site (about 4 km each): near an island, a lagoon or a "
-              "strait it may not represent the water your organisms live in.")
 LIMITS = (
     "It looks for the **non-seasonal association only**: the driver is the monthly temperature anomaly, so a dependence that goes "
     "through the seasonal part of the temperature alone is not seen.",
@@ -60,9 +58,18 @@ LIMITS = (
     "when some had too few pairs). The first differences are autocorrelated, which makes each p a little too small: in a simulation on "
     "a series like the Livorno one (a response independent of the temperature, about half the months missing, 13 lags) 6-8% of "
     "analyses showed a lag that passes the correction; with a shorter series or another autocorrelation it can differ.",
-    GRID_LIMIT,
     "An association is not a cause, and a lag that does not pass the correction is not evidence of no effect.",
 )
+GRID_LIMIT = ("The temperature is the mean over the grid cells around the site ({grid}): near an island, a lagoon or a strait it "
+              "may not represent the water your organisms live in.")
+
+
+def limits(run: dict) -> list[str]:
+    """The limits of the method, the grid's from the run's own download records (`panels.data.grid_words`); none of the grid for
+    the synthetic data of the demo, which have no grid cell behind them."""
+    if demo.run_seed(run) is not None:
+        return list(LIMITS)
+    return [*LIMITS[:3], GRID_LIMIT.format(grid=data_panel.grid_words(run)), *LIMITS[3:]]
 
 
 # ── the process ──────────────────────────────────────────────────────────────────────────────────
@@ -426,9 +433,7 @@ def _show_result(ctx) -> None:
     st.caption(analyses_caption(states))
     st.dataframe(analyses_table(states), hide_index=True)
     st.markdown("**What this result is, and is not**")
-    for line in LIMITS:
-        if line == GRID_LIMIT and demo.run_seed(run) is not None:       # synthetic data have no grid cell behind them
-            continue
+    for line in limits(run):
         st.markdown(f"- {line}")
 
 

@@ -105,7 +105,7 @@ V3.2.
 
 | # | Domanda | Decisione |
 |---|---|---|
-| D1 | Ambito geografico del catalogo | Solo Mediterraneo (i prodotti MEDSEA di Livorno). Coordinate fuori copertura rifiutate al passo 1, con il motivo |
+| D1 | Ambito geografico del catalogo | Solo Mediterraneo (i prodotti MEDSEA di Livorno). Coordinate fuori copertura rifiutate al passo 1, con il motivo. *Rivista il 25/12 su richiesta del proprietario (ADR-0026): il prodotto mediterraneo resta il primo, invariato, e ogni altro punto dell'oceano prende un prodotto globale; si rifiuta solo un punto che nessun prodotto copre* |
 | D2 | Stato globale dello studio (`common.py` lo carica all'import da `CCSU_STUDY`) | Ogni esecuzione di uno studio in un **processo separato** (comando unico). Togliere lo stato di modulo dal nucleo resta per dopo. La dashboard non lo usa: vedi §5.1 |
 | D3 | Con quale analisi si ritrova il ritardo noto | CCF generica variabile ambientale → risposta, sulle differenze prime, ritardi 0–12, correzione BH-FDR, riusando `mhw_analysis.compute_ccf`. Serie a verità nota con i caratteri della serie reale (pezzo M1.6) |
 | D4 | Cosa contiene il pacchetto | Gli input, **compresi i dati ambientali scaricati**, e il manifest con l'impronta dei risultati; al caricamento si ricalcola e l'app dice se i risultati coincidono |

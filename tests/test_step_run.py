@@ -387,7 +387,7 @@ def test_a_verdict_that_did_not_find_the_lag_names_the_criterion_that_failed(ver
 
 
 def test_the_limits_say_where_the_null_rate_was_measured_and_what_the_correction_runs_over():
-    joined = " ".join(step_run.LIMITS)
+    joined = " ".join(step_run.limits({"download_manifest": None}))
     assert "simulation" in joined and "tested" in joined and "grid cell" in joined
 
 

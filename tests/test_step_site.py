@@ -120,6 +120,13 @@ def _ctx(at):
     return at.session_state[app_entry.CONTEXT_KEY]
 
 
+def _regional_only(monkeypatch, *ids):
+    """The entries with their own (Mediterranean) product only: since ADR-0026 a point outside it takes the global one
+    (tests/test_step_site_world.py), and the refusals of a point no product covers are shown this way."""
+    for i in ids:
+        monkeypatch.setitem(catalog.CATALOG, i, catalog.get(i).model_copy(update={"other_sources": ()}))
+
+
 def _files_text(folder: Path) -> str:
     return "\n".join(p.read_bytes().decode("utf-8", "replace") for p in folder.rglob("*") if p.is_file())
 
@@ -179,7 +186,8 @@ def test_an_input_that_is_missing_or_wrong_is_refused_with_the_reason_and_nothin
     assert not [c for c in client.calls if c[0] == "subset"] and client.credentials_seen == []
 
 
-def test_a_site_outside_the_domain_is_refused_before_any_download_call(client):
+def test_a_site_outside_the_domain_is_refused_before_any_download_call(client, monkeypatch):
+    _regional_only(monkeypatch, "sst_daily")
     at = _submit(_fill(_open(), lat="60.0", lon="10.0"))
     assert "outside the domain" in _text(at)
     assert not [c for c in client.calls if c[0] == "subset"] and client.credentials_seen == []
@@ -297,7 +305,7 @@ def test_the_map_shows_the_point_the_box_averaged_and_the_domain_of_the_product(
     call = fake_map.calls[-1]
     d = catalog.get(step_site.CATALOG_ID).domain
     base = [c for c in _children(call["fig"]) if type(c).__name__ == "Rectangle"]
-    assert [r.locations for r in base] == [[[d.lat_min, d.lon_min], [d.lat_max, d.lon_max]]]
+    assert [r.locations for r in base][0] == [[d.lat_min, d.lon_min], [d.lat_max, d.lon_max]]          # then the seas it excludes
     layers = _children(call["feature_group_to_add"])
     marker = next(c for c in layers if type(c).__name__ == "Marker")
     box = next(c for c in layers if type(c).__name__ == "Rectangle")
@@ -313,7 +321,8 @@ def test_without_valid_coordinates_the_map_shows_no_point(client, fake_map):
     assert not at.exception and _children(fake_map.calls[-1]["feature_group_to_add"]) == []
 
 
-def test_a_click_outside_the_domain_is_refused_by_the_validation_of_the_step(client, fake_map):
+def test_a_click_outside_the_domain_is_refused_by_the_validation_of_the_step(client, fake_map, monkeypatch):
+    _regional_only(monkeypatch, "sst_daily")
     at = _open()
     fake_map.click = {"lat": 55.0, "lng": 11.0}                                   # the Baltic: outside the box of the product
     at.run()
@@ -644,7 +653,8 @@ def test_the_credentials_reach_every_download_of_the_submit_and_are_nowhere_afte
         _assert_nowhere(at, capsys, caplog, secret)
 
 
-def test_a_site_outside_the_domain_of_the_chosen_variable_is_refused_before_any_download_call(two_kinds):
+def test_a_site_outside_the_domain_of_the_chosen_variable_is_refused_before_any_download_call(two_kinds, monkeypatch):
+    _regional_only(monkeypatch, "ph_monthly")
     at = _submit(_choose_variables(_fill(_open(), lon="-5.8"), PH_LABEL))               # inside the temperature product, outside the pH one
     assert "ph_monthly" in _errors(at) and "outside" in _errors(at) and not two_kinds.credentials_seen
     assert not (_ctx(at).workdir / "inputs").exists()
@@ -709,7 +719,8 @@ def test_two_chosen_variables_are_downloaded_in_the_same_submit_in_the_catalogue
     assert set(two_kinds.credentials_seen) == {(USER, PASSWORD)}
 
 
-def test_a_site_west_of_the_biogeochemical_domain_keeps_the_salinity_and_refuses_the_ph(two_kinds):
+def test_a_site_west_of_the_biogeochemical_domain_keeps_the_salinity_and_refuses_the_ph(two_kinds, monkeypatch):
+    _regional_only(monkeypatch, "ph_monthly")
     at = _submit(_choose_variables(_fill(_open(), lon="-5.8"), SAL_LABEL))               # the physics box starts at -6.0
     assert not at.exception and _ctx(at).data["step1"]["variables"]["salinity_monthly"]["n_months"] > 0
     at = _submit(_choose_variables(_fill(at, lon="-5.8"), SAL_LABEL, PH_LABEL))
@@ -718,7 +729,7 @@ def test_a_site_west_of_the_biogeochemical_domain_keeps_the_salinity_and_refuses
 
 def test_a_site_outside_the_domain_of_the_salinity_is_refused_before_any_download_call_and_the_error_names_it(two_kinds, monkeypatch):
     # the physics products share one box today, so the check is shown with a narrower box for the salinity alone
-    narrow = catalog.CATALOG["salinity_monthly"].model_copy(update={"domain": catalog.Domain(lat_min=30.0, lat_max=46.0, lon_min=11.0, lon_max=36.0)})
+    narrow = catalog.CATALOG["salinity_monthly"].model_copy(update={"domain": catalog.Domain(lat_min=30.0, lat_max=46.0, lon_min=11.0, lon_max=36.0), "other_sources": ()})
     monkeypatch.setitem(catalog.CATALOG, "salinity_monthly", narrow)
     at = _submit(_choose_variables(_fill(_open()), SAL_LABEL))                           # the site is at 10.40 east: inside the temperature's box
     assert "salinity_monthly" in _errors(at) and "ph_monthly" not in _errors(at) and "outside" in _errors(at) and not two_kinds.credentials_seen
@@ -726,17 +737,18 @@ def test_a_site_outside_the_domain_of_the_salinity_is_refused_before_any_downloa
 
 
 def test_every_chosen_variable_is_checked_not_only_the_first(two_kinds, monkeypatch):
-    narrow = catalog.CATALOG["salinity_monthly"].model_copy(update={"domain": catalog.Domain(lat_min=30.0, lat_max=46.0, lon_min=11.0, lon_max=36.0)})
+    narrow = catalog.CATALOG["salinity_monthly"].model_copy(update={"domain": catalog.Domain(lat_min=30.0, lat_max=46.0, lon_min=11.0, lon_max=36.0), "other_sources": ()})
     monkeypatch.setitem(catalog.CATALOG, "salinity_monthly", narrow)
     at = _submit(_choose_variables(_fill(_open()), PH_LABEL, SAL_LABEL))                 # the pH is fine at this site, the salinity is not
     assert "salinity_monthly" in _errors(at) and "ph_monthly" not in _errors(at) and not two_kinds.credentials_seen
 
 
-def test_the_oxygen_is_downloaded_with_the_others_in_the_catalogues_order_and_has_the_biogeochemical_box(two_kinds):
+def test_the_oxygen_is_downloaded_with_the_others_in_the_catalogues_order_and_has_the_biogeochemical_box(two_kinds, monkeypatch):
     at = _submit(_choose_variables(_fill(_open()), O2_LABEL, PH_LABEL))
     assert not at.exception, [e.value for e in at.exception]
     assert list(_ctx(at).data["step1"]["variables"]) == ["ph_monthly", "o2_monthly"]
     assert (_ctx(at).workdir / "inputs" / "o2_monthly.csv").is_file() and set(two_kinds.credentials_seen) == {(USER, PASSWORD)}
+    _regional_only(monkeypatch, "o2_monthly")
     at = _submit(_choose_variables(_fill(at, lon="-5.8"), O2_LABEL))                    # west of -5.54: inside the temperature's box, outside the oxygen's
     assert "o2_monthly" in _errors(at) and "outside" in _errors(at)
 
