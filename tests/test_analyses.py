@@ -239,7 +239,8 @@ def test_a_note_about_a_fixed_choice_travels_with_the_state():
     assert "2600" in (_state(evaluate(**EVERYTHING), "cu_speciation")["note"] or "")
     assert _state(evaluate(**EVERYTHING), "thermal_legacy")["note"] is None          # its threshold is declared in the study now
     assert "fixed" in (_state(evaluate(**EVERYTHING), "forecast")["note"] or "")
-    assert _state(evaluate(**EVERYTHING), "mhw_lag_annual")["note"] is None
+    assert _state(evaluate(**EVERYTHING), "changepoint")["note"] is None
+    assert "calendar year" in (_state(evaluate(**EVERYTHING), "mhw_lag_annual")["note"] or "")       # said to a southern site (ADR-0026)
 
 
 def test_the_document_is_plain_data_with_the_outputs_and_no_path():
