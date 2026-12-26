@@ -366,8 +366,10 @@ Scelte della PR dell'esperienza d'uso (M1.9), da confermare:
 - **Analisi spenta: opzioni disabilitate, non nascoste.** Un'opzione di un'analisi che il registro (`analyses.evaluate`, su ciò che lo
   studio dichiara) dà spenta resta visibile ma disabilitata, con il motivo una volta sopra il gruppo, e non si scrive: la pagina non
   cambia forma e dice che cosa servirebbe. Le opzioni che accendono un'analisi (data di cesura, colonne dei controlli, contaminante,
-  forecast) non sono mai disabilitate per questo. **R non si verifica nel passo 2** (lanciare `Rscript` a ogni esecuzione della pagina
-  costerebbe fino a 120 s): le opzioni del DLNM restano attive e il passo 3 dice se il DLNM è girato.
+  forecast) non sono mai disabilitate per questo. **R nel passo 2:** si guarda solo se `Rscript` c'è (`shutil.which`, senza lanciarlo:
+  lanciarlo a ogni esecuzione della pagina costerebbe fino a 120 s). Se non c'è, le opzioni del DLNM sono disabilitate con il motivo
+  (decisione del metodologo del 26/12, sotto); se c'è, restano attive e il passo 3 dice se il DLNM è girato (i pacchetti si
+  verificano lì).
 - **Ritorno dei valori.** I valori restano nella sessione (`ctx.data`), quindi tornano quando il passo si ridisegna (un altro file,
   l'altra via); senza valori nella sessione si rileggono dallo `study.yaml` della cartella della sessione.
 - **Campi in più rispetto all'elenco del compito**, perché le analisi li leggono: `analysis.max_lag_months`, `responses[].split_date`
@@ -386,3 +388,20 @@ Scelte della PR dell'esperienza d'uso (M1.9), da confermare:
   esecuzione successiva e in cima si dice «Sezione › opzione» per ciascuno. Il gruppo della speciazione elenca tutte le condizioni di
   MILESTONE-M1 §6 e, nella via del file, quelle che le risposte non soddisfano (`cu_speciation.conditions`). Con la serie di prova un
   ritardo massimo sotto il ritardo noto è segnalato (avviso, non errore).
+- **Decisioni del metodologo per la PR #105 (PROVVISORIO, deciso dal metodologo il 26/12).**
+  (1) *Colonne dei controlli negativi:* restano nella forma della PR (scelta multipla nelle opzioni avanzate, attiva solo con una riga
+  per prova). Aiuto: «Only if each row of your file is one assay and some columns hold the result of the negative control of that
+  same assay (organisms in clean water, without the contaminant), e.g. % malformed larvae in the control dishes. Do not choose
+  replicates of the response, covariates or concentrations. The analysis checks whether the controls drift or jump over the years:
+  a change suggests the method, the organisms or the laboratory changed, and that part of a trend of the response may come from it.
+  It is a quality check of the assay, not a result about the environment. It needs at least N assays with a control», con N letto da
+  `negative_control.MIN_TRIALS`. Con colonne scelte si dice «The control value of each assay is the mean of the chosen columns it
+  has; an assay with none is left out.». Una colonna scelta che non è numerica è rifiutata sotto l'opzione (con la riga e la cella,
+  come le dice il lettore del CSV, `response_csv.column_problem`), appena è scelto il separatore decimale; il lettore la rifiutava
+  già, ma solo alla costruzione dello studio e in cima alla pagina.
+  (2) *Soglia α:* guida le correzioni per test multipli delle analisi; il primo riquadro del passo 3 e il verdetto della serie di
+  prova restano a 0,05 in questa versione (una PR a parte, dopo la #104, li legherà ad α); la stazionarietà resta a 0,05 per
+  decisione, perché il p del KPSS è tabulato solo fra 0,01 e 0,10. L'aiuto lo dice.
+  (3) *DLNM senza R:* se `shutil.which("Rscript")` non trova nulla, le opzioni del DLNM sono disabilitate con il motivo «it needs R
+  (≥ 4.4) with the packages dlnm and mgcv, which this server does not have; it runs when the app is installed on a computer that has
+  them»; con `Rscript` presente il comportamento è quello di prima.

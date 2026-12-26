@@ -34,7 +34,7 @@ dice che cosa il file sembra; l'app deve chiedere all'utente, non decidere per l
 Risoluzione solo **mensile** (le date di un file per misura possono avere il giorno, ma la serie di studio è mensile),
 **nessuna imputazione** (assente salvo dichiarata, D8; la CCF non la usa), colonne dei controlli e risoluzione giornaliera
 assenti. **Alternative:** offrirle ora (rifiutata: ogni scelta è metodo e va nella specifica con il suo motivo, e il
-piano le assegna a M1.15). Reversibile, nessun effetto su Livorno. *(29/11: la domanda sui controlli è tolta dal piano, ADR-0023.)* *(26/12: riaperta in via PROVVISORIA, in attesa della conferma esplicita del proprietario: le colonne dei controlli si scelgono nelle opzioni avanzate del passo 2, PR #105, perché `negative_control` è entrato nel motore il 24/12, ADR-0025. Resta esclusa l'imputazione.)*
+piano le assegna a M1.15). Reversibile, nessun effetto su Livorno. *(29/11: la domanda sui controlli è tolta dal piano, ADR-0023.)* *(26/12: riaperta in via PROVVISORIA, in attesa della conferma esplicita del proprietario: le colonne dei controlli si scelgono nelle opzioni avanzate del passo 2, PR #105, perché `negative_control` è entrato nel motore il 24/12, ADR-0025. Resta esclusa l'imputazione.)* *(26/12: le colonne dei controlli restano nelle opzioni avanzate, attive solo con una riga per prova, con l'aiuto che dice che cosa sono e che cosa no; PROVVISORIO, deciso dal metodologo il 26/12, ADR-0025.)*
 
 ## Valori che sembrano codici di «mancante» (21/10)
 

@@ -73,6 +73,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   error opens the box and is named "Section › option" at its top; the copper group lists every condition of MILESTONE-M1 §6 and the
   ones the answers miss; the control columns stay (greyed out) while their option is off; a longest lag below the known lag of the
   test series is warned. The control-columns question is reopened provisionally, pending the owner (M1.15, ADR-0017, ADR-0025).
+  The methodologist's decisions of 26/12 (PROVISIONAL, ADR-0025): the help of the control columns says what they are and are not
+  and the minimum of the analysis (`negative_control.MIN_TRIALS`), the page says how the control value is made, and a chosen column
+  that is not numeric is refused under the option (`response_csv.column_problem`); the help of the significance level says that it
+  sets the corrections and why stationarity stays at 0.05 (the KPSS p is tabulated only between 0.01 and 0.10); where `Rscript`
+  is not on the server the DLNM options are off with the reason.
   No change to the engine or to any number.
 - Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
   heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
