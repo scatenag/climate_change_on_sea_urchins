@@ -373,9 +373,16 @@ Scelte della PR dell'esperienza d'uso (M1.9), da confermare:
 - **Campi in più rispetto all'elenco del compito**, perché le analisi li leggono: `analysis.max_lag_months`, `responses[].split_date`
   (senza, la base della cesura non ha senso), `responses[].contaminant` (nome e CAS), `source.control_columns`. La domanda sui
   controlli negativi, tolta dal piano il 29/11 perché nessuna analisi generica li leggeva, torna qui perché `negative_control` è ora
-  nel motore (24/12); solo con una riga per prova, e fra le colonne del file che non sono data, valore o intervallo.
+  nel motore (24/12); solo con una riga per prova, e fra le colonne del file che non sono data, valore o intervallo. **PROVVISORIO in attesa della conferma esplicita del proprietario** (riapre la decisione del 29/11: nota datata in MILESTONE-M1 M1.15 e in ADR-0017). Le colonne scelte restano, disabilitate, quando l'opzione è spenta (per esempio passando alla serie di prova) e tornano quando si riaccende.
 - **Esclusi:** `imputation` (ADR-0017: nessuna imputazione nel passo 2, confermato dal proprietario il 21/10), `windows` (solo la
   pipeline di Livorno), la baseline (passo 1).
 - **Limiti dell'interfaccia, non del formato:** al più 3 scenari; la stagione calda come tre mesi consecutivi da un menu; la
   pre-lisciatura come menu dei valori ammessi; le liste (finestre, scarti, trim) come numeri separati da virgole; gli anni delle analisi
   annuali come due campi, entrambi o nessuno. Con la serie di prova le opzioni si applicano allo studio che il generatore scrive.
+- **Dopo la rilettura indipendente (26/12).** L'aiuto della soglia α dice quali parti restano a 0,05 in questa versione (primo
+  risultato del passo 3, verdetto della serie di prova, stazionarietà): il comportamento non cambia, la domanda è al proprietario. I
+  numeri digitati si leggono solo se scritti in chiaro e finiti (niente `nan`, `inf`, `1e400`, `1_0`); un numero solo vuole il punto
+  decimale, le liste restano separate da virgole; i valori si riscrivono con 15 cifre significative. Un errore apre il riquadro alla
+  esecuzione successiva e in cima si dice «Sezione › opzione» per ciascuno. Il gruppo della speciazione elenca tutte le condizioni di
+  MILESTONE-M1 §6 e, nella via del file, quelle che le risposte non soddisfano (`cu_speciation.conditions`). Con la serie di prova un
+  ritardo massimo sotto il ritardo noto è segnalato (avviso, non errore).
