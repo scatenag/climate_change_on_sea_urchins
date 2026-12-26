@@ -424,7 +424,7 @@ def test_the_notes_say_the_fixed_choices_the_review_found():
     for analysis_id in ("mhw_analysis", "mhw_robustness"):     # in the engine (M1.9, F1): the study's lags, the warm season derived
         assert "lags go to 12" not in notes[analysis_id] and "June to August" not in notes[analysis_id], analysis_id
     assert "lags go to 12" not in notes["forecast"] and "AR(1) errors" in notes["forecast"]     # the engine's own method (M1.9)
-    assert "fixed alkalinity" in notes["cu_speciation"]
+    assert "alkalinity estimated from salinity with a Mediterranean ratio" in notes["cu_speciation"]      # ADR-0026
     assert "ID column" in notes["period_split"]
     assert "needs no order" in notes["period_split"]         # the generic contrast per determination (M1.9)
     for analysis_id in ("changepoint", "negative_control", "regime_shift"):     # their generic version declares what Livorno's fixed in code
