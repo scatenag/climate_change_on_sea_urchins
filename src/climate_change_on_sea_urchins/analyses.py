@@ -80,6 +80,8 @@ class Analysis:
 
 NOTE_ID = "it orders the individual determinations on their date and an ID column, which the study format has no field for yet"
 NOTE_LAGS = "its lags go to 12, fixed in the code, not the study's maximum lag"
+NOTE_YEAR = ("it adds up the heatwaves by calendar year (January to December), which in the southern hemisphere splits the summer "
+             "between two years")
 
 ANALYSES: tuple[Analysis, ...] = (
     Analysis("ccf_sst_anomaly", "Lagged correlation of the SST anomaly with the response (first differences)",
@@ -110,7 +112,9 @@ ANALYSES: tuple[Analysis, ...] = (
              note="its heatwave metric is the monthly peak intensity above the threshold, fixed in the code"),
     Analysis("mhw_lag_extra", "Superposed epoch analysis and mixed-effects model on the heatwave events", Needs(heatwaves=True),
              ("mixed_effects_predictions.csv", "mixed_effects_summary.json", "sea_results.csv"), module="mhw_lag_extra", in_command=True,
-             note="its seasons are the meteorological seasons of the northern hemisphere (winter is December to February)"),
+             note="its seasons are the meteorological seasons of the northern hemisphere (winter is December to February); in the "
+                  "mixed-effects model they are a factor of four levels averaged over, so in the southern hemisphere only their names "
+                  "change (its \"Summer\" is the austral winter)"),
     Analysis("mhw_robustness", "Robustness battery for the heatwave to response lag", Needs(variables=("temperature",), heatwaves=True),
              ("robustness_ccm.csv", "robustness_ml_cv_r2.json", "robustness_ml_importance.csv", "robustness_severe_ccf.csv",
               "robustness_severe_ccf_note.json", "robustness_summer_temp.csv", "robustness_wavelet.json", "mhw_robustness_summary.json"),
@@ -133,9 +137,9 @@ ANALYSES: tuple[Analysis, ...] = (
     Analysis("negative_control", "Stability of the negative controls", Needs(per_trial=True, controls=True),
              ("negative_control.json",), module="negative_control", in_command=True),
     Analysis("mhw_lag_annual", "Annual heatwave metrics against the response, by lag in years", Needs(heatwaves=True),
-             ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual", in_command=True),
+             ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual", in_command=True, note=NOTE_YEAR),
     Analysis("mhw_annual_changepoint", "Change point of the annual heatwave series", Needs(heatwaves=True),
-             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint", in_command=True),
+             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint", in_command=True, note=NOTE_YEAR),
     # The engine's forecast is a method of its own (ADR-0025, decision 2): the variables and scenarios the study declares, off
     # when it declares none. Livorno's files stay those of its pipeline; the engine writes the three forecast_projection / _exogenous / _summary.
     Analysis("forecast", "Projection of the response under declared scenarios", Needs(declared="forecast"),

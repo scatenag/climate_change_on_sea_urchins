@@ -13,7 +13,7 @@ import pytest
 
 from climate_change_on_sea_urchins import catalog, step_response, step_site
 from climate_change_on_sea_urchins.download import Coverage
-from test_step_site import (RecordingClient, _by_label, _children, _ctx, _errors, _fill, _isolated, _open, _submit,  # noqa: F401
+from test_step_site import (TwoKindClient, _by_label, _choose_variables, _children, _ctx, _errors, _fill, _isolated, _open, _submit,  # noqa: F401
                             _text, fake_map)
 
 OSTIA = "METOFFICE-GLO-SST-L4-REP-OBS-SST"
@@ -25,8 +25,9 @@ MONTHLY_MED = Coverage(start=dt.date(1999, 1, 1), end=dt.date(2026, 8, 1), versi
 
 
 @dataclass
-class ByDataset(RecordingClient):
-    """The recording client whose coverage depends on the dataset asked for, recording the datasets of every call."""
+class ByDataset(TwoKindClient):
+    """The recording client (daily and monthly) whose coverage depends on the dataset asked for, recording the datasets of every
+    call."""
     datasets: list = field(default_factory=list)
 
     def coverage_of(self, variable):
@@ -53,22 +54,23 @@ def _coverage_of(entry):
 
 # --- the sentences of a point -------------------------------------------------------------------------------------------
 
-def test_at_livorno_every_variable_says_its_mediterranean_product_its_grid_and_its_first_day():
+def test_at_livorno_every_variable_says_its_mediterranean_product_its_grid_and_its_period():
     lines = step_site.source_lines(43.4278, 10.3956, _coverage_of, 1991)
     assert len(lines) == 1 + len(catalog.monthly_ids())
     assert all("Mediterranean product MEDSEA_MULTIYEAR_" in l and "1/24°" in l for l in lines)
-    assert "from 2003-01-01" in lines[0] and "depth 0 to 5 m" in lines[0]
-    assert all("from 1999-01-01" in l and "starts after the first year of the baseline (1991)" in l for l in lines[1:])
+    assert "2003-01-01 to 2026-09-30" in lines[0] and "levels from 0 to 5 m" in lines[0] and "model reanalysis" in lines[0]
+    assert all("1999-01-01 to 2026-08-01" in l and "starts after the first year of the baseline (1991)" in l for l in lines[1:])
 
 
 def test_in_the_pacific_every_variable_says_its_global_product_and_the_monthly_ones_that_start_after_the_baseline():
     lines = step_site.source_lines(36.6, -122.2, _coverage_of, 1991)
     assert lines[0].startswith("Sea surface temperature, daily: global product SST_GLO_SST_L4_REP_OBSERVATIONS_010_011")
-    assert "0.05°" in lines[0] and "its surface value" in lines[0] and "from 1981-10-01" in lines[0] and "baseline" not in lines[0]
+    assert "0.05°" in lines[0] and "foundation temperature" in lines[0] and "no depth" in lines[0]
+    assert "1981-10-01 to 2026-06-30" in lines[0] and "baseline" not in lines[0]
     monthly = dict(zip(catalog.monthly_ids(), lines[1:]))
     assert "GLOBAL_MULTIYEAR_PHY_001_030" in monthly["temperature_monthly"] and "1/12°" in monthly["salinity_monthly"]
     assert "GLOBAL_MULTIYEAR_BGC_001_029" in monthly["ph_monthly"] and "0.25°" in monthly["o2_monthly"]
-    assert "its surface value" in monthly["co2_monthly"] and "depth 0 to 10 m" in monthly["ph_monthly"]
+    assert "a surface value" in monthly["co2_monthly"] and "levels from 0 to 10 m" in monthly["ph_monthly"]
     assert all("before 1993-01 will have no value" in l for l in monthly.values())
     assert not any("baseline" in l for l in step_site.source_lines(36.6, -122.2, _coverage_of, 1995))      # a baseline after 1993: nothing to say
 
@@ -81,7 +83,7 @@ def test_south_of_the_models_the_monthly_variables_say_no_product_covers_the_poi
 def test_a_first_day_that_cannot_be_read_is_said_not_hidden():
     def down(entry):
         raise RuntimeError("no network")
-    assert all("first day not read (RuntimeError: no network)" in l for l in step_site.source_lines(36.6, -122.2, down, 1991))
+    assert all("not read (RuntimeError: no network)" in l for l in step_site.source_lines(36.6, -122.2, down, 1991))
 
 
 def test_what_the_analyses_assume_is_said_where_it_does_not_hold():
@@ -135,3 +137,118 @@ def test_the_study_of_the_point_records_the_dataset_of_each_series():
              "dataset": OSTIA, "variables": {"ph_monthly": {"dataset": "cmems_mod_glo_bgc_my_0.25deg_P1M-m"}}}
     assert step_response.study_dict(step1, {"id": "r"})["environment"] == [
         {"catalog_id": "sst_daily", "dataset": OSTIA}, {"catalog_id": "ph_monthly", "dataset": "cmems_mod_glo_bgc_my_0.25deg_P1M-m"}]
+
+
+# --- the review of PR #103 -------------------------------------------------------------------------------------------
+
+GLO_BGC = "cmems_mod_glo_bgc_my_0.25deg_P1M-m"
+MED_PH = "cmems_mod_med_bgc-car_my_4.2km_P1M-m"
+PH_LABEL = "pH (total scale), monthly"
+
+
+def test_a_monthly_variable_of_a_pacific_site_is_read_and_started_on_its_global_product(world):
+    at = _submit(_choose_variables(_fill(_open(), lat="36.6", lon="-122.2", start=1991, end=2020), PH_LABEL))
+    assert not at.exception and not _errors(at), _errors(at)
+    coverage_read = {d for kind, d in world.datasets if kind == "coverage"}
+    assert GLO_BGC in coverage_read and MED_PH not in coverage_read
+    assert {d for kind, d in world.datasets if kind == "subset"} == {OSTIA, GLO_BGC}
+    done = _ctx(at).data["step1"]["variables"]["ph_monthly"]
+    assert done["dataset"] == GLO_BGC and done["start"] == "1993-01-01"
+    assert "starts in 1993-01" in done["note"] and any("starts in 1993-01" in e.value for e in at.info)
+
+
+def _table(at):
+    [table] = [d.value for d in at.dataframe if "Source" in d.value.columns]
+    return table.set_index("Variable")
+
+
+def test_the_sources_of_a_point_are_a_table_in_words_with_the_period_and_the_ids_in_an_expander(world):
+    at = _fill(_open(), lat="36.6", lon="-122.2", start=1991, end=2020).run()
+    table = _table(at)
+    sst, ph = catalog.get("sst_daily").label, catalog.get("ph_monthly").label
+    assert list(table.index) == [catalog.get(i).label for i in ["sst_daily", *catalog.monthly_ids()]]
+    assert table.loc[sst, "Source"] == "global satellite 0.05°" and table.loc[ph, "Source"] == "global model 0.25°"
+    assert table.loc[sst, "Period"] == "1981-10-01 to 2026-06-30" and table.loc[ph, "Period"] == "1993-01-01 to 2026-10-01"
+    assert "1993-01" in table.loc[ph, "Note"]
+    assert "near-real-time continuation" in _text(at) and "is not used" in _text(at)
+    [details] = [e for e in at.expander if "Products" in e.label]
+    inside = " ".join(m.value for m in details.markdown)
+    assert OSTIA in inside and "foundation temperature" in inside and GLO_BGC in inside
+
+
+def test_at_livorno_the_table_says_the_mediterranean_model(world):
+    at = _fill(_open()).run()
+    assert set(_table(at)["Source"]) == {"Mediterranean model 1/24°"}
+
+
+def test_the_map_is_centred_on_the_point_when_there_is_one(world, fake_map):
+    at = _fill(_open(), lat="36.6", lon="-122.2").run()
+    fig = fake_map.calls[-1]["fig"]
+    assert fig.location == [36.6, -122.2] and fig.options["zoom"] >= 8
+
+
+def test_the_page_says_the_cells_actually_used_when_the_grid_is_coarser_than_the_box(world):
+    from test_world_coverage import CoarseClient
+    world.monthly = CoarseClient(coverage=Coverage(start=dt.date(1993, 1, 1), end=dt.date(2026, 10, 1), version="202406"))
+    at = _submit(_choose_variables(_fill(_open(), lat="36.62", lon="-122.18", start=1991, end=2020), PH_LABEL))
+    assert not at.exception and not _errors(at), _errors(at)
+    message = next(e.value for e in at.success if PH_LABEL in e.value)
+    assert "lat 36.500, lon -122.250" in message and "km from the site" in message and "outside the box" in message
+    assert "coarser than the box" in _text(at)
+
+
+def test_the_help_of_the_variables_says_the_co2_has_no_depth_in_either_product(world):
+    box = next(m for m in _open().multiselect if m.label == step_site.VARIABLES_LABEL)
+    assert "CO2 has no depth in either product" in box.help
+
+
+def _baseline(at):
+    return tuple(next(n for n in at.number_input if n.label == f"Baseline: {w} year").value for w in ("first", "last"))
+
+
+def test_the_proposed_baseline_follows_the_point_until_the_user_changes_it(world):
+    at = _open()
+    assert _baseline(at) == (2003, 2025)                                                 # no point: the Mediterranean product
+    _by_label(at, "Latitude (degrees north)").set_value("36.6")
+    _by_label(at, "Longitude (degrees east)").set_value("-122.2")
+    assert _baseline(at.run()) == (1991, 2020)                                          # the OSTIA analysis covers 1991-2020
+    _by_label(at, "Longitude (degrees east)").set_value("10.3956")
+    _by_label(at, "Latitude (degrees north)").set_value("43.4278")
+    assert _baseline(at.run()) == (2003, 2025)
+    next(n for n in at.number_input if n.label == "Baseline: first year").set_value(2005)
+    _by_label(at, "Longitude (degrees east)").set_value("-122.2")
+    _by_label(at, "Latitude (degrees north)").set_value("36.6")
+    assert _baseline(at.run()) == (2005, 2025)                                          # a year the user chose stays
+
+
+def test_a_session_describes_each_dataset_of_the_catalogue_once(monkeypatch):
+    import types
+    from climate_change_on_sea_urchins import download
+    described = []
+    ms = lambda d: dt.datetime.fromisoformat(d).replace(tzinfo=dt.timezone.utc).timestamp() * 1000
+
+    class Toolbox:
+        def describe(self, dataset_id, disable_progress_bar=True):
+            described.append(dataset_id)
+            ns = types.SimpleNamespace
+            return ns(products=[ns(datasets=[ns(versions=[ns(label="202406", parts=[ns(services=[ns(
+                service_name="arco-time-series", variables=[ns(short_name=v, coordinates=[
+                    ns(coordinate_id="time", minimum_value=ms("1993-01-01"), maximum_value=ms("2026-10-01"))])
+                    for v in ("thetao", "so", "ph", "o2", "spco2", "analysed_sst")])])])])])])
+    monkeypatch.setattr(step_site, "make_client", lambda: download.CopernicusClient(toolbox=Toolbox(), xarray_module=object()))
+    at = _fill(_open(), lat="36.6", lon="-122.2", start=1995, end=2020).run()
+    at.run()
+    assert not at.exception
+    assert sorted(described) == sorted(set(described)) and GLO_BGC in described and OSTIA in described
+
+
+def test_in_the_southern_hemisphere_the_analyses_by_season_and_by_calendar_year_are_named():
+    from climate_change_on_sea_urchins import analyses
+    by_id = {a.id: a for a in analyses.ANALYSES}
+    for analysis_id in ("mhw_lag_annual", "mhw_annual_changepoint"):
+        assert "calendar year" in by_id[analysis_id].note and "southern hemisphere" in by_id[analysis_id].note
+    season = by_id["mhw_lag_extra"].note
+    assert "averaged over" in season and "only their names" in season and "northern hemisphere" in season
+    [_, south] = step_site.assumption_notes(-33.9, 18.4)
+    assert all(f"“{by_id[i].label}”" in south for i in ("mhw_lag_extra", "mhw_lag_annual", "mhw_annual_changepoint"))
+    assert step_site.assumption_notes(36.6, -122.2)[-1].startswith("This point is outside the Mediterranean")
