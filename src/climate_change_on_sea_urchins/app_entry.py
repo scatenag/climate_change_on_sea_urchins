@@ -113,6 +113,7 @@ def _change_choice() -> None:
     ctx = st.session_state.get(CONTEXT_KEY)
     if ctx is not None:                      # what the steps produced goes too (the catalogue's coverage is public: it stays)
         step_run.stop(ctx)                   # and an analysis that is still running
+        ctx.label = None
         for key in [k for k in ctx.data if k != "coverage"]:
             del ctx.data[key]
         for child in ctx.workdir.iterdir():

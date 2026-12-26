@@ -148,7 +148,7 @@ def render(on_choose, own: str, case: str, on_tour, on_demo) -> None:
             "lag is generated for you.\n"
             "- **A free Copernicus Marine account** (marine.copernicus.eu): the environmental data are downloaded with it. Your "
             "credentials are used for that download only and never saved. What can be downloaded (from the catalogue): "
-            + "; ".join(environment_labels()) + ".\n"
+            + "; ".join(environment_labels()) + f". Not needed for *{DEMO_BUTTON}*, which generates synthetic data.\n"
             f"- **A baseline** of at least {baseline.MIN_YEARS} years ({baseline.STANDARD_YEARS} recommended): the years that "
             "define \"normal\" at your site. A period is suggested.")
     with get:

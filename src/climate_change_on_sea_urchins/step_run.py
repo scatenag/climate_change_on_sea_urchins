@@ -49,6 +49,8 @@ STEP_NAMES = {"load_study": "reading the study", "read_response": "reading the r
               "build_dataset": "building the dataset (monthly table and heatwaves)", "correlate": "correlating",
               "write_results": "writing the results"}
 ANALYSIS_STEP = "analysis:"             # run_study.ANALYSIS_STEP (not imported: the page does not import the command)
+GRID_LIMIT = ("The temperature is the mean over the grid cells around the site (about 4 km each): near an island, a lagoon or a "
+              "strait it may not represent the water your organisms live in.")
 LIMITS = (
     "It looks for the **non-seasonal association only**: the driver is the monthly temperature anomaly, so a dependence that goes "
     "through the seasonal part of the temperature alone is not seen.",
@@ -58,8 +60,7 @@ LIMITS = (
     "when some had too few pairs). The first differences are autocorrelated, which makes each p a little too small: in a simulation on "
     "a series like the Livorno one (a response independent of the temperature, about half the months missing, 13 lags) 6-8% of "
     "analyses showed a lag that passes the correction; with a shorter series or another autocorrelation it can differ.",
-    "The temperature is the mean over the grid cells around the site (about 4 km each): near an island, a lagoon or a strait it may "
-    "not represent the water your organisms live in.",
+    GRID_LIMIT,
     "An association is not a cause, and a lag that does not pass the correction is not evidence of no effect.",
 )
 
@@ -426,6 +427,8 @@ def _show_result(ctx) -> None:
     st.dataframe(analyses_table(states), hide_index=True)
     st.markdown("**What this result is, and is not**")
     for line in LIMITS:
+        if line == GRID_LIMIT and demo.run_seed(run) is not None:       # synthetic data have no grid cell behind them
+            continue
         st.markdown(f"- {line}")
 
 

@@ -194,7 +194,7 @@ def _render_test(ctx, step1: dict):
                                      f"anomaly goes up, with a known lag of {truth['lag_months']} months and "
                                      f"{truth['signal_share_of_variance']:.0%} of its variance from the temperature. It is a check of "
                                      "the tool, not a measurement.", "series": None}
-        ctx.label = "Test series"
+        ctx.label = "Demo (synthetic data): test series" if demo.is_demo(ctx) else "Test series"
     return key
 
 

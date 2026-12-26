@@ -119,14 +119,17 @@ def render(out: Path, state) -> None:
                        key="data_site")
         with right:
             st.markdown("##### Where the data come from")
-            if any((m or {}).get("synthetic") for m in [run.get("download_manifest"), *(run.get("variable_manifests") or {}).values()]):
+            manifests = [run.get("download_manifest"), *(run.get("variable_manifests") or {}).values()]
+            synthetic = any((m or {}).get("synthetic") for m in manifests)
+            if synthetic:
                 st.warning(SYNTHETIC_NOTE)
             table = provenance(run)
             if table.empty:
                 st.caption("No download record: the environmental series were given as files.")
             else:
                 st.dataframe(table, hide_index=True, use_container_width=True)
-                st.caption("Monthly and daily means over the sea cells of the box around the site (about 4 km each). Near "
-                           "an island, a lagoon or a strait the model cell may not represent the water your organisms live in.")
+                if not synthetic:                     # no grid cell behind synthetic data
+                    st.caption("Monthly and daily means over the sea cells of the box around the site (about 4 km each). Near "
+                               "an island, a lagoon or a strait the model cell may not represent the water your organisms live in.")
     st.download_button("Download the monthly table (CSV)", monthly.to_csv(index=False).encode(), "monthly.csv", "text/csv",
                        key="data_download")

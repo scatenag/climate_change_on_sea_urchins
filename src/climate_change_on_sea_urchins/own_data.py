@@ -13,6 +13,8 @@ from . import chrome, demo, step_response, step_run, step_site
 STEPS = chrome.STEPS
 TOUR_KEY = "ccsu_tour"
 END_TOUR_BUTTON = "End the guided example"
+KNOWN_LAG_HINT = ("The blue box under the first lines says whether the known lag was found; the dashed line on the chart marks it. "
+                  "The response was generated with that one lag only: any other lag that passes the correction is not in the series.")
 
 
 def step_status(ctx) -> tuple[str, str, str]:
@@ -25,8 +27,8 @@ def step_status(ctx) -> tuple[str, str, str]:
     return tuple("done" if d else "current" if i == first_open else "todo" for i, d in enumerate(done))
 
 
-def tour_hint(status: tuple[str, str, str], download_available: bool = True, demo: bool = False) -> str:
-    """What to do next in the guided example (`demo`: on the synthetic data of the demo). A name in *stars* is the label of a
+def tour_hint(status: tuple[str, str, str], download_available: bool = True, is_demo: bool = False) -> str:
+    """What to do next in the guided example (`is_demo`: on the synthetic data of the demo). A name in *stars* is the label of a
     button or choice of the steps."""
     if status[0] != "done" and not download_available:
         return ("**Guided example, 1 of 3.** The download of the sea temperature is not available on this server: press "
@@ -40,16 +42,16 @@ def tour_hint(status: tuple[str, str, str], download_available: bool = True, dem
                 "case, on the first page, for complete results.")
     if status[1] != "done":
         return (f"**Guided example, 2 of 3.** In step 2 choose *{step_response.SOURCE_TEST}*, keep the suggested values and "
-                "press *Generate the test series*: the tool makes a response that follows your site's temperature with a lag "
-                "you know.")
+                "press *Generate the test series*: the tool makes a response that follows "
+                + ("the demo's synthetic temperature" if is_demo else "your site's temperature") + " with a lag you know.")
     if status[2] != "done":
         return ("**Guided example, 3 of 3.** In step 3 press *Run the analysis* and wait: the page follows the analysis as it "
                 "runs, step by step.")
-    if demo:
-        return ("**Guided example, done.** The first lines of the result say whether the known lag was found; below them, each "
-                "section of results shows one family of analyses, all on synthetic data. To use your own site and measurements, "
-                "press \"← Change choice\" at the top and choose \"Your own data\".")
-    return ("**Guided example, done.** The first lines of the result say whether the known lag was found. Below them, each "
+    if is_demo:
+        return (f"**Guided example, done.** {KNOWN_LAG_HINT} Below, each section of results shows one family of analyses, all on "
+                "synthetic data. To use your own site and measurements, press \"← Change choice\" at the top and choose \"Your own "
+                "data\".")
+    return (f"**Guided example, done.** {KNOWN_LAG_HINT} Below, each "
             "section of results shows one family of analyses; open the glossary for any word you do not know. To use your own "
             f"measurements, choose *{step_response.SOURCE_UPLOAD}* in step 2.")
 
@@ -60,7 +62,7 @@ def _end_tour() -> None:
 
 def render(ctx) -> None:
     chrome.inject_css()
-    st.header("🔬 Your own data")
+    st.header("🔬 Your own data — demo" if demo.is_demo(ctx) else "🔬 Your own data")
     st.text(f"Study: {ctx.label or 'none yet'}")
     st.markdown("Your work is not saved: closing the tab loses it. Your files stay in a folder of this session, "
                 "deleted after 6 hours without use or when you press *Delete my data*.")
