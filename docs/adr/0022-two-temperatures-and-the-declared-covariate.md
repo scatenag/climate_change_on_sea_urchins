@@ -16,7 +16,10 @@ scelta fra le due non si leggeva nel file di studio.
   `cmems_mod_med_phy-temp_my_4.2km_P1M-m` e il seguente `cmems_mod_med_phy-tem_anfc_4.2km_P1M-m`, variabile `thetao`, profondità
   0–10 m; dei test vogliono l'uguaglianza con `scripts/fetch_copernicus.py` e con `scripts/fetch_copernicus_update.py`, lo script che
   il job esegue: di quest'ultimo si confronta che cosa chiede, non come riduce il cubo a un valore), con il dominio del prodotto
-  fisico (letto dal catalogo Copernicus il 28/11). Come le altre voci mensili, l'app scarica **solo il prodotto multiyear** (scelta
+  fisico (letto dal catalogo Copernicus il 28/11). *(29/11, #88: il seguente è ora `cmems_mod_med_phy-temp_anfc_4.2km_P1M-m`,
+  versione `202611`; l'identificativo scritto sopra è della versione `202511`, ritirata il 12/1/2027. Le due versioni danno valori
+  diversi: sul riquadro di Livorno, 2024-11 → 2026-10, media del riquadro fino a 0.62 °C in valore assoluto, singolo valore fino a
+  1.17 °C.)* Come le altre voci mensili, l'app scarica **solo il prodotto multiyear** (scelta
   provvisoria di ADR-0021). È **una variabile a sé**, con la propria colonna (`Temperature_0_10m`): **la SST resta com'è**, per
   Hobday, e la nuova serie non la sostituisce mai.
 - **PROVVISORIA: nel motore generico nessuna analisi la legge.** Si scarica e sta nel dataset; la temperatura delle analisi resta

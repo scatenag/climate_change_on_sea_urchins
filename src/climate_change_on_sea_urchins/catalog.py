@@ -77,10 +77,10 @@ CATALOG: dict[str, CatalogVariable] = {
             depth_min_m=0.0,
             depth_max_m=5.0,
             dataset_multiyear="cmems_mod_med_phy-temp_my_4.2km_P1D-m",
-            # The id scripts/fetch_copernicus_daily.py names as its fallback
-            # (cmems_mod_med_phy-temp_anfc_...) does not exist in the Copernicus catalogue
-            # (DatasetNotFound, 2026-10-02); this one does.
-            dataset_analysis_forecast="cmems_mod_med_phy-tem_anfc_4.2km_P1D-m",
+            # The analysis-forecast temperature as version 202611 names it (read in the Copernicus catalogue on 2026-11-29), the
+            # fallback of scripts/fetch_copernicus_daily.py. The identifiers without the "p" exist only in version 202511, which
+            # Copernicus retires on 2027-01-12.
+            dataset_analysis_forecast="cmems_mod_med_phy-temp_anfc_4.2km_P1D-m",
             # Latitude and longitude range of the multiyear product, read from the Copernicus
             # catalogue on 2026-10-08 (the analysis-forecast product extends further west).
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
@@ -102,7 +102,7 @@ CATALOG: dict[str, CatalogVariable] = {
             depth_min_m=0.0,
             depth_max_m=10.0,
             dataset_multiyear="cmems_mod_med_phy-temp_my_4.2km_P1M-m",
-            dataset_analysis_forecast="cmems_mod_med_phy-tem_anfc_4.2km_P1M-m",
+            dataset_analysis_forecast="cmems_mod_med_phy-temp_anfc_4.2km_P1M-m",
             # The physics product's domain, read from the Copernicus catalogue for this dataset, 2026-11-28.
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-6.0, lon_max=36.29166793823242),

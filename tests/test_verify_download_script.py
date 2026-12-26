@@ -211,14 +211,52 @@ class _FakeClient:
     def __init__(self, values, error=None, offset=0.0, keep=None, noise=None, only_error=None):
         self.values, self.error, self.offset, self.calls = values, error, offset, []
         self.keep, self.noise, self.only_error = keep, noise, only_error
+        self.successor_calls, self.gone, self.change = [], (), {}
 
     def versions(self):
         return {"copernicusmarine": "9.9-test"}
 
     def coverage_of(self, variable):
+        dataset = variable.dataset_multiyear
+        if "_anfc_" in dataset:
+            if dataset in self.gone:
+                raise RuntimeError(f"DatasetNotFound {dataset}")
+            old = "phy-tem_" in dataset
+            return download.Coverage(start=dt.date(2023, 11, 1) if old else dt.date(2024, 11, 1),
+                                     end=dt.date(2026, 10, 1) if old else dt.date(2026, 11, 1), version="202511" if old else "202611")
         return download.Coverage(start=dt.date(1987, 1, 1), end=dt.date(2025, 5, 1), version="v-test")
 
+    def successor_cube(self, variable, kw):
+        """The same temperature under both identifiers; `change` alters what the successor gives."""
+        self.successor_calls.append((variable.dataset_multiyear, variable.id, kw))
+        if self.noise:
+            print(self.noise)
+            logging.getLogger("copernicusmarine").error(self.noise)
+        change = self.change if "phy-temp_" in variable.dataset_multiyear else {}
+        times = pd.date_range(kw["start"], kw["end"], freq="MS" if variable.cadence == "P1M" else "D")
+        if "times" in change:
+            times = times[:change["times"]]
+        if self.change.get("both_times") is not None:
+            times = times[:self.change["both_times"]]
+        if "drop" in change:
+            times = times.delete(change["drop"])
+        values = np.array([GRID + 10.0 + i for i in range(len(times))]).reshape(len(times), *GRID.shape)
+        if len(times):
+            values[change.get("at", 0), 0, 0, 0] += change.get("one_value", 0.0)
+        if change.get("extra_sea"):
+            values[:, 0, 0, 1] = 1.0
+        if self.change.get("empty") or change.get("no_value"):      # no value under either identifier, or under the successor
+            values[:] = np.nan
+        both = {k: self.change[f"both_{k}"] for k in ("units", "standard_name") if f"both_{k}" in self.change}
+        change = {**change, **both}
+        return download.Cube(times=times.to_numpy().astype("datetime64[D]"), depths=np.array([1.0, change.get("depth", 5.0)]),
+                             lats=np.array([43.4, change.get("lat", 43.5)]), lons=np.array([10.3, change.get("lon", 10.4)]), values=values,
+                             dataset_version=None, units=change.get("units", "degrees_C"),
+                             standard_name=change.get("standard_name", "sea_water_potential_temperature"))
+
     def subset(self, variable, **kw):
+        if "_anfc_" in variable.dataset_multiyear:
+            return self.successor_cube(variable, kw)
         self.calls.append((variable.id, kw))
         if self.noise:            # what a toolbox could write while downloading
             print(self.noise)
@@ -563,3 +601,159 @@ def test_without_both_credentials_nothing_is_published(tmp_path, monkeypatch, mi
     monkeypatch.setattr(vd, "run_case", _fake_run_case(_values()))
     assert vd.main([str(tmp_path / "out"), str(tmp_path / "sst.csv")], client=_FakeClient(_values())) == 2
     assert not (tmp_path / "gh_output").exists() and not (tmp_path / "gh_summary").exists()
+
+
+# --- the successor of the analysis-forecast temperature (issue #88, 29/11) ----------------------------------------------
+
+BEFORE = dt.date(2026, 12, 1)
+CREDS = download.Credentials("fixture-user-name", "fixture-pass-word")
+
+
+def _successor(key, change=None, gone=(), today=BEFORE):
+    client = _FakeClient(_values())
+    client.change, client.gone = change or {}, gone
+    report = vd.compare_successor(key, client, CREDS, today)
+    return report, vd.check_successor(key, report, today), client
+
+
+def test_the_successor_cases_are_the_two_temperatures_against_the_retiring_identifiers():
+    assert vd.RETIRING == {"temperature_monthly": "cmems_mod_med_phy-tem_anfc_4.2km_P1M-m",
+                           "sst_daily": "cmems_mod_med_phy-tem_anfc_4.2km_P1D-m"}
+    assert vd.RETIRED_ON == dt.date(2027, 1, 12) and vd.MIN_COMMON_TIMES == {"temperature_monthly": 12, "sst_daily": 365}
+
+
+@pytest.mark.parametrize("key,step,common", [("temperature_monthly", "M", 24), ("sst_daily", "D", 700)])
+def test_both_identifiers_are_downloaded_on_the_box_the_catalogue_depths_and_the_common_period(key, step, common):
+    report, failures, client = _successor(key)
+    assert failures == [], failures
+    variable = catalog.get(key)
+    assert [c[:2] for c in client.successor_calls] == [(vd.RETIRING[key], key), (variable.dataset_analysis_forecast, key)]
+    for (_, _, kw), version in zip(client.successor_calls, ("202511", "202611")):
+        assert (kw["start"], kw["end"], kw["dataset_version"]) == (dt.date(2024, 11, 1), dt.date(2026, 10, 1), version)
+        assert (kw["lat_min"], kw["lat_max"], kw["lon_min"], kw["lon_max"]) == pytest.approx((43.3278, 43.5278, 10.2956, 10.4956))
+    assert (report["old"]["dataset"], report["new"]["dataset"]) == (vd.RETIRING[key], variable.dataset_analysis_forecast)
+    assert (report["old"]["version"], report["new"]["version"]) == ("202511", "202611")
+    assert report["new"]["units"] == "degrees_C" and report["new"]["depths"] == [1.0, 5.0]
+    c = report["comparison"]
+    assert c["common_times"] >= common and c["same_grid"] and c["mask_differs"] == 0
+    assert (c["max_abs_cell"], c["max_abs_box"], c["mean_box"]) == (0.0, 0.0, 0.0)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_one_value_that_differs_is_a_failure_and_is_measured_cell_and_box(sign):
+    report, failures, _ = _successor("temperature_monthly", {"one_value": sign * 0.3, "at": 3})
+    c = report["comparison"]
+    # month 0: depth 1 has three sea cells, so its mean moves by 0.1 and the mean of the two depths by 0.05; 24 months
+    assert c["max_abs_cell"] == pytest.approx(0.3) and c["max_abs_box"] == pytest.approx(0.05)
+    assert c["mean_box"] == pytest.approx(sign * 0.05 / 24)             # new - old, with its sign
+    assert c["max_abs_cell_at"] == "2025-02-01"
+    assert failures == ["temperature_monthly, successor: max |diff| of a cell 0.3 is not below 0.001"], failures
+
+
+@pytest.mark.parametrize("change,said", [
+    ({"units": "K"}, "units differ"),
+    ({"standard_name": "sea_water_temperature"}, "standard names differ"),
+    ({"depth": 6.0}, "grids differ"),
+    ({"lon": 10.45}, "grids differ"),
+    ({"lat": 43.55}, "grids differ"),
+    ({"extra_sea": True}, "sea cells"),
+    ({"times": 5}, "only 5 common times"),
+    ({"times": 0}, "only 0 common times"),
+    ({"empty": True}, "no value to compare"),
+    ({"drop": 3}, "1 times are there for one identifier only"),
+    ({"both_units": None}, "the new identifier gives units None"),
+    ({"both_standard_name": None}, "the new identifier gives standard name None"),
+])
+def test_what_makes_the_successor_another_product_is_a_failure(change, said):
+    _, failures, _ = _successor("temperature_monthly", change)
+    assert any(said in f and f.startswith("temperature_monthly, successor:") for f in failures), failures
+
+
+def test_a_successor_that_cannot_be_downloaded_is_a_failure_at_any_date():
+    new = catalog.get("sst_daily").dataset_analysis_forecast
+    for today in (BEFORE, dt.date(2027, 3, 1)):
+        report, failures, _ = _successor("sst_daily", gone=(new,), today=today)
+        assert any(f.startswith("sst_daily, successor: the new identifier could not be downloaded") for f in failures), failures
+
+
+def test_the_retiring_identifier_may_be_gone_only_from_the_retirement_date():
+    old = vd.RETIRING["temperature_monthly"]
+    report, failures, _ = _successor("temperature_monthly", gone=(old,), today=dt.date(2027, 1, 11))
+    assert any("the retiring identifier could not be downloaded" in f for f in failures), failures
+    report, failures, client = _successor("temperature_monthly", gone=(old,), today=dt.date(2027, 1, 12))
+    assert failures == [] and report["comparison"] is None and report["new"]["units"] == "degrees_C"
+    assert [c[0] for c in client.successor_calls] == [catalog.get("temperature_monthly").dataset_analysis_forecast]
+
+
+@pytest.mark.parametrize("change,said", [
+    ({"units": "K"}, "the new identifier gives units K"),
+    ({"standard_name": "sea_water_temperature"}, "the new identifier gives standard name sea_water_temperature"),
+    ({"no_value": True}, "the new identifier gives no value"),
+    ({"times": 5}, "the new identifier gives only 5 times"),
+    ({"times": 0}, "the new identifier gives only 0 times"),
+])
+def test_after_the_retirement_the_successor_is_still_checked_on_its_own(change, said):
+    _, failures, _ = _successor("temperature_monthly", change, gone=(vd.RETIRING["temperature_monthly"],), today=dt.date(2027, 3, 1))
+    assert any(said in f and f.startswith("temperature_monthly, successor:") for f in failures), failures
+
+
+@pytest.mark.parametrize("key", ["temperature_monthly", "sst_daily"])
+def test_the_comparison_stops_at_yesterday_forecast_days_are_not_compared(key):
+    _, _, client = _successor(key, today=dt.date(2026, 5, 15))
+    assert [c[2]["end"] for c in client.successor_calls] == [dt.date(2026, 5, 14)] * 2
+
+
+def test_the_report_gives_each_identifiers_coverage_and_the_time_of_the_largest_difference(tmp_path, monkeypatch):
+    client = _FakeClient(_values())
+    client.change = {"one_value": 0.3}
+    _, out = _main(tmp_path, monkeypatch, _values(), client=client)
+    r = _report(out)["successor"]["temperature_monthly"]
+    assert (r["old"]["coverage"], r["new"]["coverage"]) == ("2023-11-01 to 2026-10-01", "2024-11-01 to 2026-11-01")
+    text = (out / "summary.md").read_text()
+    assert "| 2023-11-01 to 2026-10-01 |" in text and "| 0.3 | 2024-11-01 |" in text
+
+
+def test_main_reports_the_successor_cases_and_fails_on_them(tmp_path, monkeypatch):
+    client = _FakeClient(_values())
+    client.change = {"units": "K"}
+    code, out = _main(tmp_path, monkeypatch, _values(), client=client)
+    report = _report(out)
+    assert code == 1 and list(report["successor"]) == ["temperature_monthly", "sst_daily"]
+    assert [f for f in report["failures"] if "successor" in f] == [
+        f"{k}, successor: {said}" for k in report["successor"]
+        for said in ("the new identifier gives units K (expected degrees_C)", "units differ (degrees_C, K)")]
+    text = (out / "summary.md").read_text()
+    assert "## Analysis-forecast temperature: the successor identifier (issue #88)" in text
+    assert "- FAIL: sst_daily, successor: the new identifier gives units K" in text
+    new = catalog.get("temperature_monthly").dataset_analysis_forecast
+    assert f"`{new}`" in text and f"`{vd.RETIRING['temperature_monthly']}`" in text and "- FAIL: sst_daily, successor: units differ" in text
+
+
+def test_main_says_every_case_is_as_expected_with_identical_successors(tmp_path, monkeypatch):
+    code, out = _main(tmp_path, monkeypatch, _values())
+    text = (out / "summary.md").read_text()
+    assert code == 0 and "| sst_daily |" in text and "- every case as expected" in text
+
+
+def test_without_the_third_argument_the_successor_cases_do_not_run(tmp_path, monkeypatch):
+    client = _FakeClient(_values())
+    code, out = _main(tmp_path, monkeypatch, _values(), third=False, client=client)
+    assert code == 0 and client.successor_calls == [] and "successor identifier" not in (out / "summary.md").read_text()
+
+
+def test_the_summary_shows_the_measured_differences(tmp_path, monkeypatch):
+    client = _FakeClient(_values())
+    client.change = {"one_value": 0.3}
+    code, out = _main(tmp_path, monkeypatch, _values(), client=client)
+    text = (out / "summary.md").read_text()
+    assert code == 1 and "| temperature_monthly | 24 | 0 | 2024-11-01 | 2026-10-01 | True | 0 | 120 | 0.3 | 2024-11-01 | 0.05 | 0.002083 |" in text
+    assert _report(out)["successor"]["temperature_monthly"]["comparison"]["values_compared"] == 120      # 24 months x 5 sea values
+
+
+def test_the_error_of_a_successor_download_does_not_carry_the_credentials(tmp_path, monkeypatch):
+    class Denied(_FakeClient):
+        def successor_cube(self, variable, kw):
+            raise RuntimeError("denied fixture-user-name fixture-pass-word")
+    code, out = _main(tmp_path, monkeypatch, _values(), client=Denied(_values()))
+    failures = [f for f in _report(out)["failures"] if "successor" in f]
+    assert code == 1 and failures and all("***" in f and "fixture-pass" not in f for f in failures), failures

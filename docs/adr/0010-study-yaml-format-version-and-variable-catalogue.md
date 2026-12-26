@@ -52,7 +52,8 @@ un'unità dichiarata in nessun punto).
   realizza.
 - Il catalogo registra l'id corretto del dataset analysis-forecast giornaliero, diverso da quello che
   `scripts/fetch_copernicus_daily.py` chiama «fallback» e che non esiste nel catalogo Copernicus. *(29/11: con il prodotto `202611`, pubblicato il 24/11, quell'identificativo
-  esiste ed è il successore; quello del catalogo viene ritirato il 12/1/2027, issue #88.)*
+  esiste ed è il successore; quello senza la «p», della versione `202511`, è ritirato il 12/1/2027: il catalogo registra ora il successore,
+  issue #88.)*
 - Lo `study.yaml` di Livorno dichiara ora l'imputazione che il codice applica (`passes: 2`) e il
   contaminante; finché il costruttore del dataset (M1.4) non legge la dichiarazione, un test la tiene
   uguale al codice.
