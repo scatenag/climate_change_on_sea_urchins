@@ -23,6 +23,7 @@ import copy
 import json
 import math
 import re
+import shutil
 import types
 import typing
 from dataclasses import dataclass
@@ -34,7 +35,7 @@ import yaml
 from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 
-from . import analyses, catalog, cu_speciation, glossary, known_truth, panels
+from . import analyses, catalog, cu_speciation, glossary, known_truth, negative_control, panels
 from .dlnm import EXPOSURE_LABELS
 from .panels.theme import unit_text
 from .study_spec import (AnalysisSpec, AnnualSpec, BreaksSpec, CcmEmbeddingSpec, CorrelationsSpec, DlnmSpec, ForecastSpec,
@@ -76,9 +77,10 @@ class Option:
 OPTIONS: tuple[Option, ...] = (
     # every section
     Option(("analysis", "alpha"), GENERAL, "Significance level", "A p value below this is called significant in the texts and "
-           "verdicts of the sections of the results. Three parts stay at "
+           "verdicts of the sections of the results, and it sets their corrections for multiple tests. Two parts stay at "
            f"{known_truth.SIGNIFICANCE:g} in this version: the first result of step 3 (the lagged correlation of the temperature "
-           "anomaly), the verdict on the test series, and the stationarity tests.", "float", AnalysisSpec, "alpha",
+           "anomaly) and the verdict on the test series. The stationarity tests use the conventional 0.05, independent of the "
+           "study's level: the KPSS p is tabulated only between 0.01 and 0.10.", "float", AnalysisSpec, "alpha",
            term="p value"),
     Option(("analysis", "max_lag_months"), GENERAL, "Longest lag tested (months)", "Lags from 0 to this many months are tested, in "
            "the first result of step 3 and in the heatwave analyses; more lags make more tests. The temperature of step 1 starts "
@@ -152,9 +154,13 @@ OPTIONS: tuple[Option, ...] = (
            choices={None: "Not declared",
                     "estimated_from_this_series": "Estimated from this same series",
                     "external": "Known beforehand, independent of these data (an event, a change of method)"}),
-    Option(("response", "source", "control_columns"), "Before / after", "Columns of the negative controls", "The columns of the "
-           "file with the result of the control assays of each measurement; the control value of each measurement is the mean "
-           "of the columns it has.",
+    Option(("response", "source", "control_columns"), "Before / after", "Columns of the negative controls", "Only if each row "
+           "of your file is one assay and some columns hold the result of the negative control of that same assay (organisms in "
+           "clean water, without the contaminant), e.g. % malformed larvae in the control dishes. Do not choose replicates of the "
+           "response, covariates or concentrations. The analysis checks whether the controls drift or jump over the years: a "
+           "change suggests the method, the organisms or the laboratory changed, and that part of a trend of the response may "
+           "come from it. It is a quality check of the assay, not a result about the environment. It needs at least "
+           f"{negative_control.MIN_TRIALS} assays with a control.",
            "multiselect", ResponseCsvSourceSpec, "control_columns", block="negative_control", gated=False,
            term="Negative control"),
     Option(("response", "source", "control_label"), "Before / after", "What the controls measure (optional)", "Shown in the "
@@ -228,6 +234,15 @@ COPPER_CONDITIONS = (
     "sea water of the site; a lower value of the response is worse; its unit is a concentration (for example ug/L); the study "
     "has pH and salinity (step 1) and a split date (Before / after). The alkalinity is a fixed value for Mediterranean surface "
     f"water ({cu_speciation.TA_REF_38 * 1e6:.0f} µmol/kg at salinity 38, scaled with salinity).")
+CONTROLS_CHOSEN = ("The control value of each assay is the mean of the chosen columns it has; an assay with none is left out.")
+# PROVISIONAL, decided by the methodologist on 26/12 (ADR-0025): where Rscript is missing the DLNM options are off with this reason
+R_MISSING = ("it needs R (≥ 4.4) with the packages dlnm and mgcv, which this server does not have; it runs when the app is "
+             "installed on a computer that has them")
+
+
+def _rscript() -> str | None:
+    """Where Rscript is on this server (None: not there). Only whether it exists: the packages are checked by step 3."""
+    return shutil.which("Rscript")
 
 
 def forecast_options(exogenous, n: int) -> list[Option]:
@@ -601,13 +616,15 @@ def _show(slot, messages) -> None:
 
 
 def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str] | None, response: dict | None = None,
-           known_lag: int | None = None, starting: dict | None = None) -> Advanced:
+           known_lag: int | None = None, starting: dict | None = None, column_check=None) -> Advanced:
     """The folded options of step 2, below the questions and above the button that builds the study. `base_study`: the study
     step 2 would write without them (its response may be a stand-in: only the options are checked here); `granularity`: what a
     row of the response holds (None while unanswered); `columns`: the columns of the uploaded file that may hold the controls
     (None for the test series); `response`: the answers that the copper speciation checks (`adverse_direction`, `unit`), when
     given; `known_lag`: the lag of the test series; `starting`: values, by path, that the study step 2 writes already holds in
-    place of the specification's default (the demo's split date): the widgets start from them and only a change is written."""
+    place of the specification's default (the demo's split date): the widgets start from them and only a change is written;
+    `column_check`: for a column of the uploaded file, the first cell the reader would refuse as a number, or None (None
+    while the decimal separator is unanswered)."""
     stored = dict(_stored(ctx))
     starting = starting or {}
     st_get = lambda opt: st.session_state.get(_key(opt.path), stored.get(_key(opt.path),
@@ -624,7 +641,9 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
     forecast_on = bool(st_get(by_path[("analysis", "forecast")])) and bool(candidates)
     states = {s["id"]: s for s in analyses.evaluate(
         listed=listed, granularity=granularity, controls=bool(controls), split_date=split_on, contaminant=contaminant,
-        r_available=True, declared={"forecast"} if forecast_on else set())}
+        r_available=_rscript() is not None, declared={"forecast"} if forecast_on else set())}
+    said_as = lambda reasons: [R_MISSING if r == analyses.R_REASON else r for r in reasons
+                               if r != analyses.DECLARED_REASON.format("forecast")]
     exogenous = [i for i in st_get(by_path[("analysis", "forecast", "exogenous")]) if i in candidates]
     if SCENARIOS_KEY not in st.session_state:
         st.session_state[SCENARIOS_KEY] = int(stored.get(SCENARIOS_KEY, 1))
@@ -643,7 +662,7 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
         if opt.path == ("analysis", "forecast"):
             return None if candidates else ["the study has no variable to regress the response on"]
         if opt.block and opt.gated and states[opt.block]["status"] != "runs":
-            return [r for r in states[opt.block]["reasons"] if r != analyses.DECLARED_REASON.format("forecast")]
+            return said_as(states[opt.block]["reasons"])
         if opt.path[-1] == "offset_degC" and method != "climatology_mmm":
             return []
         if opt.path[-1] in ("value_degC", "source") and opt.path[1] == "thermal_dose" and method != "declared":
@@ -666,10 +685,10 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
                         block = opt.block
                         if block:
                             st.markdown(f"**{analyses.get(block).label}**")
-                            said = [r for r in states[block]["reasons"] if r != analyses.DECLARED_REASON.format("forecast")]
+                            said = said_as(states[block]["reasons"])
                             if states[block]["status"] != "runs" and said:
                                 st.caption("Off for this study: " + "; ".join(said) + ".")
-                            if block == "dlnm":
+                            if block == "dlnm" and states[block]["status"] == "runs":
                                 st.caption("It runs only on a server with R and the packages dlnm and mgcv; step 3 says "
                                            "whether it ran.")
                             if block == "cu_speciation":
@@ -699,6 +718,12 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
                         values[opt.path] = _from_widget(opt, w)
                     except _Bad as e:
                         problems.setdefault(opt.path, []).append(str(e))
+                    if opt.path == ("response", "source", "control_columns") and values.get(opt.path):
+                        st.caption(CONTROLS_CHOSEN)
+                        for c in values[opt.path] if column_check else []:
+                            bad = column_check(c)
+                            if bad:
+                                problems.setdefault(opt.path, []).append(f"Column {c!r} is not numeric: {bad}.")
                     _own_checks(opt, values, problems)
                     if opt.path == ("analysis", "max_lag_months") and known_lag and isinstance(w, int) and w < known_lag:
                         st.warning(f"The longest lag tested ({w}) is below the known lag of the test series ({known_lag}): "

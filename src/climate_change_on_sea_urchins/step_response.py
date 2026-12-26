@@ -250,6 +250,17 @@ def _first_line(text: str) -> str:
     return next((line for line in text.splitlines() if line.strip()), "")
 
 
+def _column_problem(ctx, text: str, fp: str, delimiter: str, decimal: str, column: str) -> str | None:
+    """`response_csv.column_problem`, computed once per file, separators and column (not at every run of the page)."""
+    memo = ctx.data.setdefault("s2_column_problems", {})
+    ck = (fp, delimiter, decimal, column)
+    if ck not in memo:
+        if memo and next(iter(memo))[:3] != ck[:3]:
+            memo.clear()
+        memo[ck] = response_csv.column_problem(text, delimiter, decimal, column)
+    return memo[ck]
+
+
 def _render_upload(ctx, step1: dict):
     """The upload branch. Returns the key of the answers on the page (None while there is nothing to build from)."""
     uploaded = st.file_uploader("CSV file with your measurements", type=["csv"], key="s2_file")
@@ -331,7 +342,9 @@ def _render_upload(ctx, step1: dict):
     taken = {a["date_col"], a["value_col"], a["ci_low"], a["ci_high"]}
     adv = step_advanced.render(ctx, study_dict(step1, stand_in(granularity)), granularity=granularity,
                                columns=[c for c in columns if c not in taken],
-                               response={"adverse_direction": ADVERSE.get(a["adverse"]), "unit": (a["unit"] or "").strip()})
+                               response={"adverse_direction": ADVERSE.get(a["adverse"]), "unit": (a["unit"] or "").strip()},
+                               column_check=(lambda c: _column_problem(ctx, text, fp, DELIMITERS[delim_label], DECIMALS[a["decimal"]], c))
+                               if a["decimal"] else None)
     key = (fp, tuple(sorted((k, v) for k, v in a.items())), adv.key)
     if not st.button("Check the file and build the study"):
         return key
