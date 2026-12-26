@@ -346,3 +346,62 @@ numeri non cambiano (golden master).
   avverso dello studio; se nessuna cella va in quel verso lo si dice («no_association_in_the_adverse_direction»), senza errore.
   Pearson, jackknife e verso inverso sono descrittivi (dopo la selezione). L'effetto minimo rilevabile accompagna ogni cella.
 - **Soglia α** da `analysis.alpha` (default 0.05, il campo di F2), scritta nelle uscite.
+
+### Opzioni avanzate del passo 2 (PROVVISORIE)
+
+Scelte della PR dell'esperienza d'uso (M1.9), da confermare:
+
+- **Dove e come.** Un riquadro chiuso nel passo 2 («Advanced options — defaults are fine for most studies»), sotto le domande e
+  sopra il pulsante che costruisce lo studio, in entrambe le vie (file e serie di prova); dentro, una scheda per le opzioni che valgono
+  per tutte le sezioni e una per ogni sezione della pagina dei risultati (`panels.SECTIONS`) che ne ha, con le opzioni raggruppate per
+  analisi (l'etichetta del registro). Ogni opzione dice nell'aiuto che cosa cambia nei risultati, il predefinito, l'intervallo
+  ammesso e la parola del glossario; il predefinito breve sta anche nell'etichetta.
+- **Una sola fonte.** Predefiniti e intervalli si leggono dai modelli di `study_spec` (nessun numero ripetuto); un test confronta ogni
+  scelta a menu con i valori `Literal` del campo. Si scrivono in `study.yaml` solo i valori diversi dal predefinito: uno studio
+  costruito senza toccarle è identico a quello di prima (verificato da un test), quindi i numeri del motore non cambiano.
+- **Errori.** Le opzioni si validano con `StudySpec` sullo studio che il passo sta per scrivere (con una risposta provvisoria finché
+  le domande non hanno risposta); ogni errore va sotto l'opzione a cui si riferisce (dalla posizione dell'errore), come testo di
+  codice, e lo studio non si costruisce finché ce n'è uno. L'app aggiunge solo i controlli sui nomi digitati (contaminante, etichetta
+  e unità dei controlli, nome dello scenario: gli stessi caratteri del nome e dell'unità della risposta) e sul numero CAS.
+- **Analisi spenta: opzioni disabilitate, non nascoste.** Un'opzione di un'analisi che il registro (`analyses.evaluate`, su ciò che lo
+  studio dichiara) dà spenta resta visibile ma disabilitata, con il motivo una volta sopra il gruppo, e non si scrive: la pagina non
+  cambia forma e dice che cosa servirebbe. Le opzioni che accendono un'analisi (data di cesura, colonne dei controlli, contaminante,
+  forecast) non sono mai disabilitate per questo. **R nel passo 2:** si guarda solo se `Rscript` c'è (`shutil.which`, senza lanciarlo:
+  lanciarlo a ogni esecuzione della pagina costerebbe fino a 120 s). Se non c'è, le opzioni del DLNM sono disabilitate con il motivo
+  (decisione del metodologo del 26/12, sotto); se c'è, restano attive e il passo 3 dice se il DLNM è girato (i pacchetti si
+  verificano lì).
+- **Ritorno dei valori.** I valori restano nella sessione (`ctx.data`), quindi tornano quando il passo si ridisegna (un altro file,
+  l'altra via); senza valori nella sessione si rileggono dallo `study.yaml` della cartella della sessione.
+- **Campi in più rispetto all'elenco del compito**, perché le analisi li leggono: `analysis.max_lag_months`, `responses[].split_date`
+  (senza, la base della cesura non ha senso), `responses[].contaminant` (nome e CAS), `source.control_columns`. La domanda sui
+  controlli negativi, tolta dal piano il 29/11 perché nessuna analisi generica li leggeva, torna qui perché `negative_control` è ora
+  nel motore (24/12); solo con una riga per prova, e fra le colonne del file che non sono data, valore o intervallo. **PROVVISORIO in attesa della conferma esplicita del proprietario** (riapre la decisione del 29/11: nota datata in MILESTONE-M1 M1.15 e in ADR-0017). Le colonne scelte restano, disabilitate, quando l'opzione è spenta (per esempio passando alla serie di prova) e tornano quando si riaccende.
+- **Esclusi:** `imputation` (ADR-0017: nessuna imputazione nel passo 2, confermato dal proprietario il 21/10), `windows` (solo la
+  pipeline di Livorno), la baseline (passo 1).
+- **Limiti dell'interfaccia, non del formato:** al più 3 scenari; la stagione calda come tre mesi consecutivi da un menu; la
+  pre-lisciatura come menu dei valori ammessi; le liste (finestre, scarti, trim) come numeri separati da virgole; gli anni delle analisi
+  annuali come due campi, entrambi o nessuno. Con la serie di prova le opzioni si applicano allo studio che il generatore scrive.
+- **Dopo la rilettura indipendente (26/12).** L'aiuto della soglia α dice quali parti restano a 0,05 in questa versione (primo
+  risultato del passo 3, verdetto della serie di prova, stazionarietà): il comportamento non cambia, la domanda è al proprietario. I
+  numeri digitati si leggono solo se scritti in chiaro e finiti (niente `nan`, `inf`, `1e400`, `1_0`); un numero solo vuole il punto
+  decimale, le liste restano separate da virgole; i valori si riscrivono con 15 cifre significative. Un errore apre il riquadro alla
+  esecuzione successiva e in cima si dice «Sezione › opzione» per ciascuno. Il gruppo della speciazione elenca tutte le condizioni di
+  MILESTONE-M1 §6 e, nella via del file, quelle che le risposte non soddisfano (`cu_speciation.conditions`). Con la serie di prova un
+  ritardo massimo sotto il ritardo noto è segnalato (avviso, non errore).
+- **Decisioni del metodologo per la PR #105 (PROVVISORIO, deciso dal metodologo il 26/12).**
+  (1) *Colonne dei controlli negativi:* restano nella forma della PR (scelta multipla nelle opzioni avanzate, attiva solo con una riga
+  per prova). Aiuto: «Only if each row of your file is one assay and some columns hold the result of the negative control of that
+  same assay (organisms in clean water, without the contaminant), e.g. % malformed larvae in the control dishes. Do not choose
+  replicates of the response, covariates or concentrations. The analysis checks whether the controls drift or jump over the years:
+  a change suggests the method, the organisms or the laboratory changed, and that part of a trend of the response may come from it.
+  It is a quality check of the assay, not a result about the environment. It needs at least N assays with a control», con N letto da
+  `negative_control.MIN_TRIALS`. Con colonne scelte si dice «The control value of each assay is the mean of the chosen columns it
+  has; an assay with none is left out.». Una colonna scelta che non è numerica è rifiutata sotto l'opzione (con la riga e la cella,
+  come le dice il lettore del CSV, `response_csv.column_problem`), appena è scelto il separatore decimale; il lettore la rifiutava
+  già, ma solo alla costruzione dello studio e in cima alla pagina.
+  (2) *Soglia α:* guida le correzioni per test multipli delle analisi; il primo riquadro del passo 3 e il verdetto della serie di
+  prova restano a 0,05 in questa versione (una PR a parte, dopo la #104, li legherà ad α); la stazionarietà resta a 0,05 per
+  decisione, perché il p del KPSS è tabulato solo fra 0,01 e 0,10. L'aiuto lo dice.
+  (3) *DLNM senza R:* se `shutil.which("Rscript")` non trova nulla, le opzioni del DLNM sono disabilitate con il motivo «it needs R
+  (≥ 4.4) with the packages dlnm and mgcv, which this server does not have; it runs when the app is installed on a computer that has
+  them»; con `Rscript` presente il comportamento è quello di prima.
