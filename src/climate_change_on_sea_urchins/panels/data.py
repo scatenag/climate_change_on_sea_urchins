@@ -64,11 +64,14 @@ def provenance(run: dict) -> pd.DataFrame:
         if not m:
             continue
         d, period = m.get("dataset") or {}, (m.get("period") or {}).get("obtained") or {}      # a partial record shows what it has
-        depth = d.get("depth_m")
-        rows.append({"series": m.get("catalog_id", m.get("kind", "—")), "dataset (Copernicus Marine)": d.get("id", "—"),
-                     "version": d.get("version", "—"), "variable": d.get("variable", "—"),
-                     "depth (m)": f"{depth[0]:g}–{depth[1]:g}" if depth else "—",
-                     "from": period.get("start", "—"), "to": period.get("end", "—")})
+        depth, product = d.get("depth_m"), m.get("product")
+        row = {"series": m.get("catalog_id", m.get("kind", "—"))}
+        if product:                       # recorded since ADR-0026: which product, Mediterranean or global, and its grid
+            row.update({"product": product.get("id", "—"), "resolution": product.get("resolution", "—")})
+        row.update({"dataset (Copernicus Marine)": d.get("id", "—"), "version": d.get("version", "—"), "variable": d.get("variable", "—"),
+                    "depth (m)": ("surface" if depth[0] is None else f"{depth[0]:g}–{depth[1]:g}") if depth else "—",
+                    "from": period.get("start", "—"), "to": period.get("end", "—")})
+        rows.append(row)
     return pd.DataFrame(rows)
 
 

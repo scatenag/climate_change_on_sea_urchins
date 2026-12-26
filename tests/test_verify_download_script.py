@@ -27,7 +27,7 @@ def _credentials_to_look_for(monkeypatch):
 
 PISA = ("error: site 'Pisa' (lat 43.72, lon 10.45): the grid cells around it are land in the product (sst_daily); "
         "the nearest sea cell is at lat 43.7, lon 10.3, about 11 km away. Move the site to the sea, or to that cell.")
-SEA = ("error: site 'Mar Nero' (lat 43.0, lon 31.0): no sea cell of the product (sst_daily) within about 111 km. The point is "
+SEA = ("error: site 'Anatolia' (lat 39.0, lon 33.0): no sea cell of the product (sst_daily) within about 111 km. The point is "
        "inland, or in a sea the product does not cover although it lies inside the bounding box of its domain; the "
        "product's land/sea mask cannot tell the two apart (both are non-sea cells), so this check does not choose.")
 
@@ -51,7 +51,7 @@ def test_distance_is_read_from_the_message():
 def _ok_results():
     return {"livorno": {"returncode": 0, "stderr": "", "stdout": "", "seconds": 60.0},
             "pisa": {"returncode": 1, "stderr": PISA, "stdout": "", "seconds": 5.0},
-            "mar_nero": {"returncode": 1, "stderr": SEA, "stdout": "", "seconds": 5.0}}
+            "anatolia": {"returncode": 1, "stderr": SEA, "stdout": "", "seconds": 5.0}}
 
 
 GOOD = {"common_days": 8000, "max_abs_diff": 2e-5}
@@ -65,8 +65,8 @@ def test_a_livorno_difference_above_the_limit_is_flagged():
     assert any("Livorno" in f for f in vd.check(_ok_results(), {"common_days": 8000, "max_abs_diff": 3e-4}))
 
 
-def test_the_black_sea_returning_data_is_flagged():
-    r = _ok_results(); r["mar_nero"].update(returncode=0, stderr="")
+def test_the_inland_point_returning_data_is_flagged():
+    r = _ok_results(); r["anatolia"].update(returncode=0, stderr="")
     assert any("RETURNED DATA" in f for f in vd.check(r, GOOD))
 
 
@@ -77,8 +77,8 @@ def test_pisa_with_the_wrong_distance_or_the_wrong_kind_of_refusal_is_flagged():
     assert any("not as a land cell" in f for f in vd.check(r, GOOD))
 
 
-def test_the_black_sea_with_a_message_that_chooses_is_flagged():
-    r = _ok_results(); r["mar_nero"]["stderr"] = "error: it is outside the area the product covers"
+def test_the_inland_point_with_a_message_that_chooses_is_flagged():
+    r = _ok_results(); r["anatolia"]["stderr"] = "error: it is outside the area the product covers"
     assert any("another message" in f for f in vd.check(r, GOOD))
 
 
@@ -189,8 +189,23 @@ def _fake_run_case(values):
                 name = c.get("reference_column", c["column"])
                 _monthly(folder / f"{c['variable']}.csv", MONTHS, values[name], column=DOWNLOADED.get(name, name))
                 return {**ok, "seconds": {"Temperature": 6.0, "pH": 2.0, "Salinity": 3.0, "O2": 4.0, "CO2": 5.0}[name]}
+        if case in vd.GLOBAL_CASES + vd.GLOBAL_MONTHLY_CASES:
+            _global_series(folder, case)
+            return ok
         return {"returncode": 1, "stderr": PISA if case["name"] == "pisa" else SEA, "stdout": "", "seconds": 1.0}
     return run_case
+
+
+def _global_series(folder, case, value=None, dataset=None):
+    """What ccsu-download-sst writes for a case of the global products: the series (a plausible value unless given) and the
+    manifest naming the dataset (the global one unless given)."""
+    entry = catalog.get(case["variable"])
+    chosen = catalog.source_for(entry, case["lat"], case["lon"])
+    low, high = vd.PLAUSIBLE[case["variable"]]
+    days = pd.date_range("2020-01-01", periods=400, freq="D" if entry.cadence == "P1D" else "MS")
+    csv, manifest = download.series_files(case["variable"])
+    pd.DataFrame({"Datetime": days, entry.column: (low + high) / 2 if value is None else value}).to_csv(folder / csv, index=False)
+    (folder / manifest).write_text(json.dumps({"dataset": {"id": dataset or chosen.dataset_multiyear}, "product": {"id": chosen.product}}))
 
 
 def _inputs(tmp_path):
@@ -433,7 +448,7 @@ def test_checked_outputs_are_published_whether_the_expectations_are_met_or_not(t
     good = _leaking_run_case(b"nothing here")
     def run_case(case, out):
         r = good(case, out)
-        return {**r, "returncode": 0, "stderr": ""} if expected and case["name"] == "mar_nero" else r
+        return {**r, "returncode": 0, "stderr": ""} if expected and case["name"] == "anatolia" else r
     code, output, summary = _published(tmp_path, monkeypatch, run_case)
     assert code == expected and output == "publish=true\n" and summary
 
@@ -563,3 +578,51 @@ def test_without_both_credentials_nothing_is_published(tmp_path, monkeypatch, mi
     monkeypatch.setattr(vd, "run_case", _fake_run_case(_values()))
     assert vd.main([str(tmp_path / "out"), str(tmp_path / "sst.csv")], client=_FakeClient(_values())) == 2
     assert not (tmp_path / "gh_output").exists() and not (tmp_path / "gh_summary").exists()
+
+
+# --- the global products (ADR-0026) -------------------------------------------------------------------------------------
+
+def test_the_global_cases_are_the_black_sea_the_atlantic_and_the_pacific_and_take_the_global_products():
+    assert [(c["name"], c["lat"], c["lon"], c["variable"]) for c in vd.GLOBAL_CASES] == [
+        ("mar_nero", 43.0, 31.0, "sst_daily"), ("atlantico", 38.5, -9.6, "sst_daily"), ("pacifico", 36.6, -122.2, "sst_daily")]
+    assert [c["variable"] for c in vd.GLOBAL_MONTHLY_CASES] == [c["variable"] for c in CASES.values()]
+    for case in vd.GLOBAL_CASES + vd.GLOBAL_MONTHLY_CASES:
+        entry = catalog.get(case["variable"])
+        assert catalog.source_for(entry, case["lat"], case["lon"]) is not entry          # not the Mediterranean product
+    assert ("anatolia", 39.0, 33.0) in [(c["name"], c["lat"], c["lon"]) for c in vd.CASES]
+    assert catalog.source_for(catalog.get("sst_daily"), 39.0, 33.0) is catalog.get("sst_daily")       # inside the box, not excluded
+
+
+@pytest.mark.parametrize("change, expected", [
+    (dict(value=288.15), "outside the plausible"),                                     # left in kelvin
+    (dict(dataset="cmems_mod_med_phy-temp_my_4.2km_P1D-m"), "not from the global dataset"),
+])
+def test_a_global_case_from_the_wrong_dataset_or_in_the_wrong_unit_is_a_failure(tmp_path, change, expected):
+    case = vd.GLOBAL_CASES[2]
+    (tmp_path / case["name"]).mkdir()
+    _global_series(tmp_path / case["name"], case, **change)
+    failures, stats = vd.check_global(case, {"returncode": 0, "stderr": ""}, tmp_path)
+    assert len(failures) == 1 and expected in failures[0] and failures[0].startswith("Pacifico (sst_daily)")
+    _global_series(tmp_path / case["name"], case)
+    assert vd.check_global(case, {"returncode": 0, "stderr": ""}, tmp_path) == ([], {**stats, "min": 16.5, "max": 16.5,
+                                                                                    "dataset": "METOFFICE-GLO-SST-L4-REP-OBS-SST"})
+
+
+def test_a_global_case_that_failed_or_has_too_few_values_is_a_failure(tmp_path):
+    case = vd.GLOBAL_MONTHLY_CASES[1]
+    assert vd.check_global(case, {"returncode": 1, "stderr": "boom"}, tmp_path) == (["Atlantico (ph_monthly): download failed (boom)"], None)
+    (tmp_path / case["name"]).mkdir()
+    _global_series(tmp_path / case["name"], case, value=float("nan"))
+    [failure] = vd.check_global(case, {"returncode": 0, "stderr": ""}, tmp_path)[0]
+    assert "only 0 values" in failure
+
+
+def test_main_runs_the_global_cases_and_the_monthly_ones_only_with_the_third_argument(tmp_path, monkeypatch):
+    code, out = _main(tmp_path, monkeypatch, _values())
+    report = _report(out)
+    assert code == 0 and list(report["global"]) == [c["name"] for c in vd.GLOBAL_CASES + vd.GLOBAL_MONTHLY_CASES]
+    text = (out / "summary.md").read_text()
+    assert "### Global products (ADR-0026)" in text and "| Pacifico (36.6, -122.2) | sst_daily | 0 |" in text
+    assert "`cmems_mod_glo_bgc_my_0.25deg_P1M-m`" in text and "### Anatolia (39.0, 33.0)" in text
+    code, out = _main(tmp_path / "second", monkeypatch, _values(), third=False)
+    assert code == 0 and list(_report(out)["global"]) == [c["name"] for c in vd.GLOBAL_CASES]

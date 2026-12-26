@@ -11,12 +11,16 @@ The catalogue holds names, units and numbers only: no field is executable and no
 (validated models, extra fields refused). It starts with the daily SST, the one variable the
 vertical slice of milestone M1 needs; the monthly variables are added one at a time (M1.8).
 
-Domain (decision D1 of the milestone): the Mediterranean product only. `covers()` tells whether a
-point is inside the product's bounding box; whether the nearest grid cell is sea is checked when
-the data are downloaded (M1.2), not here.
+Domain. Each entry's own fields describe its regional product, the Mediterranean one (decision D1 of the milestone,
+unchanged for every Mediterranean site); `other_sources` lists, in order, the products for the points outside it: one
+global product per variable (ADR-0026, which revises D1). `covers()` tells whether a point is inside a product's bounding
+box; `source_for()` is the one function that chooses the product of a point: the first whose box holds the point and whose
+`excludes` (the seas inside the box that the product does not model) do not. Whether the nearest grid cell is sea is
+checked when the data are downloaded (M1.2), not here: no land/sea mask is read without credentials.
 """
 from __future__ import annotations
 
+import datetime as dt
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,9 +35,10 @@ class _Strict(BaseModel):
 
 
 class Conversion(_Strict):
-    """A named, constant multiplicative conversion from the native unit to the analysis unit."""
+    """A named, constant conversion from the native unit to the analysis unit: value * factor + offset."""
     name: str
     factor: float
+    offset: float = 0.0
 
 
 class Domain(_Strict):
@@ -42,6 +47,25 @@ class Domain(_Strict):
     lat_max: float
     lon_min: float
     lon_max: float
+
+
+class Source(_Strict):
+    """Another product a variable can come from, for the points outside the entry's own domain (ADR-0026). The fields have the
+    meaning of the entry's fields of the same name."""
+    product: str
+    dataset_multiyear: str
+    dataset_analysis_forecast: str | None = None
+    variable: str
+    unit_native: str
+    conversion: Conversion | None = None
+    depth_min_m: float | None
+    depth_max_m: float | None
+    resolution: str
+    domain: Domain
+    excludes: tuple[Domain, ...] = ()
+
+
+SOURCE_FIELDS = tuple(Source.model_fields)
 
 
 class CatalogVariable(_Strict):
@@ -55,12 +79,50 @@ class CatalogVariable(_Strict):
     unit_analysis: str
     conversion: Conversion | None = Field(
         default=None, description="From unit_native to unit_analysis; absent when they are the same.")
-    depth_min_m: float
-    depth_max_m: float
+    depth_min_m: float | None = Field(..., description="None (with depth_max_m) when the product has no depth axis: no depth is requested.")
+    depth_max_m: float | None
+    product: str = Field(..., description="The Copernicus Marine product the datasets belong to.")
+    resolution: str = Field(..., description="The grid spacing, as shown to the user.")
     dataset_multiyear: str = Field(..., description="The reprocessed product, the series' backbone.")
     dataset_analysis_forecast: str | None = Field(
         default=None, description="The product that follows the multiyear one in time, if any.")
     domain: Domain
+    excludes: tuple[Domain, ...] = Field(default=(), description="Boxes inside the domain that the product does not cover.")
+    other_sources: tuple[Source, ...] = Field(default=(), description="The products for the points outside this one, in order.")
+
+# ── the products for the rest of the world (ADR-0026) ─────────────────────────────────────────────────────────────────────
+# Every value below was read from the public Copernicus Marine catalogue on 2026-12-25 with copernicusmarine 2.3.0
+# (`copernicusmarine.describe`, no credentials): ids, variable, unit, depth levels, grid spacing, latitude and longitude range.
+# The time coverage is never written here: it is read from the same catalogue when it is needed (download.Coverage).
+
+# The seas inside the Mediterranean products' bounding box that those products do not model; Copernicus serves them with other
+# regional products (Black Sea, Iberia-Biscay-Ireland). A point there takes the global product. PROVISIONAL (ADR-0026): boxes
+# drawn wide on the side of the global product (the head of the Gulf of Saros, east of 26.7 E, falls in the first).
+MED_EXCLUDES = (
+    Domain(lat_min=40.0, lat_max=46.0, lon_min=26.7, lon_max=36.3),      # Sea of Marmara and Black Sea
+    Domain(lat_min=42.0, lat_max=46.0, lon_min=-6.0, lon_max=-1.0),      # Bay of Biscay
+)
+# The global grids cover every longitude (the last column, 179.92 or 179.75 E, is next to the first, 180 W): the box is written
+# -180 to 180. The models stop at 80 S (their first row), the OSTIA analysis at 89.975 S and N.
+GLOBAL_MODEL_DOMAIN = Domain(lat_min=-80.0, lat_max=90.0, lon_min=-180.0, lon_max=180.0)
+OSTIA_DOMAIN = Domain(lat_min=-89.9749984741211, lat_max=89.9749984741211, lon_min=-180.0, lon_max=180.0)
+KELVIN_TO_CELSIUS = Conversion(name="analysed_sst from kelvin (K) to degrees Celsius (°C = K - 273.15)", factor=1.0, offset=-273.15)
+PA_TO_UATM = Conversion(name="spco2 from pascal (Pa) to µatm (1 atm = 101325 Pa)", factor=1e6 / 101325)
+
+# Daily SST: the OSTIA reprocessed analysis (Met Office), a satellite L4 product, 0.05 degrees. Its variable is the foundation
+# temperature (free of the daily warming of the surface), in kelvin; it has no depth axis. The near-real-time OSTIA follows it.
+OSTIA_SST = Source(
+    product="SST_GLO_SST_L4_REP_OBSERVATIONS_010_011", dataset_multiyear="METOFFICE-GLO-SST-L4-REP-OBS-SST",
+    dataset_analysis_forecast="METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2", variable="analysed_sst", unit_native="K",
+    conversion=KELVIN_TO_CELSIUS, depth_min_m=None, depth_max_m=None, resolution="0.05° (about 5.5 km)", domain=OSTIA_DOMAIN)
+# Monthly physics: the global ocean reanalysis (GLORYS12), 1/12 degree; the 0-10 m levels are 0.49 to 9.57 m (8 levels).
+GLOBAL_PHY_MONTHLY = dict(product="GLOBAL_MULTIYEAR_PHY_001_030", dataset_multiyear="cmems_mod_glo_phy_my_0.083deg_P1M-m",
+                          depth_min_m=0.0, depth_max_m=10.0, resolution="1/12° (about 9 km)", domain=GLOBAL_MODEL_DOMAIN)
+# Monthly biogeochemistry: the global hindcast (PISCES), 0.25 degree; the 0-10 m levels are 0.51 to 9.82 m (8 levels).
+GLOBAL_BGC_MONTHLY = dict(product="GLOBAL_MULTIYEAR_BGC_001_029", dataset_multiyear="cmems_mod_glo_bgc_my_0.25deg_P1M-m",
+                          depth_min_m=0.0, depth_max_m=10.0, resolution="0.25° (about 28 km)", domain=GLOBAL_MODEL_DOMAIN)
+MED_PHY = dict(product="MEDSEA_MULTIYEAR_PHY_006_004", resolution="1/24° (about 4.2 km)", excludes=MED_EXCLUDES)
+MED_BGC = dict(product="MEDSEA_MULTIYEAR_BGC_006_008", resolution="1/24° (about 4.2 km)", excludes=MED_EXCLUDES)
 
 
 CATALOG: dict[str, CatalogVariable] = {
@@ -85,6 +147,8 @@ CATALOG: dict[str, CatalogVariable] = {
             # catalogue on 2026-10-08 (the analysis-forecast product extends further west).
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-6.0, lon_max=36.29166793823242),
+            **MED_PHY,
+            other_sources=(OSTIA_SST,),
         ),
         # The monthly variables are the ones scripts/fetch_copernicus.py downloads for Livorno: the mean over the sea cells
         # of the box and over depth 0-10 m of the multiyear product (tests/test_monthly_variable.py keeps them equal).
@@ -106,6 +170,8 @@ CATALOG: dict[str, CatalogVariable] = {
             # The physics product's domain, read from the Copernicus catalogue for this dataset, 2026-11-28.
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-6.0, lon_max=36.29166793823242),
+            **MED_PHY,
+            other_sources=(Source(**GLOBAL_PHY_MONTHLY, variable="thetao", unit_native="degC", dataset_analysis_forecast="cmems_mod_glo_phy-thetao_anfc_0.083deg_P1M-m"),),
         ),
         CatalogVariable(
             id="ph_monthly",
@@ -124,6 +190,8 @@ CATALOG: dict[str, CatalogVariable] = {
             # physics product's (lon -5.54 against -6.0).
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-5.541666507720947, lon_max=36.29166793823242),
+            **MED_BGC,
+            other_sources=(Source(**GLOBAL_BGC_MONTHLY, variable="ph", unit_native="1", dataset_analysis_forecast="cmems_mod_glo_bgc-car_anfc_0.25deg_P1M-m"),),
         ),
         CatalogVariable(
             id="salinity_monthly",
@@ -141,6 +209,8 @@ CATALOG: dict[str, CatalogVariable] = {
             # The physics product's box, the same as the temperature's (read from the Copernicus catalogue on 2026-11-20).
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-6.0, lon_max=36.29166793823242),
+            **MED_PHY,
+            other_sources=(Source(**GLOBAL_PHY_MONTHLY, variable="so", unit_native="0.001", dataset_analysis_forecast="cmems_mod_glo_phy-so_anfc_0.083deg_P1M-m"),),
         ),
         CatalogVariable(
             id="o2_monthly",
@@ -158,6 +228,8 @@ CATALOG: dict[str, CatalogVariable] = {
             # The biogeochemical product's box, the same as the pH's (read from the Copernicus catalogue on 2026-11-20).
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-5.541666507720947, lon_max=36.29166793823242),
+            **MED_BGC,
+            other_sources=(Source(**GLOBAL_BGC_MONTHLY, variable="o2", unit_native="mmol m-3", dataset_analysis_forecast="cmems_mod_glo_bgc-bio_anfc_0.25deg_P1M-m"),),
         ),
         CatalogVariable(
             id="co2_monthly",
@@ -170,7 +242,7 @@ CATALOG: dict[str, CatalogVariable] = {
             # associate with pascal); the analyses use microatmospheres. config.CO2_PA_TO_UATM is the same constant (a test keeps them equal).
             unit_native="Pa",
             unit_analysis="µatm",
-            conversion=Conversion(name="spco2 from pascal (Pa) to µatm (1 atm = 101325 Pa)", factor=1e6 / 101325),
+            conversion=PA_TO_UATM,
             # A surface variable: the product has no depth coordinate, and scripts/fetch_copernicus.py asks for depth 0-10 m all the same.
             depth_min_m=0.0,
             depth_max_m=10.0,
@@ -178,6 +250,8 @@ CATALOG: dict[str, CatalogVariable] = {
             dataset_analysis_forecast="cmems_mod_med_bgc-co2_anfc_4.2km_P1M-m",
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-5.541666507720947, lon_max=36.29166793823242),
+            **MED_BGC,
+            other_sources=(Source(**{**GLOBAL_BGC_MONTHLY, "depth_min_m": None, "depth_max_m": None}, variable="spco2", unit_native="Pa", conversion=PA_TO_UATM, dataset_analysis_forecast="cmems_mod_glo_bgc-co2_anfc_0.25deg_P1M-m"),),
         ),
     ]
 }
@@ -205,3 +279,30 @@ def covers(variable: CatalogVariable, lat: float, lon: float) -> bool:
     """Whether the point lies inside the product's bounding box."""
     d = variable.domain
     return d.lat_min <= lat <= d.lat_max and d.lon_min <= lon <= d.lon_max
+
+
+def wrap_longitude(lon: float) -> float:
+    """The longitude in -180 to 180 (a point clicked on a copy of the world, or written 0 to 360)."""
+    return lon if -180.0 <= lon <= 180.0 else (lon + 180.0) % 360.0 - 180.0
+
+
+def sources(variable: CatalogVariable) -> list[CatalogVariable]:
+    """The products of the entry in order, each as an entry: the entry itself (its own product), then one entry for each of
+    `other_sources`, with that product's fields and no other sources."""
+    return [variable] + [variable.model_copy(update={**{f: getattr(s, f) for f in SOURCE_FIELDS}, "other_sources": ()})
+                         for s in variable.other_sources]
+
+
+def _excluded(variable: CatalogVariable, lat: float, lon: float) -> bool:
+    return any(d.lat_min <= lat <= d.lat_max and d.lon_min <= lon <= d.lon_max for d in variable.excludes)
+
+
+def source_for(variable: CatalogVariable, lat: float, lon: float) -> CatalogVariable | None:
+    """The product a point takes (ADR-0026), as an entry (the entry itself when its own product covers the point): the first of
+    `sources()` whose box holds the point outside its `excludes`; None when none does. Whether the grid cell is sea is not known
+    here: the download checks it and names the nearest sea cell."""
+    lon = wrap_longitude(lon)
+    for candidate in sources(variable):
+        if covers(candidate, lat, lon) and not _excluded(candidate, lat, lon):
+            return candidate
+    return None

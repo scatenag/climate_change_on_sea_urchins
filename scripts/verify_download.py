@@ -10,8 +10,14 @@ Writes nothing in the repository: everything goes under the output directory giv
 Three cases, with the outcomes the milestone expects:
   - Livorno: a series that equals data/sst_daily.csv on the days both have a value (max |diff| < 1e-4 degC);
   - Pisa, a land cell near the coast: refused as a land cell, the nearest sea cell about ten km away;
-  - the Black Sea, inside the domain's bounding box: refused with the message that does not choose between
-    an inland point and a sea the product does not cover; if it returns data, that is a failure to report.
+  - Anatolia, inland but inside the Mediterranean products' bounding box: refused with the message that does not choose
+    between an inland point and a sea the product does not cover; if it returns data, that is a failure to report.
+    (Until ADR-0026 this case was the Black Sea, which now takes the global product: it is one of the cases below.)
+Three cases of the global products (ADR-0026), each a daily SST from 2020: the Black Sea (inside the Mediterranean box, a sea
+those products do not model), the Atlantic off Lisbon, the Pacific off Monterey. Each must come from the global dataset that
+catalog.source_for names for the point (the manifest says which), with values inside a plausible range in the unit of the
+analyses (only a gross error fails: a unit left in kelvin or pascal, another variable); with the third argument, the five
+monthly variables at the Atlantic point the same way.
 More cases when a third argument is given (milestone M1.8): each monthly variable of the catalogue (temperature 0-10 m, pH,
 salinity, oxygen, CO2),
 downloaded for Livorno with `--variable`, against its column of data/env_copernicus.csv on the months both have, in two intervals
@@ -49,8 +55,20 @@ import publish_check  # noqa: E402  (a script next to this one)
 CASES = [
     dict(name="livorno", label="Livorno", lat=43.4278, lon=10.3956, start="2003-01-01"),
     dict(name="pisa", label="Pisa", lat=43.72, lon=10.45, start="2020-01-01"),
-    dict(name="mar_nero", label="Mar Nero", lat=43.0, lon=31.0, start="2020-01-01"),
+    dict(name="anatolia", label="Anatolia", lat=39.0, lon=33.0, start="2020-01-01"),
 ]
+# The global products (ADR-0026): points the Mediterranean products do not serve.
+ATLANTIC, PACIFIC = (38.5, -9.6), (36.6, -122.2)          # off Lisbon, off Monterey: open sea at every grid of the products
+GLOBAL_CASES = [
+    dict(name="mar_nero", label="Mar Nero", lat=43.0, lon=31.0, start="2020-01-01", variable="sst_daily"),
+    dict(name="atlantico", label="Atlantico", lat=ATLANTIC[0], lon=ATLANTIC[1], start="2020-01-01", variable="sst_daily"),
+    dict(name="pacifico", label="Pacifico", lat=PACIFIC[0], lon=PACIFIC[1], start="2020-01-01", variable="sst_daily"),
+]
+# Plausible values at those points, in the unit of the analyses: wide, they only stop a gross error (a unit left in kelvin or
+# pascal, another variable). PROVISIONAL (ADR-0026).
+PLAUSIBLE = {"sst_daily": (-2.0, 35.0), "temperature_monthly": (-2.0, 35.0), "salinity_monthly": (30.0, 40.0),
+             "ph_monthly": (7.7, 8.4), "o2_monthly": (150.0, 400.0), "co2_monthly": (200.0, 600.0)}
+MIN_VALUES = {"P1D": 365, "P1M": 12}
 MAX_DIFF = 1e-4
 MIN_COMMON_MONTHS = 12
 PISA_KM = (5, 25)
@@ -74,6 +92,10 @@ MONTHLY_CASES = {
     "co2": dict(name="co2_livorno", label="Livorno", lat=43.4278, lon=10.3956, start="2003-01-01", variable="co2_monthly", column="CO2",
                 max_diff_after=100.0),
 }
+
+# with the third argument, each monthly variable at the Atlantic point, from its global product (ADR-0026)
+GLOBAL_MONTHLY_CASES = [dict(name=f"{key}_atlantico", label="Atlantico", lat=ATLANTIC[0], lon=ATLANTIC[1], start="2020-01-01",
+                             variable=case["variable"]) for key, case in MONTHLY_CASES.items()]
 
 
 # the first month of data/env_copernicus.csv written by scripts/fetch_copernicus_update.py; the earlier ones come from one
@@ -261,12 +283,39 @@ def check(results: dict, livorno_cmp: dict | None) -> list[str]:
         failures.append(f"Pisa: refused, but not as a land cell ({P['stderr'].strip()[:300]})")
     elif km is None or not PISA_KM[0] <= km <= PISA_KM[1]:
         failures.append(f"Pisa: nearest sea cell at {km} km, expected about ten (between {PISA_KM[0]} and {PISA_KM[1]})")
-    B = results["mar_nero"]
+    B = results["anatolia"]
     if B["returncode"] == 0:
-        failures.append("Mar Nero: RETURNED DATA instead of being refused")
+        failures.append("Anatolia: RETURNED DATA instead of being refused")
     elif "inland, or in a sea the product does not cover" not in B["stderr"]:
-        failures.append(f"Mar Nero: refused, but with another message ({B['stderr'].strip()[:300]})")
+        failures.append(f"Anatolia: refused, but with another message ({B['stderr'].strip()[:300]})")
     return failures
+
+
+def check_global(case: dict, result: dict, out: Path) -> tuple[list[str], dict | None]:
+    """A case of the global products (ADR-0026): the failures, and what was downloaded (dataset, product, values). It must have
+    come from the global dataset catalog.source_for names for the point, with enough values, all inside the plausible range."""
+    what = f"{case['label']} ({case['variable']})"
+    if result["returncode"] != 0:
+        return [f"{what}: download failed ({result['stderr'].strip()[:300]})"], None
+    entry = catalog.get(case["variable"])
+    expected = catalog.source_for(entry, case["lat"], case["lon"])
+    csv_name, manifest_name = download.series_files(case["variable"])
+    folder = out / case["name"]
+    manifest = json.loads((folder / manifest_name).read_text())
+    values = pd.read_csv(folder / csv_name)[entry.column]
+    low, high = PLAUSIBLE[case["variable"]]
+    stats = {"dataset": manifest["dataset"]["id"], "product": manifest["product"]["id"], "with_value": int(values.notna().sum()),
+             "missing": int(values.isna().sum()), "min": float(values.min()) if values.notna().any() else None,
+             "max": float(values.max()) if values.notna().any() else None, "plausible": [low, high]}
+    failures = []
+    if expected is entry or stats["dataset"] != expected.dataset_multiyear:
+        failures.append(f"{what}: downloaded from {stats['dataset']}, not from the global dataset {expected.dataset_multiyear}")
+    if stats["with_value"] < MIN_VALUES[entry.cadence]:
+        failures.append(f"{what}: only {stats['with_value']} values (at least {MIN_VALUES[entry.cadence]})")
+    elif not (low <= stats["min"] and stats["max"] <= high):
+        failures.append(f"{what}: values from {stats['min']:.4g} to {stats['max']:.4g}, outside the plausible {low} to {high} "
+                        f"{entry.unit_analysis}")
+    return failures, stats
 
 
 def check_monthly(case: dict, result: dict, cmp: dict | None) -> list[str]:
@@ -289,10 +338,10 @@ def check_monthly(case: dict, result: dict, cmp: dict | None) -> list[str]:
 
 
 def summary(results: dict, livorno_cmp, failures: list[str], monthly: dict | None = None,
-            two_means: dict | None = None, about: dict | None = None) -> str:
-    L, P, B = results["livorno"], results["pisa"], results["mar_nero"]
+            two_means: dict | None = None, about: dict | None = None, global_stats: dict | None = None) -> str:
+    L, P, B = results["livorno"], results["pisa"], results["anatolia"]
     lines = ["## Download check (M1.2)", "", "| Case | Exit | Seconds |", "|---|---|---|"]
-    for k, label in (("livorno", "Livorno"), ("pisa", "Pisa"), ("mar_nero", "Mar Nero")):
+    for k, label in (("livorno", "Livorno"), ("pisa", "Pisa"), ("anatolia", "Anatolia")):
         lines.append(f"| {label} | {results[k]['returncode']} | {results[k]['seconds']} |")
     lines += ["", "### Livorno against `data/sst_daily.csv`"]
     if livorno_cmp:
@@ -319,8 +368,22 @@ def summary(results: dict, livorno_cmp, failures: list[str], monthly: dict | Non
                       f"downloaded series ends {whole['downloaded_end']}",
                   f"- download time: **{results[key]['seconds']} s**"]
     lines += two_means_summary(two_means or {}, about or {})
+    if global_stats:
+        lines += ["", "### Global products (ADR-0026)", "",
+                  "| Case | Variable | Exit | Seconds | Dataset | Product | With a value | Missing | Min | Max | Plausible |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for case in GLOBAL_CASES + GLOBAL_MONTHLY_CASES:
+            if case["name"] not in global_stats:
+                continue
+            st, r = global_stats[case["name"]], results[case["name"]]
+            cells = (["-"] * 7 if st is None else
+                     [f"`{st['dataset']}`", st["product"], str(st["with_value"]), str(st["missing"]),
+                      "-" if st["min"] is None else f"{st['min']:.4g}", "-" if st["max"] is None else f"{st['max']:.4g}",
+                      f"{st['plausible'][0]} to {st['plausible'][1]}"])
+            lines.append(f"| {case['label']} ({case['lat']}, {case['lon']}) | {case['variable']} | {r['returncode']} | {r['seconds']} | "
+                         + " | ".join(cells) + " |")
     lines += ["", "### Pisa (43.72, 10.45)", "```", (P["stderr"] or P["stdout"]).strip(), "```",
-              "", "### Mar Nero (43.0, 31.0)", "```", (B["stderr"] or B["stdout"]).strip(), "```", "",
+              "", "### Anatolia (39.0, 33.0)", "```", (B["stderr"] or B["stdout"]).strip(), "```", "",
               "### Outcome", ""]
     lines += [f"- FAIL: {f}" for f in failures] if failures else ["- every case as expected"]
     return "\n".join(lines) + "\n"
@@ -333,6 +396,8 @@ def main(argv=None, client=None) -> int:
     monthly_reference = Path(argv[2]) if len(argv) > 2 else None
     out.mkdir(parents=True, exist_ok=True)
     results = {c["name"]: run_case(c, out) for c in CASES}
+    global_cases = GLOBAL_CASES + (GLOBAL_MONTHLY_CASES if monthly_reference is not None else [])
+    results.update({c["name"]: run_case(c, out) for c in global_cases})
     monthly = {}
     if monthly_reference is not None:
         for key, case in MONTHLY_CASES.items():
@@ -345,6 +410,10 @@ def main(argv=None, client=None) -> int:
     if results["livorno"]["returncode"] == 0 and csv.exists():
         livorno_cmp = compare_series(csv, reference)
     failures = check(results, livorno_cmp)
+    global_stats = {}
+    for case in global_cases:
+        found, global_stats[case["name"]] = check_global(case, results[case["name"]], out)
+        failures += found
     for key, case in MONTHLY_CASES.items():
         if key in monthly:
             failures += check_monthly(case, results[key], monthly[key])
@@ -380,11 +449,12 @@ def main(argv=None, client=None) -> int:
         off = two_means[key][-1]["max_abs"]
         if off is not None and off >= MAX_DIFF:
             failures.append(f"{case['column']}: the grid does not give the downloaded series (max |diff| {off:.3g})")
-    text = summary(results, livorno_cmp, failures, monthly, two_means, about)
+    text = summary(results, livorno_cmp, failures, monthly, two_means, about, global_stats)
     (out / "summary.md").write_text(text)
     (out / "summary.json").write_text(json.dumps(
         {"livorno": livorno_cmp, "monthly": monthly, "two_means": two_means, "two_means_about": about, "seconds": {k: v["seconds"] for k, v in results.items()},
-         "pisa_message": results["pisa"]["stderr"].strip(), "mar_nero_message": results["mar_nero"]["stderr"].strip(),
+         "pisa_message": results["pisa"]["stderr"].strip(), "anatolia_message": results["anatolia"]["stderr"].strip(),
+         "global": global_stats,
          "failures": failures}, indent=2))
     # The credentials must not be anywhere in the outputs: nothing leaves the runner before this check.
     if not publish_check.allow_publication([out], [credentials.username, credentials.password]):

@@ -11,9 +11,11 @@ The logic here works on a `Cube` (a numpy block of values) obtained from a `clie
 `CopernicusClient`, is a thin adapter to the Copernicus toolbox, imported only when used; tests and the
 CI provide their own client, because the CI has neither copernicusmarine nor xarray.
 
-A site that cannot work is refused with the reason, before any multi-day download: outside the
-catalogue's domain; a land cell (the nearest sea cell is named); a point inside the domain's bounding box
-but in no sea the product covers. A day without data stays missing: no interpolation (a missing day makes
+The product comes from `catalog.source_for`: the Mediterranean one for a Mediterranean site, the global one elsewhere
+(ADR-0026); the manifest names the one used (`dataset`, and `product` with its resolution). A site that cannot work is
+refused with the reason, before any multi-day download: outside the domain of every product of the variable; a land cell (the
+nearest sea cell is named: the site is never moved for the user, provisional, ADR-0026); a point inside the product's bounding
+box but in no sea the product covers. A day without data stays missing: no interpolation (a missing day makes
 the month missing, decision of 2026-10-03; the dataset builder applies it, M1.4).
 
 The update job keeps its own script (scripts/fetch_copernicus_daily.py) until it moves to ccsu-run-study
@@ -239,13 +241,27 @@ def _site_problem(probe: Cube, site, variable: CatalogVariable) -> str | None:
 
 # ── the download ─────────────────────────────────────────────────────────────────────────────────
 
-def _daily_series(cube: Cube, start: dt.date, end: dt.date) -> pd.Series:
-    """Spatial mean per depth, then the mean over depth (as scripts/fetch_copernicus_daily.py does); a day
-    without any value is NaN, never filled."""
+def _factors(variable) -> tuple[float, float]:
+    """(factor, offset) of the catalogue's conversion of the entry; (1, 0) without one."""
+    c = variable.conversion
+    return (1.0, 0.0) if c is None else (c.factor, c.offset)
+
+
+def _converted(values: np.ndarray, factor: float, offset: float) -> np.ndarray:
+    """The catalogue's conversion, applied here and in no other place: value * factor + offset (without a conversion the values
+    are returned as they are)."""
+    if factor != 1.0:
+        values = values * factor
+    return values + offset if offset else values
+
+
+def _daily_series(cube: Cube, start: dt.date, end: dt.date, factor: float = 1.0, offset: float = 0.0) -> pd.Series:
+    """Spatial mean per depth, then the mean over depth (as scripts/fetch_copernicus_daily.py does), then the catalogue's
+    conversion; a day without any value is NaN, never filled."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)        # all-NaN slices are the missing days
         per_depth = np.nanmean(cube.values, axis=(2, 3))
-        daily = np.nanmean(per_depth, axis=1)
+        daily = _converted(np.nanmean(per_depth, axis=1), factor, offset)
     s = pd.Series(daily, index=pd.DatetimeIndex(cube.times.astype("datetime64[ns]")))
     return s.reindex(pd.date_range(start, end, freq="D"))
 
@@ -257,16 +273,23 @@ def _package_version() -> str:
         return "unknown"
 
 
+def outside_message(variable: CatalogVariable) -> str:
+    """The domains of every product of the variable, for the message that refuses a point none of them covers."""
+    return "; ".join(f"{s.product}: lat {s.domain.lat_min:.2f} to {s.domain.lat_max:.2f}, lon {s.domain.lon_min:.2f} to "
+                     f"{s.domain.lon_max:.2f}" for s in catalog.sources(variable))
+
+
 def _open_product(site, variable: CatalogVariable, *, start, end, credentials: Credentials, client: Client, unit: str):
-    """What both kinds of download check before the long request: the credentials, the site inside the domain, the start and
-    the end against the product's coverage, and one first step (a day or a month) to refuse a site that cannot work.
-    Returns the coverage, the last date obtained, the version and the box."""
+    """What both kinds of download check before the long request: the credentials, the product of the site
+    (`catalog.source_for`), the start and the end against the product's coverage, and one first step (a day or a month) to
+    refuse a site that cannot work. Returns the entry of the product used, the coverage, the last date obtained, the version
+    and the box."""
     _check_credentials(credentials)
-    d = variable.domain
-    if not catalog.covers(variable, site.lat, site.lon):
-        raise SiteError(
-            f"site {site.name!r} (lat {site.lat}, lon {site.lon}) is outside the domain of the "
-            f"{variable.id!r} product (lat {d.lat_min:.2f} to {d.lat_max:.2f}, lon {d.lon_min:.2f} to {d.lon_max:.2f}).")
+    chosen = catalog.source_for(variable, site.lat, site.lon)
+    if chosen is None:
+        raise SiteError(f"site {site.name!r} (lat {site.lat}, lon {site.lon}) is outside the domain of every product of "
+                        f"{variable.id!r} ({outside_message(variable)}).")
+    variable = chosen
     coverage = _call(lambda: client.coverage_of(variable), credentials, "reading the product's coverage")
     if start < coverage.start:
         raise DownloadError(f"the period starts on {start}, before the product's first {unit} {coverage.start}.")
@@ -292,7 +315,7 @@ def _open_product(site, variable: CatalogVariable, *, start, end, credentials: C
         problem = _site_problem(probe, site, variable)
         if problem:
             raise SiteError(problem)
-    return coverage, obtained_end, ver, box
+    return variable, coverage, obtained_end, ver, box
 
 
 def _manifest_head(variable, site, coverage, start, end, obtained_end, versions) -> dict:
@@ -300,6 +323,8 @@ def _manifest_head(variable, site, coverage, start, end, obtained_end, versions)
         "catalog_id": variable.id,
         "dataset": {"id": variable.dataset_multiyear, "version": coverage.version,
                     "variable": variable.variable, "depth_m": [variable.depth_min_m, variable.depth_max_m]},
+        "product": {"id": variable.product, "resolution": variable.resolution, "unit_native": variable.unit_native,
+                    "first_day": coverage.start.isoformat()},
         "site": {"id": site.id, "name": site.name, "lat": site.lat, "lon": site.lon, "bbox_delta": site.bbox_delta},
         "period": {
             "requested": {"start": start.isoformat(), "end": end.isoformat() if end else None},
@@ -318,18 +343,19 @@ def fetch_daily_sst(site, *, start: dt.date, end: dt.date | None = None, credent
     `end` beyond it is cut there, and both are recorded in the manifest."""
     now = now or (lambda: dt.datetime.now(dt.timezone.utc))
     variable = catalog.get(catalog_id)
-    coverage, obtained_end, ver, box = _open_product(site, variable, start=start, end=end, credentials=credentials,
-                                                     client=client, unit="day")
+    variable, coverage, obtained_end, ver, box = _open_product(site, variable, start=start, end=end, credentials=credentials,
+                                                               client=client, unit="day")
     cube = _call(lambda: client.subset(variable, start=start, end=obtained_end, credentials=credentials,
                                        dataset_version=ver, **box),
                  credentials, "downloading the series")
-    series = _daily_series(cube, start, obtained_end)
+    series = _daily_series(cube, start, obtained_end, *_factors(variable))
     missing = [x.date().isoformat() for x in series.index[series.isna()]]
     sea = _sea_cells(cube)
     versions = {"climate_change_on_sea_urchins": _package_version()}
     versions.update(getattr(client, "versions", lambda: {})())
 
     manifest = {"format": 1, "kind": "daily_sst", **_manifest_head(variable, site, coverage, start, end, obtained_end, versions),
+                "conversion": _conversion_record(variable),
                 "cells": {"in_box": int(sea.size), "sea_with_data": int(sea.sum())},
                 "n_days": int(len(series)),
                 "missing_days": {"count": len(missing), "days": missing[:MAX_LISTED_MISSING_DAYS],
@@ -340,13 +366,18 @@ def fetch_daily_sst(site, *, start: dt.date, end: dt.date | None = None, credent
     return Result(series=df, manifest=manifest)
 
 
-def _monthly_series(cube: Cube, start: dt.date, end: dt.date, factor: float) -> pd.Series:
+def _conversion_record(variable) -> dict | None:
+    """The conversion as the manifest records it (the offset only when there is one)."""
+    return None if variable.conversion is None else variable.conversion.model_dump(exclude_defaults=True)
+
+
+def _monthly_series(cube: Cube, start: dt.date, end: dt.date, factor: float, offset: float = 0.0) -> pd.Series:
     """Spatial mean per depth, then the mean over depth, for each month; a month without any value is NaN, never filled; the
     catalogue's conversion is applied here, once."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         per_depth = np.nanmean(cube.values, axis=(2, 3))
-        monthly = np.nanmean(per_depth, axis=1) * factor
+        monthly = _converted(np.nanmean(per_depth, axis=1), factor, offset)
     index = pd.DatetimeIndex(cube.times.astype("datetime64[M]").astype("datetime64[ns]"))
     if index.duplicated().any():
         raise DownloadError(f"the product returned more than one time in {index[index.duplicated()][0]:%Y-%m}: it is not a monthly series")
@@ -364,13 +395,12 @@ def fetch_monthly(site, *, catalog_id: str, start: dt.date, end: dt.date | None 
         raise DownloadError(f"{catalog_id!r} is not a monthly variable")
     first = start.replace(day=1)
     last = None if end is None else end.replace(day=1)
-    coverage, obtained_end, ver, box = _open_product(site, variable, start=first, end=last, credentials=credentials,
-                                                     client=client, unit="month")
+    variable, coverage, obtained_end, ver, box = _open_product(site, variable, start=first, end=last, credentials=credentials,
+                                                               client=client, unit="month")
     cube = _call(lambda: client.subset(variable, start=first, end=obtained_end, credentials=credentials,
                                        dataset_version=ver, **box),
                  credentials, "downloading the series")
-    factor = variable.conversion.factor if variable.conversion else 1.0
-    series = _monthly_series(cube, first, obtained_end, factor)
+    series = _monthly_series(cube, first, obtained_end, *_factors(variable))
     missing = [x.strftime("%Y-%m") for x in series.index[series.isna()]]
     sea = _sea_cells(cube)
     versions = {"climate_change_on_sea_urchins": _package_version()}
@@ -378,7 +408,7 @@ def fetch_monthly(site, *, catalog_id: str, start: dt.date, end: dt.date | None 
     head = _manifest_head(variable, site, coverage, first, end, obtained_end, versions)
     head["period"]["requested"]["start"] = start.isoformat()
     manifest = {"format": 1, "kind": "monthly_variable", **head,
-                "conversion": None if variable.conversion is None else {"name": variable.conversion.name, "factor": variable.conversion.factor},
+                "conversion": _conversion_record(variable),
                 "cells": {"in_box": int(sea.size), "sea_with_data": int(sea.sum())},
                 "n_months": int(len(series)),
                 "missing_months": {"count": len(missing), "months": missing[:MAX_LISTED_MISSING_DAYS],
@@ -495,4 +525,4 @@ def main(argv: list[str] | None = None, client: Client | None = None) -> None:
     m = result.manifest
     n, missing, what = (m["n_days"], m["missing_days"]["count"], "days") if "n_days" in m else (m["n_months"], m["missing_months"]["count"], "months")
     print(f"{n} {what} {m['period']['obtained']['start']} to {m['period']['obtained']['end']}, "
-          f"{missing} missing; written to {paths['csv']} and {paths['manifest']}")
+          f"{missing} missing, from {m['dataset']['id']} ({m['product']['id']}); written to {paths['csv']} and {paths['manifest']}")

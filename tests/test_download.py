@@ -124,7 +124,9 @@ def test_toolbox_error_is_still_informative():
 
 # --- the site: outside the domain, land cell, outside the product ----------------------------------
 
-def test_a_site_outside_the_catalogue_domain_is_refused_before_any_request():
+def test_a_site_outside_the_catalogue_domain_is_refused_before_any_request(monkeypatch):
+    # since ADR-0026 Cape Town takes the global product (tests/test_world_coverage.py): here the entry keeps its own product only
+    monkeypatch.setitem(catalog.CATALOG, "sst_daily", catalog.get("sst_daily").model_copy(update={"other_sources": ()}))
     client = FakeClient()
     cape_town = SiteSpec(id="c", lat=-33.9, lon=18.4, name="Cape Town", bbox_delta=0.1)
     with pytest.raises(SiteError, match=r"Cape Town.*outside"):

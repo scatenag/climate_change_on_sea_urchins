@@ -1,0 +1,96 @@
+# 0026 — L'oceano di tutto il mondo nel catalogo: il prodotto mediterraneo prima, uno globale per il resto
+
+**Richiesta del proprietario (25/12/2026), che rivede la decisione D1 di M1** («Solo Mediterraneo … coordinate fuori copertura
+rifiutate al passo 1»): «sarebbe bello supportasse tutto il mondo». Le scelte tecniche marcate **PROVVISORIA** sono dell'assistente e
+attendono il proprietario. Reversibile; **nessun numero di Livorno cambia**: per ogni punto del Mediterraneo dataset, variabili,
+profondità, unità e valori sono quelli di prima (golden master senza deriva; i test delle voci mediterranee restano).
+
+## Contesto
+
+Il catalogo (`catalog.py`) aveva per ogni variabile un solo prodotto, quello mediterraneo di Livorno (MEDSEA, 1/24°); un punto fuori
+dal suo riquadro era rifiutato al passo 1, nel download e nel file di studio. Copernicus Marine pubblica per le stesse grandezze
+prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servono solo i loro identificativi, le unità e i domini.
+
+## Decisione
+
+- **Ogni voce del catalogo ha una lista ordinata di prodotti.** I campi della voce restano quelli del prodotto mediterraneo, invariati;
+  `other_sources` aggiunge il prodotto globale. La voce porta anche `product` (l'identificativo del prodotto Copernicus) e
+  `resolution` (il passo della griglia, come lo legge l'utente). Valori letti dal catalogo pubblico Copernicus il **25/12/2026** con
+  `copernicusmarine.describe` 2.3.0, **senza credenziali** (copertura temporale letta lo stesso giorno, non scritta nel codice: la si
+  legge sempre dal catalogo quando serve):
+
+  | Voce | Mediterraneo (invariato) | Globale | Passo | Primo giorno (25/12) | Unità nativa | Profondità |
+  |---|---|---|---|---|---|---|
+  | `sst_daily` | `cmems_mod_med_phy-temp_my_4.2km_P1D-m` (MEDSEA_MULTIYEAR_PHY_006_004) | `METOFFICE-GLO-SST-L4-REP-OBS-SST` (SST_GLO_SST_L4_REP_OBSERVATIONS_010_011, OSTIA), poi `METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2` | 0.05° | 1981-10-01 (fino al 2026-06-30) | K | nessun asse (temperatura di fondazione) |
+  | `temperature_monthly` | `cmems_mod_med_phy-temp_my_4.2km_P1M-m` | `cmems_mod_glo_phy_my_0.083deg_P1M-m` (GLOBAL_MULTIYEAR_PHY_001_030), poi `cmems_mod_glo_phy-thetao_anfc_0.083deg_P1M-m` | 1/12° | 1993-01 | °C | 0–10 m (8 livelli, 0.49–9.57 m) |
+  | `salinity_monthly` | `cmems_mod_med_phy-sal_my_4.2km_P1M-m` | stesso dataset, `so`; poi `cmems_mod_glo_phy-so_anfc_0.083deg_P1M-m` | 1/12° | 1993-01 | 1e-3 | 0–10 m |
+  | `ph_monthly` | `cmems_mod_med_bgc-car_my_4.2km_P1M-m` (MEDSEA_MULTIYEAR_BGC_006_008) | `cmems_mod_glo_bgc_my_0.25deg_P1M-m` (GLOBAL_MULTIYEAR_BGC_001_029), poi `cmems_mod_glo_bgc-car_anfc_0.25deg_P1M-m` | 0.25° | 1993-01 | 1 | 0–10 m (8 livelli, 0.51–9.82 m) |
+  | `o2_monthly` | `cmems_mod_med_bgc-bio_my_4.2km_P1M-m` | stesso dataset, `o2`; poi `cmems_mod_glo_bgc-bio_anfc_0.25deg_P1M-m` | 0.25° | 1993-01 | mmol m-3 | 0–10 m |
+  | `co2_monthly` | `cmems_mod_med_bgc-co2_my_4.2km_P1M-m` | stesso dataset, `spco2`; poi `cmems_mod_glo_bgc-co2_anfc_0.25deg_P1M-m` | 0.25° | 1993-01 | Pa | nessun asse |
+
+  Il prodotto mediterraneo comincia nel 1987 (fisica) e nel 1999 (biogeochimica). Il dataset multiyear della fisica globale arriva oggi
+  a 2026-10, quello della biogeochimica a 2026-10, OSTIA a 2026-06-30.
+- **Conversioni nominate in un punto solo.** `Conversion` ha ora anche `offset` (valore × fattore + offset): `KELVIN_TO_CELSIUS`
+  (fattore 1, offset −273.15) per OSTIA; `PA_TO_UATM` è la stessa costante del CO₂ mediterraneo, ora condivisa dalle due voci. Il
+  download le applica in `download._converted`, dopo la media, e una sola volta; senza conversione i valori non sono toccati (nessuna
+  moltiplicazione per 1 né somma di 0 nel percorso mediterraneo della SST). Il manifest registra la conversione (l'offset solo se c'è).
+- **Una sola funzione sceglie il prodotto**: `catalog.source_for(voce, lat, lon)` dà il primo prodotto il cui riquadro contiene il punto
+  e i cui `excludes` non lo contengono, o `None`. La longitudine è riportata a −180…180 (`wrap_longitude`, come fa la mappa): un clic su
+  un'altra copia del mondo è lo stesso punto. I domini globali sono scritti −180…180 in longitudine (le griglie si chiudono su sé
+  stesse), −80…90 in latitudine per i modelli, ±89.975 per OSTIA. `covers()` resta com'era: dice solo il riquadro del prodotto della voce.
+- **PROVVISORIA: due mari esclusi dal riquadro mediterraneo** (`MED_EXCLUDES`), perché quel riquadro contiene mari che il prodotto non
+  modella e che Copernicus serve con altri prodotti regionali: Mar di Marmara e Mar Nero (lat 40.0–46.0, lon 26.7–36.3) e Golfo di
+  Biscaglia (lat 42.0–46.0, lon −6.0 – −1.0). Un punto lì prende il prodotto globale. I riquadri sono larghi dalla parte del globale
+  (il fondo del Golfo di Saros, a est di 26.7° E, cade nel primo e prende il globale: si perde la risoluzione, non il dato). Non si
+  legge una maschera terra/mare: per leggerla servono le credenziali. Fuori da questi due, dentro il riquadro, resta la regola di prima
+  (un lago o un punto interno: il download lo rifiuta con il messaggio che non sceglie fra «interno» e «mare non coperto»).
+- **PROVVISORIA: un punto su terra non si sposta.** Il download, come prima, lo rifiuta e nomina la cella di mare più vicina e la sua
+  distanza (anche con il prodotto globale); il passo 1 lo dice sotto la mappa. Spostarlo da sé cambierebbe il sito senza dirlo.
+- **PROVVISORIA: la scatola resta di 0.1°.** Sulla griglia di 0.25° della biogeochimica globale contiene al più una cella per asse; se
+  non ne contiene nessuna, il toolbox prende la cella più vicina al bordo sud-ovest della scatola (entro circa 0.15° dal sito). Sulla
+  griglia di 0.05° di OSTIA ne contiene 4×4.
+- **Download e provenienza.** `download._open_product` usa il prodotto di `source_for`; il manifest della serie dice in `dataset` il
+  dataset usato e in `product` identificativo, passo della griglia, unità nativa e primo giorno del prodotto; `ccsu-download-sst` lo
+  stampa; `run.json` porta i manifest come prima; la pagina dei risultati (provenienza) ha le colonne prodotto e passo. Il file di
+  studio (formato 2) ha il campo facoltativo `environment[].dataset`: l'app lo scrive con il dataset da cui viene la serie, e il
+  caricamento rifiuta un dataset diverso da quello che il catalogo prende per il sito (schema rigenerato).
+- **Come prima, solo il prodotto multiyear** (scelta provvisoria di ADR-0021, ora anche per i globali): l'analysis-forecast è nel
+  catalogo ma non si scarica. Per un sito globale la SST finisce quindi oggi al 2026-06-30, cinque mesi prima di quella mediterranea.
+- **Passo 1.** La mappa mostra il mondo (zoom 2): il riquadro mediterraneo evidenziato, i due mari esclusi tratteggiati, il limite
+  di 80° S dei modelli. Per il punto scelto, una frase per variabile: prodotto (mediterraneo o globale), dataset, passo, profondità e
+  primo giorno (letto dal catalogo, una volta per sessione e dataset). **La baseline si controlla sul primo giorno della SST di quel
+  punto** (ADR-0016: almeno 10 anni; ADR-0024): con OSTIA 1991–2020 si può (primo anno intero 1982); una variabile mensile il cui
+  prodotto comincia dopo il primo anno della baseline (il globale nel 1993) lo dice nella sua frase: i mesi prima resteranno senza
+  valore, come già diceva la nota del download; nulla si accorcia in silenzio.
+- **PROVVISORIA: cosa le analisi assumono e un sito del mondo può non rispettare** si dice al passo 1, dalle note del registro
+  (`analyses.py`, ADR-0020): fuori dal Mediterraneo la speciazione del rame usa un'alcalinità mediterranea; nell'emisfero sud l'analisi
+  SEA ed effetti misti usa le stagioni dell'emisfero nord (la batteria di robustezza, dopo F1, prende i tre mesi più caldi della
+  climatologia della baseline). La frase si costruisce dalle note del registro, e segue i loro cambiamenti. Le analisi non cambiano: se spegnerle
+  o adattarle lo decide il proprietario.
+- **Verifica sul servizio vero** (`scripts/verify_download.py`, lanciata dal proprietario): il caso del Mar Nero diventa un caso del
+  prodotto globale; al suo posto, per il messaggio che non sceglie, un punto interno dentro il riquadro (Anatolia, 39.0° N 33.0° E);
+  in più l'Atlantico al largo di Lisbona (38.5, −9.6) e il Pacifico al largo di Monterey (36.6, −122.2), SST dal 2020, e con il terzo
+  argomento le cinque variabili mensili nel punto atlantico. Ognuno deve venire dal dataset globale che `source_for` indica e avere
+  valori in un intervallo plausibile nell'unità delle analisi (**PROVVISORIO**: largo, ferma solo un errore grossolano come un'unità
+  rimasta in kelvin o in pascal).
+
+## Alternative
+
+- **Mostrare sulla mappa solo il Mediterraneo** (l'alternativa «peggiore» del proprietario): non serve, i prodotti globali esistono.
+- **Un prodotto globale per tutti, anche nel Mediterraneo**: cambierebbe i dati e i numeri di Livorno e peggiorerebbe la risoluzione.
+- **Leggere la maschera terra/mare** per scegliere il prodotto: servono le credenziali, e il passo 1 sceglie prima di averle.
+- **Ripiegare sul globale quando il download mediterraneo rifiuta il punto**: la scelta si vedrebbe solo dopo il download, e la frase
+  del passo 1 direbbe un prodotto e se ne userebbe un altro.
+- **Spostare il punto di terra sulla cella di mare più vicina**: cambia il sito senza che l'utente lo scelga.
+
+## Conseguenze
+
+- Un sito in qualunque mare fra 80° S e 90° N ha tutte le variabili; a sud di 80° S solo la SST. Il dato globale è più grossolano
+  (fino a 0.25°, circa 28 km) e la sua SST è un prodotto satellitare (temperatura di fondazione), non il modello 0–5 m del
+  Mediterraneo: un sito può avere variabili da prodotti diversi (per esempio a ovest di −5.54° la fisica mediterranea e la
+  biogeochimica globale), e la pagina lo dice variabile per variabile.
+- Le scelte del codice fatte per il Mediterraneo restano finché il proprietario non decide (alcalinità della speciazione, stagioni
+  dell'emisfero nord): sono dette all'utente.
+- Per i prodotti globali **non c'è ancora una verifica sul servizio vero**: la danno i casi nuovi di `verify_download.yml`.
+- Il dataset analysis-forecast OSTIA e quelli globali non sono usati (come per il Mediterraneo); il ritiro di versioni (#88) li
+  riguarderà allo stesso modo.
