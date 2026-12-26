@@ -21,7 +21,10 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
+import types
+import typing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,11 +34,12 @@ import yaml
 from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 
-from . import analyses, catalog, glossary, panels
+from . import analyses, catalog, cu_speciation, glossary, known_truth, panels
 from .dlnm import EXPOSURE_LABELS
+from .panels.theme import unit_text
 from .study_spec import (AnalysisSpec, AnnualSpec, BreaksSpec, CcmEmbeddingSpec, CorrelationsSpec, DlnmSpec, ForecastSpec,
-                         MhwLagsSpec, ResponseCsvSourceSpec, ResponseSpec, SeaSpec, StudySpec, ThermalDoseSpec,
-                         ThermalThresholdMMM)
+                         MhwLagsSpec, ResponseCsvSourceSpec, ResponseSourceSpec, ResponseSpec, SeaSpec, StudySpec,
+                         ThermalDoseSpec, ThermalThresholdDeclared, ThermalThresholdMMM)
 
 EXPANDER = "Advanced options — defaults are fine for most studies"
 VALUES_KEY = "advanced"                 # in ctx.data: the values of the widgets, by key
@@ -46,7 +50,11 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
           "December")
 FROM_CLIMATOLOGY = "From the climatology (the three warmest months of the baseline)"
 _CAS = re.compile(r"\d{2,7}-\d{2}-\d")
-_TAGS = {"csv", "google_sheet", "declared", "climatology_mmm"}      # discriminator tags pydantic puts in an error's location
+_FLOAT = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")      # a number as people write it: no "_", no nan or inf
+_INT = re.compile(r"[+-]?\d+")
+# the discriminator values pydantic puts in an error's location, read from the models
+_TAGS = {v for m, f in ((ResponseSourceSpec, "type"), (ResponseCsvSourceSpec, "type"), (ThermalThresholdMMM, "method"),
+                        (ThermalThresholdDeclared, "method")) for v in typing.get_args(m.model_fields[f].annotation)}
 
 
 @dataclass(frozen=True)
@@ -68,15 +76,19 @@ class Option:
 OPTIONS: tuple[Option, ...] = (
     # every section
     Option(("analysis", "alpha"), GENERAL, "Significance level", "A p value below this is called significant in the texts and "
-           "verdicts of every section.", "float", AnalysisSpec, "alpha", term="p value"),
+           "verdicts of the sections of the results. Three parts stay at "
+           f"{known_truth.SIGNIFICANCE:g} in this version: the first result of step 3 (the lagged correlation of the temperature "
+           "anomaly), the verdict on the test series, and the stationarity tests.", "float", AnalysisSpec, "alpha",
+           term="p value"),
     Option(("analysis", "max_lag_months"), GENERAL, "Longest lag tested (months)", "Lags from 0 to this many months are tested, in "
-           "the first result of step 3 and in the heatwave analyses; more lags make more tests.", "int", AnalysisSpec,
-           "max_lag_months", term="Lag"),
+           "the first result of step 3 and in the heatwave analyses; more lags make more tests. The temperature of step 1 starts "
+           f"early enough for lags up to {AnalysisSpec().max_lag_months} months: a longer lag removes pairs at the start.", "int",
+           AnalysisSpec, "max_lag_months", term="Lag"),
     Option(("analysis", "seed"), GENERAL, "Seed of the random steps", "The same seed gives the same bootstrap, surrogates and "
            "machine-learning results; another seed shows how much they move by chance.", "int", AnalysisSpec, "seed"),
     # Time series
     Option(("analysis", "decomposition"), "Time series", "Seasonal decomposition model", "How the seasonal cycle is separated "
-           "from the trend of each series.", "choice", AnalysisSpec, "decomposition", block="timeseries",
+           "from the trend of each series; it also changes the trends whose correlations the Correlations section shows.", "choice", AnalysisSpec, "decomposition", block="timeseries",
            term="Seasonal decomposition",
            choices={"additive": "Additive: the seasonal cycle adds the same amount every year",
                     "multiplicative": "Multiplicative: the seasonal cycle grows with the level (only for values above 0)"}),
@@ -126,7 +138,7 @@ OPTIONS: tuple[Option, ...] = (
     Option(("analysis", "dlnm", "var_df"), "Heatwaves and response", "DLNM: degrees of freedom of the exposure", "How curved the "
            "effect of the exposure size may be.", "int", DlnmSpec, "var_df", block="dlnm", term="DLNM"),
     Option(("analysis", "dlnm", "lag_df"), "Heatwaves and response", "DLNM: degrees of freedom over the lags", "How curved the "
-           "effect over the lags may be; 3 gives a parabola, 4 or more a cubic curve.", "int", DlnmSpec, "lag_df", block="dlnm",
+           "effect over the lags may be: 3 gives a parabola, 4 or more a piecewise cubic spline.", "int", DlnmSpec, "lag_df", block="dlnm",
            term="DLNM"),
     Option(("analysis", "dlnm", "surrogates"), "Heatwaves and response", "DLNM: time shifts of the exposure", "More shifts make "
            "the p value finer and the analysis slower.", "int", DlnmSpec, "surrogates", block="dlnm", term="DLNM"),
@@ -141,7 +153,8 @@ OPTIONS: tuple[Option, ...] = (
                     "estimated_from_this_series": "Estimated from this same series",
                     "external": "Known beforehand, independent of these data (an event, a change of method)"}),
     Option(("response", "source", "control_columns"), "Before / after", "Columns of the negative controls", "The columns of the "
-           "file with the result of the control assays of each measurement; the value of a measurement is their mean.",
+           "file with the result of the control assays of each measurement; the control value of each measurement is the mean "
+           "of the columns it has.",
            "multiselect", ResponseCsvSourceSpec, "control_columns", block="negative_control", gated=False,
            term="Negative control"),
     Option(("response", "source", "control_label"), "Before / after", "What the controls measure (optional)", "Shown in the "
@@ -189,7 +202,7 @@ OPTIONS: tuple[Option, ...] = (
            "response is about, for example copper; the copper speciation needs it.", "text", None, None, block="cu_speciation",
            gated=False, term="Copper speciation"),
     Option(("response", "contaminant", "cas"), "Regime shift", "CAS number of the contaminant (optional)", "For example "
-           "7440-50-8 for copper.", "text", None, None, block="cu_speciation", gated=False),
+           f"{analyses.COPPER_CAS} for copper.", "text", None, None, block="cu_speciation", gated=False),
     Option(("response", "assay_water"), "Regime shift", "Water the assays were run in", "The copper speciation runs only with "
            "natural sea water of the site, whose pH is then the pH of the assays.", "choice", ResponseSpec, "assay_water",
            block="cu_speciation", term="Copper speciation",
@@ -209,6 +222,12 @@ OPTIONS: tuple[Option, ...] = (
            "int", ForecastSpec, "horizon_years", block="forecast"),
 )
 SCENARIOS_KEY = PREFIX + "forecast_scenarios"
+ERRORS_KEY = "advanced_errors"          # in ctx.data: how many problems the last run showed (the box opens when there are)
+COPPER_CONDITIONS = (
+    f"It runs only when all of these hold: the contaminant is copper (CAS {analyses.COPPER_CAS}); the assays were run in natural "
+    "sea water of the site; a lower value of the response is worse; its unit is a concentration (for example ug/L); the study "
+    "has pH and salinity (step 1) and a split date (Before / after). The alkalinity is a fixed value for Mediterranean surface "
+    f"water ({cu_speciation.TA_REF_38 * 1e6:.0f} µmol/kg at salinity 38, scaled with salinity).")
 
 
 def forecast_options(exogenous, n: int) -> list[Option]:
@@ -222,7 +241,8 @@ def forecast_options(exogenous, n: int) -> list[Option]:
         for cid in exogenous:
             v = catalog.get(cid)
             out.append(Option(("analysis", "forecast", "scenarios", i, "deltas_per_decade", cid), "Forecast",
-                              f"Scenario {i + 1}: change of {v.label} per decade ({v.unit_analysis})",
+                              f"Scenario {i + 1}: change of {v.label} per decade"
+                              + (f" ({unit_text(v.unit_analysis)})" if unit_text(v.unit_analysis) else ""),
                               "From the recent monthly climatology of the variable.", "number_text", None, None, block="forecast"))
     return out
 
@@ -323,9 +343,9 @@ def _to_widget(opt: Option, value):
     if k == "presmooth":
         return _options_words(opt)[_presmooth_choices().index(value)]
     if k in ("text", "number_text", "int_text"):
-        return "" if value is None else (f"{value:g}" if isinstance(value, float) else str(value))
+        return "" if value is None else (format(value, ".15g") if isinstance(value, float) else str(value))
     if k in ("numbers", "ints"):
-        return ", ".join(f"{x:g}" for x in value)
+        return ", ".join(format(x, ".15g") for x in value)
     if k == "multiselect":
         return list(value or [])
     if k == "checkbox":
@@ -346,22 +366,32 @@ def _from_widget(opt: Option, w):
     if k == "text":
         return (w or "").strip() or None
     if k in ("number_text", "int_text"):
-        t = (w or "").strip().replace(",", ".") if k == "number_text" else (w or "").strip()
+        t = (w or "").strip()
         if not t:
             return None
-        try:
-            return float(t) if k == "number_text" else int(t)
-        except ValueError:
-            raise _Bad("Write a number." if k == "number_text" else "Write a whole number (a year).") from None
+        if k == "number_text" and "," in t:
+            raise _Bad("Use a point for the decimals (for example 24.5).")
+        v = _number(t, whole=k == "int_text")
+        if v is None:
+            raise _Bad("Write a number." if k == "number_text" else "Write a whole number (a year).")
+        return v
     if k == "multiselect":
         return list(w or []) or None
     if k in ("numbers", "ints"):
-        try:
-            return [(int if k == "ints" else float)(x.strip()) for x in (w or "").split(",") if x.strip()]
-        except ValueError:
+        out = [_number(x.strip(), whole=k == "ints") for x in (w or "").split(",") if x.strip()]
+        if None in out:
             raise _Bad("Write numbers separated by commas" + (" (whole numbers)." if k == "ints" else ", with a point for "
-                                                              "the decimals.")) from None
+                                                              "the decimals."))
+        return out
     return w
+
+
+def _number(t: str, *, whole: bool):
+    """A finite number written plainly (digits, a point, an exponent), or None."""
+    if not (_INT if whole else _FLOAT).fullmatch(t):
+        return None
+    v = int(t) if whole else float(t)
+    return v if whole or math.isfinite(v) else None
 
 
 def _key(path) -> str:
@@ -551,7 +581,10 @@ def _widget(opt: Option, stored: dict, disabled: bool, choices=None):
         return st.selectbox(label, _options_words(opt), key=key, help=helptext, disabled=disabled)
     if k == "multiselect":
         options = list(choices or [])
-        st.session_state[key] = [v for v in st.session_state[key] if v in options]
+        if disabled:                        # kept as they are, greyed out: they come back when the option is on again
+            options += [v for v in st.session_state[key] if v not in options]
+        else:
+            st.session_state[key] = [v for v in st.session_state[key] if v in options]
         return st.multiselect(label, options, key=key, help=helptext, disabled=disabled,
                               format_func=(lambda i: catalog.get(i).label) if opt.path[:2] == ("analysis", "forecast") else str)
     if k == "checkbox":
@@ -566,11 +599,13 @@ def _show(slot, messages) -> None:
             st.code(m, language=None)            # a message can quote a typed value: as code, never as Markdown
 
 
-def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str] | None) -> Advanced:
+def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str] | None, response: dict | None = None,
+           known_lag: int | None = None) -> Advanced:
     """The folded options of step 2, below the questions and above the button that builds the study. `base_study`: the study
     step 2 would write without them (its response may be a stand-in: only the options are checked here); `granularity`: what a
     row of the response holds (None while unanswered); `columns`: the columns of the uploaded file that may hold the controls
-    (None for the test series)."""
+    (None for the test series); `response`: the answers that the copper speciation checks (`adverse_direction`, `unit`), when
+    given; `known_lag`: the lag of the test series."""
     stored = dict(_stored(ctx))
     st_get = lambda opt: st.session_state.get(_key(opt.path), stored.get(_key(opt.path), _to_widget(opt, default_of(opt))))
     by_path = {o.path: o for o in OPTIONS}
@@ -613,7 +648,7 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
 
     values, problems, slots = {}, {}, {}
     sections = [GENERAL] + [s for s in panels.SECTIONS if any(o.section == s for o in options)]
-    with st.expander(EXPANDER, expanded=False):
+    with st.expander(EXPANDER, expanded=bool(ctx.data.get(ERRORS_KEY))):      # open when the last run left an error in it
         st.caption("Each option says what it changes in the results and its default. An option of an analysis that is off for "
                    "this study is greyed out, with the reason, and is not written into the study; only the options you change "
                    "are written.")
@@ -633,14 +668,20 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
                             if block == "dlnm":
                                 st.caption("It runs only on a server with R and the packages dlnm and mgcv; step 3 says "
                                            "whether it ran.")
+                            if block == "cu_speciation":
+                                st.caption(COPPER_CONDITIONS)
+                                if response and response.get("adverse_direction") and response.get("unit"):
+                                    water = _from_widget(by_path[("response", "assay_water")],
+                                                         st_get(by_path[("response", "assay_water")]))
+                                    missing = cu_speciation.conditions(types.SimpleNamespace(**response, assay_water=water))
+                                    if missing:
+                                        st.caption("With your answers it would not run: " + "; ".join(missing) + ".")
                     if opt.path[:3] == ("analysis", "forecast", "scenarios") and opt.path[-1] == "name":
                         if opt.path[3] == 0:
                             st.selectbox("Number of scenarios", list(range(1, MAX_SCENARIOS + 1)), key=SCENARIOS_KEY,
                                          disabled=not forecast_on, help="Persistence and trend continuation are always added "
                                          "as references.")
-                    if opt.path == ("response", "source", "control_columns") and reasons is None:
-                        w = _widget(opt, stored, False, choices=columns)
-                    elif opt.path == ("analysis", "forecast", "exogenous"):
+                    if opt.path == ("analysis", "forecast", "exogenous"):
                         w = _widget(opt, stored, reasons is not None, choices=candidates)
                     else:
                         w = _widget(opt, stored, reasons is not None, choices=columns)
@@ -655,6 +696,9 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
                     except _Bad as e:
                         problems.setdefault(opt.path, []).append(str(e))
                     _own_checks(opt, values, problems)
+                    if opt.path == ("analysis", "max_lag_months") and known_lag and isinstance(w, int) and w < known_lag:
+                        st.warning(f"The longest lag tested ({w}) is below the known lag of the test series ({known_lag}): "
+                                   "step 3 cannot find it.")
     stored[SCENARIOS_KEY] = int(st.session_state[SCENARIOS_KEY])
     ctx.data[VALUES_KEY] = stored
     enabled = lambda o: off_reasons(o) is None
@@ -667,9 +711,18 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
     except ValidationError as e:
         for path, msgs in place_errors([o for o in options if enabled(o)], e).items():
             problems.setdefault(path, []).extend(msgs)
+    by_path_all = {o.path: o for o in options}
+    named = [f"{by_path_all[p].section} › {by_path_all[p].label}" for p in problems if p in slots]
+    with top.container():
+        if named:
+            st.error("Not accepted, see under each: " + "; ".join(named) + ".", icon="⚠️")
+        if problems.get(None):
+            _show(st.empty(), problems[None])
     for path, msgs in problems.items():
-        _show(slots.get(path, top) if path is not None else top, msgs)
-    return Advanced(ov, sum(len(m) for m in problems.values()))
+        if path in slots:
+            _show(slots[path], msgs)
+    ctx.data[ERRORS_KEY] = sum(len(m) for m in problems.values())
+    return Advanced(ov, ctx.data[ERRORS_KEY])
 
 
 def _own_checks(opt: Option, values: dict, problems: dict) -> None:
@@ -683,7 +736,7 @@ def _own_checks(opt: Option, values: dict, problems: dict) -> None:
     if not isinstance(v, str):
         return
     if last == "cas" and not _CAS.fullmatch(v):
-        problems.setdefault(opt.path, []).append("A CAS number is written like 7440-50-8.")
+        problems.setdefault(opt.path, []).append(f"A CAS number is written like {analyses.COPPER_CAS}.")
     elif last in ("name", "control_label") and not step_response._LABEL.fullmatch(v):
         problems.setdefault(opt.path, []).append("Use letters, digits, spaces and . , ' ( ) - only, up to 60 characters.")
     elif last == "control_unit" and not step_response._UNIT.fullmatch(v):

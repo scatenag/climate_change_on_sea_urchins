@@ -183,7 +183,8 @@ def _render_test(ctx, step1: dict):
     lag = st.number_input("Lag (months)", value=3, step=1, key="s2_lag",
                           help="How many months the response follows the temperature anomaly: not 0, not a multiple of 12.")
     share = st.slider("Share of the variance that comes from the temperature", 0.0, 1.0, 0.5, 0.05, key="s2_share")
-    adv = step_advanced.render(ctx, study_dict(step1, stand_in("per_trial")), granularity="per_trial", columns=None)
+    adv = step_advanced.render(ctx, study_dict(step1, stand_in("per_trial")), granularity="per_trial", columns=None,
+                               known_lag=int(lag))
     key = ("test", int(seed), int(lag), float(share), adv.key)
     if st.button("Generate the test series"):
         ctx.data.pop("step2", None)
@@ -329,7 +330,8 @@ def _render_upload(ctx, step1: dict):
     granularity = ROWS[a["rows"]] if a["rows"] else None
     taken = {a["date_col"], a["value_col"], a["ci_low"], a["ci_high"]}
     adv = step_advanced.render(ctx, study_dict(step1, stand_in(granularity)), granularity=granularity,
-                               columns=[c for c in columns if c not in taken])
+                               columns=[c for c in columns if c not in taken],
+                               response={"adverse_direction": ADVERSE.get(a["adverse"]), "unit": (a["unit"] or "").strip()})
     key = (fp, tuple(sorted((k, v) for k, v in a.items())), adv.key)
     if not st.button("Check the file and build the study"):
         return key
