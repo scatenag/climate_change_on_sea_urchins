@@ -112,12 +112,15 @@ MIN_YEARS = 15      # with trim 0.15, about 10 candidate years are left
 METRICS = ("composite_zscore_4_descriptors", "total_mhw_days_only")
 
 
-def annual_table(frames) -> pd.DataFrame:
-    """The complete years of the study (study_frames.complete_years) with every descriptor as a column, also when the site
-    had no heatwave at all and the dataset's annual table is empty: then the counts are 0 and the intensities missing."""
-    from .study_frames import complete_years
-    ann = frames.mhw_annual if "year" in frames.mhw_annual.columns else pd.DataFrame({"year": pd.Series(dtype=int)})
-    out = complete_years(ann, frames.sst_daily)
+def annual_table(frames, start_month: int) -> pd.DataFrame:
+    """The complete heatwave years of the study, from `start_month` (study_frames.annual_by_heatwave_year and
+    complete_years), with every descriptor as a column, also when the site had no heatwave at all: then the counts are 0 and
+    the intensities missing."""
+    from .study_frames import annual_by_heatwave_year, complete_years
+    ann = annual_by_heatwave_year(frames.events, start_month)
+    if "year" not in ann.columns:
+        ann = pd.DataFrame({"year": pd.Series(dtype=int)})
+    out = complete_years(ann, frames.sst_daily, start_month)
     for c in DESCRIPTOR_COLS:
         if c not in out.columns:
             out[c] = 0.0 if c != "max_intensity" else np.nan
@@ -132,10 +135,12 @@ def run_in_study(run):
     days), instead of the pipeline's fixed ranges. The same two metrics, neither primary; a Bonferroni p over the two is
     reported next to each. In the composite a year without an event has no maximum intensity: its mean is over the three
     other descriptors. Bootstrap draws from `analysis.breaks.bootstrap`, seed from `analysis.seed`. With
-    `analysis.annual.years` declared, only the complete years within it."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    `analysis.annual.years` declared, only the complete years within it. The years are heatwave years
+    (`study_frames.heatwave_year_start`), each named by the year it starts in."""
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, year_label, year_note
     alpha, declared = run.spec.analysis.alpha, run.spec.analysis.annual.years
-    ann = annual_table(run.frames).set_index("year")
+    start, basis = run.year_start
+    ann = annual_table(run.frames, start).set_index("year")
     if declared is not None:
         ann = ann.loc[(ann.index >= declared[0]) & (ann.index <= declared[1])]
     if len(ann) < MIN_YEARS:
@@ -145,7 +150,7 @@ def run_in_study(run):
     if not (ann["total_mhw_days"] > 0).any():
         raise AnalysisNotApplicable(f"no heatwave in the {len(ann)} complete years: the annual series is 0 in every year")
     lo, hi = int(ann.index.min()), int(ann.index.max())
-    label = f"{lo}-{hi}"
+    label = f"{lo}-{hi}" if start == 1 else f"{year_label(lo, start)} to {year_label(hi, start)}"
     B, seed = run.spec.analysis.breaks.bootstrap, run.seed
     variants = []
     for metric in METRICS:
@@ -157,10 +162,14 @@ def run_in_study(run):
     missing = sorted(set(range(lo, hi + 1)) - set(int(y) for y in ann.index))
     summary = {"variants": variants, "years": [lo, hi], "years_left_out": missing,
                "declared_years": None if declared is None else list(declared),
+               "year_start_month": start, "year_start_basis": basis,
                "note": ("The years the daily sea-surface temperature covers in full; a year without a heatwave counts 0. "
                         "Both metrics are reported side by side, none is primary; the Bonferroni p is over the two.")}
     (run.out / "mhw_annual_changepoint.json").write_text(json.dumps(summary, indent=2))
-    notes = [f"{len(missing)} year(s) inside {label} are not complete and are left out: {', '.join(map(str, missing))}"] if missing else []
+    notes = [year_note(start, basis)] if start != 1 else []
+    if missing:
+        notes.append(f"{len(missing)} year(s) inside {label} are not complete and are left out: "
+                     f"{', '.join(year_label(y, start) for y in missing)}")
     return AnalysisOutcome(files=["mhw_annual_changepoint.json"], tests=len(variants), notes=notes)
 
 

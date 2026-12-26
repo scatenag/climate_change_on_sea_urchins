@@ -192,11 +192,12 @@ def run(response=None, results=None):
 MIN_YEARS = 12
 
 
-def response_years(real: pd.DataFrame, complete: set, min_months: int, declared) -> tuple[pd.Series, list[dict]]:
-    """The annual response (mean of the real measurements of each year) on the years that count: the daily SST covers the
-    year in full, the year has at least `min_months` measured months, and it is within the declared years if any. The other
-    years with a measurement, each with its reason."""
-    year = real["Datetime"].dt.year
+def response_years(real: pd.DataFrame, complete: set, min_months: int, declared, start_month: int = 1) -> tuple[pd.Series, list[dict]]:
+    """The annual response (mean of the real measurements of each heatwave year, from `start_month`) on the years that count:
+    the daily SST covers the year in full, the year has at least `min_months` measured months, and it is within the declared
+    years if any. The other years with a measurement, each with its reason."""
+    from .study_frames import heatwave_year
+    year = heatwave_year(real["Datetime"], start_month)
     counts = real.groupby(year)[RESPONSE_COL].count()
     means = real.groupby(year)[RESPONSE_COL].mean()
     used, left = [], []
@@ -218,12 +219,14 @@ def run_in_study(run):
     their linear trend, with Benjamini-Hochberg over the grid. The strongest cell is searched in the adverse direction of the
     study only (more exposure, worse response); when no cell goes that way it is said, not forced. Writes `mhw_lag_annual.csv`
     and `mhw_lag_annual_summary.json` (with the years used and left out, and the pairs of the strongest cell)."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, complete_years, min_detectable_r
+    from .study_frames import (AnalysisNotApplicable, AnalysisOutcome, annual_by_heatwave_year, complete_years, min_detectable_r,
+                               year_note)
     f, spec, alpha = run.frames, run.spec.analysis.annual, run.spec.analysis.alpha
     if f.events.empty:      # every metric would be 0 in every year: nothing to correlate
         raise AnalysisNotApplicable("it needs heatwave events, and the study has none")
-    annual = complete_years(f.mhw_annual, f.sst_daily).set_index("year")
-    response, left = response_years(f.real, set(annual.index), spec.min_response_months, spec.years)
+    start, basis = run.year_start
+    annual = complete_years(annual_by_heatwave_year(f.events, start), f.sst_daily, start).set_index("year")
+    response, left = response_years(f.real, set(annual.index), spec.min_response_months, spec.years, start)
     if len(response) < MIN_YEARS:
         raise AnalysisNotApplicable(
             f"it needs at least {MIN_YEARS} complete years with at least {spec.min_response_months} measured months of the "
@@ -245,11 +248,12 @@ def run_in_study(run):
     best = best_signal(grid, run.adverse_sign)
     summary = {"years_used": years, "years_left_out": left, "min_response_months": spec.min_response_months,
                "max_lag_years": spec.max_lag_years, "declared_years": None if spec.years is None else list(spec.years),
+               "year_start_month": start, "year_start_basis": basis,
                "predictors": PREDICTORS, "min_pairs": MIN_PAIRS, "alpha": alpha, "tests": int(len(grid)),
                "not_performed": not_performed, "correction": "Benjamini-Hochberg over the cells tested",
                "adverse_direction": run.response.adverse_direction, "best_signal": None, "robustness": None, "pairs": [],
                "verdict": "no_association_in_the_adverse_direction" if len(grid) else "nothing_tested"}
-    notes = []
+    notes = [year_note(start, basis)] if start != 1 else []
     if best is not None:
         lag = int(best["lag_years"])
         rob = robustness(response, annual, best["predictor"], lag, years)

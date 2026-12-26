@@ -64,6 +64,11 @@ class StudyRun:
     def seed(self) -> int:
         return self.spec.analysis.seed
 
+    @property
+    def year_start(self) -> tuple[int, str]:
+        """The first month of the heatwave year of this study and why (`heatwave_year_start`)."""
+        return heatwave_year_start(self.spec, self.frames.full)
+
 
 @dataclass
 class AnalysisOutcome:
@@ -119,16 +124,71 @@ def longest_contiguous_run(frame: pd.DataFrame, columns) -> pd.DataFrame:
 
 ANNUAL_COUNTS = ("event_count", "total_mhw_days", "cum_intensity_sum")
 
+# The heatwave year (methodologist, 26/12, PROVISIONAL; ADR-0026): the annual analyses of the engine count a year from January,
+# unless the three warmest months include December or January, so that a summer across the turn of the year is not split.
+SUMMER_START_MONTH = 7
+YEAR_START_DECLARED, YEAR_START_DERIVED = "declared", "derived from the warmest months"
 
-def complete_years(mhw_annual: pd.DataFrame, sst_daily: pd.DataFrame) -> pd.DataFrame:
+
+def heatwave_year_start(spec, full: pd.DataFrame) -> tuple[int, str]:
+    """The first month of the heatwave year and its basis: `analysis.annual.year_start_month` when the study declares it;
+    otherwise July when the warm season (`analysis.mhw_lags.warm_season_months` if declared, else the three warmest months of
+    the baseline climatology, `mhw_robustness.warmest_months`) includes December or January, January when it does not."""
+    declared = spec.analysis.annual.year_start_month
+    if declared is not None:
+        return declared, YEAR_START_DECLARED
+    warm = spec.analysis.mhw_lags.warm_season_months
+    if warm is None:
+        from .mhw_robustness import warmest_months
+        baseline = (spec.mhw_climatology.baseline_start_year, spec.mhw_climatology.baseline_end_year)
+        warm = warmest_months(full, baseline)
+    return (SUMMER_START_MONTH if 12 in warm or 1 in warm else 1), YEAR_START_DERIVED
+
+
+def heatwave_year(dates, start_month: int) -> pd.Series:
+    """The heatwave year of each date: the calendar year of the last start month on or before it (the year it starts in)."""
+    d = pd.Series(pd.to_datetime(dates))
+    year = d.dt.year
+    return year - (d.dt.month < start_month).astype(year.dtype)
+
+
+def year_label(year: int, start_month: int) -> str:
+    """How a heatwave year is written: its start year, as "2004–05" when it does not start in January."""
+    return str(year) if start_month == 1 else f"{year}–{(year + 1) % 100:02d}"
+
+
+def year_note(start_month: int, basis: str) -> str:
+    """The note of an annual analysis whose year does not start in January: the months of its year and why."""
+    first, last = calendar.month_name[start_month], calendar.month_name[(start_month - 2) % 12 + 1]
+    why = ("as the study declares (analysis.annual.year_start_month)" if basis == YEAR_START_DECLARED else
+           "because the warm season includes December or January")
+    return (f"its years run from {first} to {last}, each named by the year it starts in ({year_label(2004, start_month)} is "
+            f"{first} 2004 to {last} 2005), {why}")
+
+
+def annual_by_heatwave_year(events: pd.DataFrame, start_month: int) -> pd.DataFrame:
+    """The annual heatwave table of the pipeline (`mhw_detection.to_annual`, unchanged) with each event counted in the heatwave
+    year of its start day; empty without events."""
+    if events.empty:
+        return pd.DataFrame()
+    from .mhw_detection import to_annual
+    return to_annual(events.assign(year=heatwave_year(events["start_date"], start_month).to_numpy()).to_dict("records"))
+
+
+def complete_years(mhw_annual: pd.DataFrame, sst_daily: pd.DataFrame, start_month: int = 1) -> pd.DataFrame:
     """The annual heatwave table on the years the daily SST covers in full, from the first to the last such year, with 0
     events, 0 days and 0 cumulative intensity in a complete year without any event (a quiet year is a value, not a gap); the
     per-event statistics (mean duration, intensities) of such a year are missing, whatever the annual table says (the
     pipeline's `to_annual` writes 0 for a quiet year between two eventful ones). A year counts as complete when every one of
-    its days has a temperature; a partial year is left out."""
+    its days has a temperature, the year running from `start_month` (heatwave year, labelled by the year it starts in) to
+    the month before; a partial year is left out."""
     days = pd.to_datetime(sst_daily.dropna(subset=["Temperature"])["Datetime"])
-    covered = days.dt.year.value_counts()
-    full = sorted(int(y) for y, n in covered.items() if n == (366 if calendar.isleap(int(y)) else 365))
+    covered = heatwave_year(days, start_month).value_counts()
+
+    def length(y: int) -> int:
+        return (pd.Timestamp(year=y + 1, month=start_month, day=1) - pd.Timestamp(year=y, month=start_month, day=1)).days
+
+    full = sorted(int(y) for y, n in covered.items() if n == length(int(y)))
     if not full:
         return pd.DataFrame(columns=["year", *ANNUAL_COUNTS])
     grid = pd.DataFrame({"year": range(full[0], full[-1] + 1)})
