@@ -187,14 +187,17 @@ def test_the_map_is_centred_on_the_point_when_there_is_one(world, fake_map):
     assert fig.location == [36.6, -122.2] and fig.options["zoom"] >= 8
 
 
-def test_the_page_says_the_cells_actually_used_when_the_grid_is_coarser_than_the_box(world):
-    from test_world_coverage import CoarseClient
-    world.monthly = CoarseClient(coverage=Coverage(start=dt.date(1993, 1, 1), end=dt.date(2026, 10, 1), version="202406"))
-    at = _submit(_choose_variables(_fill(_open(), lat="36.62", lon="-122.18", start=1991, end=2020), PH_LABEL))
+def test_the_page_says_the_cells_actually_used_and_the_box_widened_on_a_coarser_grid(world):
+    from test_world_coverage import GridClient
+    world.monthly = GridClient(coverage=Coverage(start=dt.date(1993, 1, 1), end=dt.date(2026, 10, 1), version="202406"))
+    at = _submit(_choose_variables(_fill(_open(), lat="36.62", lon="-122.13", start=1991, end=2020), PH_LABEL))
     assert not at.exception and not _errors(at), _errors(at)
     message = next(e.value for e in at.success if PH_LABEL in e.value)
-    assert "lat 36.500, lon -122.250" in message and "km from the site" in message and "outside the box" in message
-    assert "coarser than the box" in _text(at)
+    assert "lat 36.500, lon -122.250" in message and "km from the site" in message and "outside the box" not in message
+    assert "box of ±0.125°" in message and "grid step" in message
+    sst = next(e.value for e in at.success if "sea-surface temperature" in e.value)
+    assert "box of" not in sst                                                          # OSTIA keeps the declared box
+    assert "widened to half its grid step" in _text(at)
 
 
 def test_the_help_of_the_variables_says_the_co2_has_no_depth_in_either_product(world):

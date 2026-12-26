@@ -8,6 +8,7 @@ The global entries are compared with what the public Copernicus catalogue said o
 from __future__ import annotations
 
 import datetime as dt
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -269,25 +270,134 @@ def test_the_results_page_says_what_each_product_is():
 
 
 @dataclass
-class CoarseClient(FakeMonthlyClient):
-    """A grid coarser than the box, as the toolbox serves it: the one cell nearest to the box's south-west corner (0.25°)."""
+class GridClient(FakeMonthlyClient):
+    """A 0.25° grid as the toolbox serves it: the cells whose centres (multiples of 0.25°) lie in the box, or, when none does,
+    the one cell nearest to the box's south-west corner."""
+    requests: list = field(default_factory=list)
+    step: float = 0.25
 
     def subset(self, variable, *, lat_min, lat_max, lon_min, lon_max, **kw):
-        lat, lon = round(lat_min * 4) / 4, round(lon_min * 4) / 4
-        return super().subset(variable, lat_min=lat, lat_max=lat, lon_min=lon, lon_max=lon, **kw)
+        self.requests.append((lat_min, lat_max, lon_min, lon_max))
+        def centres(lo, hi):
+            inside = [c / 4 for c in range(math.ceil(lo * 4 - 1e-9), math.floor(hi * 4 + 1e-9) + 1)]
+            return inside or [round(lo * 4) / 4]
+        lats, lons = centres(lat_min, lat_max), centres(lon_min, lon_max)
+        return super().subset(variable, lat_min=lats[0], lat_max=lats[-1], lon_min=lons[0], lon_max=lons[-1], **kw)
 
 
-def test_the_manifest_records_the_cells_actually_used_their_distance_and_those_outside_the_box():
-    site = SiteSpec(id="s", lat=36.62, lon=-122.18, name="Monterey", bbox_delta=0.1)     # box from 36.52, -122.28
-    client = CoarseClient(coverage=Coverage(start=dt.date(1993, 1, 1), end=dt.date(2026, 10, 1), version="202406"))
-    r = fetch_series(site, catalog_id="ph_monthly", start=dt.date(2024, 1, 1), end=dt.date(2024, 2, 1), credentials=CREDS,
+OFF_GRID = SiteSpec(id="s", lat=36.62, lon=-122.13, name="Monterey", bbox_delta=0.1)      # 0.12° from the cell (36.5, -122.25)
+
+
+def test_on_the_quarter_degree_grid_the_box_is_widened_to_hold_the_nearest_cell():
+    client = GridClient(coverage=Coverage(start=dt.date(1993, 1, 1), end=dt.date(2026, 10, 1), version="202406"))
+    r = fetch_series(OFF_GRID, catalog_id="ph_monthly", start=dt.date(2024, 1, 1), end=dt.date(2024, 2, 1), credentials=CREDS,
                      client=client, now=CLOCK)
-    cells = r.manifest["cells"]
+    m = r.manifest
+    assert m["box_half_width_deg"] == pytest.approx(0.125001) and "grid step" in m["box_reason"]
+    cells = m["cells"]
+    assert cells["outside_box"] == 0 and [(c["lat"], c["lon"]) for c in cells["used"]] == [(36.5, -122.25)]
+    assert cells["used"][0]["km"] == pytest.approx(download._distance_km(36.62, -122.13, 36.5, -122.25), abs=0.05)
+    assert client.requests[0] == pytest.approx((36.62 - 0.125001, 36.62 + 0.125001, -122.13 - 0.125001, -122.13 + 0.125001))
+
+
+@pytest.mark.parametrize("catalog_id", list(GLOBAL))
+def test_wherever_the_grid_is_finer_than_the_box_the_request_is_the_declared_box_exactly(catalog_id):
+    entry = catalog.get(catalog_id)
+    med, glo = catalog.sources(entry)
+    for source, point in [(med, LIVORNO)] + ([(glo, PACIFIC)] if glo.grid_step_deg / 2 < 0.1 else []):
+        site = _site(point)
+        h, why = download.box_half_width(source, site)
+        assert h is site.bbox_delta and why == "the declared half-width"
+        client = SourceClient() if entry.cadence == "P1D" else Monthly()
+        fetch_series(site, catalog_id=catalog_id, start=dt.date(2024, 1, 1), end=dt.date(2024, 2, 1), credentials=CREDS, client=client,
+                     now=CLOCK)
+        boxes = {c[1:5] for c in client.calls if c[0] == "subset"}
+        assert boxes == {(site.lat - site.bbox_delta, site.lat + site.bbox_delta, site.lon - site.bbox_delta, site.lon + site.bbox_delta)}
+    assert (med.grid_step_deg, glo.grid_step_deg) == (1 / 24, GLOBAL_STEP[catalog_id])
+
+
+GLOBAL_STEP = {"sst_daily": 0.05, "temperature_monthly": 1 / 12, "salinity_monthly": 1 / 12, "ph_monthly": 0.25, "o2_monthly": 0.25,
+               "co2_monthly": 0.25}
+
+
+@dataclass
+class Monthly(FakeMonthlyClient):
+    """The monthly test client recording each request's box as test_download.FakeClient does."""
+    def subset(self, variable, *, lat_min, lat_max, lon_min, lon_max, start, end, credentials, dataset_version=None):
+        cube = super().subset(variable, lat_min=lat_min, lat_max=lat_max, lon_min=lon_min, lon_max=lon_max, start=start, end=end,
+                              credentials=credentials, dataset_version=dataset_version)
+        self.calls[-1] = ("subset", lat_min, lat_max, lon_min, lon_max, start, end, dataset_version)
+        return cube
+
+
+def test_the_manifest_records_a_cell_outside_the_box_if_the_product_returns_one():
+    cube = download.Cube(times=np.array(["2024-01-01"], dtype="datetime64[D]"), depths=np.array([1.0]), lats=np.array([36.5]),
+                         lons=np.array([-122.25]), values=np.full((1, 1, 1, 1), 8.0))
+    cells = download._cells(cube, SiteSpec(id="s", lat=36.62, lon=-122.18, name="M", bbox_delta=0.1), 0.1)
     assert cells["returned"] == 1 and cells["sea_with_data"] == 1 and cells["outside_box"] == 1
     [used] = cells["used"]
-    assert (used["lat"], used["lon"]) == (36.5, -122.25)
+    assert (used["lat"], used["lon"]) == (36.5, -122.25) and cells["km"] == [used["km"], used["km"]]
     assert used["km"] == pytest.approx(download._distance_km(36.62, -122.18, 36.5, -122.25), abs=0.05)
-    assert cells["km"] == [used["km"], used["km"]]
+
+
+def test_the_texts_of_the_results_say_the_grid_of_the_manifests_not_a_size_written_by_hand():
+    from climate_change_on_sea_urchins import step_run
+    from climate_change_on_sea_urchins.panels import data as data_panel
+    run = {"download_manifest": {"catalog_id": "sst_daily", "product": {"resolution": "0.05° (about 5.5 km)"}, "box_half_width_deg": 0.1},
+           "variable_manifests": {"ph_monthly": {"catalog_id": "ph_monthly", "product": {"resolution": "0.25° (about 28 km)"},
+                                                 "box_half_width_deg": 0.125001}}}
+    words = data_panel.grid_words(run)
+    assert words == "sst_daily: cells of 0.05° (about 5.5 km), box ±0.100°; ph_monthly: cells of 0.25° (about 28 km), box ±0.125°"
+    joined = " ".join(step_run.limits(run))
+    assert words in joined and "about 4 km" not in joined and "about 4 km" not in " ".join(step_run.LIMITS)
+    assert "not recorded" in data_panel.grid_words({"download_manifest": None})
+
+
+# --- the copper speciation anywhere (ADR-0026, PROVISIONAL) ---------------------------------------------------------------
+
+def _amplification(scale, monkeypatch):
+    from climate_change_on_sea_urchins import cu_speciation
+    monkeypatch.setattr(cu_speciation, "TA_REF_38", 2.60e-3 * scale)
+    months = pd.date_range("2000-01-01", periods=48, freq="MS")
+    d = pd.DataFrame({"Datetime": months, "pH": np.where(months < "2002-01-01", 8.10, 8.05), "Temperature": 20.0,
+                      "Salinity": 38.0, "response": 10.0})
+    _, summary = cu_speciation.decompose(d, pd.Timestamp("2002-01-01"), "response", "R")
+    return summary["fCu_amplification_post_carbonate"]
+
+
+def test_the_copper_correction_barely_depends_on_the_alkalinity(monkeypatch):
+    middle = _amplification(1.0, monkeypatch)
+    assert 1.05 < middle < 1.15
+    for scale in (0.7, 1.3):                                                  # ±30% of the Mediterranean ratio
+        assert abs(_amplification(scale, monkeypatch) - middle) * 100 < 0.5   # in points of the free-copper factor
+        assert abs(_amplification(scale, monkeypatch) - middle) * 100 < 0.2   # what the note says for these conditions
+
+
+def test_over_the_range_of_the_carbonate_constants_the_alkalinity_moves_the_factor_by_under_half_a_point():
+    from climate_change_on_sea_urchins import cu_speciation as cu
+    worst = 0.0
+    for t in np.linspace(*cu.LUEKER_TEMPERATURE_C, 6):
+        for sal in np.linspace(*cu.LUEKER_SALINITY, 6):
+            for ph in (7.8, 8.0, 8.2):
+                a = [cu.carbonate_ion(ph, t, sal, TA=cu.TA_REF_38 * sal / 38 * f) / cu.carbonate_ion(ph - 0.05, t, sal, TA=cu.TA_REF_38 * sal / 38 * f)
+                     for f in (0.7, 1.0, 1.3)]
+                worst = max(worst, abs(a[0] - a[1]) * 100, abs(a[2] - a[1]) * 100)
+    assert worst < 0.5
+
+
+def test_the_copper_note_says_the_alkalinity_and_the_organic_copper_in_the_registry_step_one_and_the_panel():
+    from climate_change_on_sea_urchins import analyses, step_site
+    from climate_change_on_sea_urchins.panels import cu_speciation as cu_panel
+    from climate_change_on_sea_urchins import cu_speciation
+    note = analyses.CU_ALKALINITY_NOTE
+    assert f"({cu_speciation.TA_REF_38 * 1e6:.0f} µmol/kg at 38)" in note                    # the constant the code uses
+    assert "Mediterranean ratio (2600 µmol/kg at 38)" in note and "±30% alkalinity" in note and "organic matter" in note
+    assert note in next(a.note for a in analyses.ANALYSES if a.id == "cu_speciation")
+    [outside] = step_site.assumption_notes(*PACIFIC)
+    assert note in outside
+    s = {"first_month": "2000-01", "last_month": "2003-12", "n_pre": 24, "n_post": 24, "share_reported": True, "split_date": "2002-01-01",
+         "split_date_basis": "external"}
+    assert note in cu_panel.limits_text(s)
 
 
 def test_at_livorno_the_cells_used_are_all_inside_the_box():

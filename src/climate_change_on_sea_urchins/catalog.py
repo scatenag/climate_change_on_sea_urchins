@@ -61,6 +61,7 @@ class Source(_Strict):
     depth_min_m: float | None
     depth_max_m: float | None
     resolution: str
+    grid_step_deg: float
     kind: Literal["model", "satellite"]
     description: str
     domain: Domain
@@ -85,6 +86,8 @@ class CatalogVariable(_Strict):
     depth_max_m: float | None
     product: str = Field(..., description="The Copernicus Marine product the datasets belong to.")
     resolution: str = Field(..., description="The grid spacing, as shown to the user.")
+    grid_step_deg: float = Field(..., description="The grid spacing in degrees: the box around a site is at least half of it wide "
+                                                 "on each side, so that it holds a cell centre (ADR-0026).")
     kind: Literal["model", "satellite"] = Field(..., description="A model's reanalysis or hindcast, or an analysis of satellite data.")
     description: str = Field(..., description="What the value is, in words, as shown to the user.")
     dataset_multiyear: str = Field(..., description="The reprocessed product, the series' backbone.")
@@ -118,21 +121,21 @@ PA_TO_UATM = Conversion(name="spco2 from pascal (Pa) to µatm (1 atm = 101325 Pa
 OSTIA_SST = Source(
     product="SST_GLO_SST_L4_REP_OBSERVATIONS_010_011", dataset_multiyear="METOFFICE-GLO-SST-L4-REP-OBS-SST",
     dataset_analysis_forecast="METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2", variable="analysed_sst", unit_native="K",
-    conversion=KELVIN_TO_CELSIUS, depth_min_m=None, depth_max_m=None, resolution="0.05° (about 5.5 km)", domain=OSTIA_DOMAIN,
+    conversion=KELVIN_TO_CELSIUS, depth_min_m=None, depth_max_m=None, resolution="0.05° (about 5.5 km)", grid_step_deg=0.05, domain=OSTIA_DOMAIN,
     kind="satellite", description="satellite analysis (Met Office OSTIA, gaps filled): the foundation temperature, the "
                                   "temperature under the surface layer, with no daily warming; no depth")
 # Monthly physics: the global ocean reanalysis (GLORYS12), 1/12 degree; the 0-10 m levels are 0.49 to 9.57 m (8 levels).
 GLOBAL_PHY_MONTHLY = dict(product="GLOBAL_MULTIYEAR_PHY_001_030", dataset_multiyear="cmems_mod_glo_phy_my_0.083deg_P1M-m",
-                          depth_min_m=0.0, depth_max_m=10.0, resolution="1/12° (about 9 km)", domain=GLOBAL_MODEL_DOMAIN,
+                          depth_min_m=0.0, depth_max_m=10.0, resolution="1/12° (about 9 km)", grid_step_deg=1 / 12, domain=GLOBAL_MODEL_DOMAIN,
                           kind="model", description="model reanalysis (GLORYS12): the mean of the model's levels from 0 to 10 m")
 # Monthly biogeochemistry: the global hindcast (PISCES), 0.25 degree; the 0-10 m levels are 0.51 to 9.82 m (8 levels).
 GLOBAL_BGC_MONTHLY = dict(product="GLOBAL_MULTIYEAR_BGC_001_029", dataset_multiyear="cmems_mod_glo_bgc_my_0.25deg_P1M-m",
-                          depth_min_m=0.0, depth_max_m=10.0, resolution="0.25° (about 28 km)", domain=GLOBAL_MODEL_DOMAIN,
+                          depth_min_m=0.0, depth_max_m=10.0, resolution="0.25° (about 28 km)", grid_step_deg=0.25, domain=GLOBAL_MODEL_DOMAIN,
                           kind="model", description="biogeochemical model hindcast (PISCES): the mean of the model's levels "
                                                     "from 0 to 10 m")
-MED_PHY = dict(product="MEDSEA_MULTIYEAR_PHY_006_004", resolution="1/24° (about 4.2 km)", excludes=MED_EXCLUDES, kind="model",
+MED_PHY = dict(product="MEDSEA_MULTIYEAR_PHY_006_004", resolution="1/24° (about 4.2 km)", grid_step_deg=1 / 24, excludes=MED_EXCLUDES, kind="model",
                description="Mediterranean model reanalysis: the mean of the model's levels from 0 to 10 m")
-MED_BGC = dict(product="MEDSEA_MULTIYEAR_BGC_006_008", resolution="1/24° (about 4.2 km)", excludes=MED_EXCLUDES, kind="model",
+MED_BGC = dict(product="MEDSEA_MULTIYEAR_BGC_006_008", resolution="1/24° (about 4.2 km)", grid_step_deg=1 / 24, excludes=MED_EXCLUDES, kind="model",
                description="Mediterranean biogeochemical model reanalysis: the mean of the model's levels from 0 to 10 m")
 SURFACE = "a surface value: the product has no depth"
 

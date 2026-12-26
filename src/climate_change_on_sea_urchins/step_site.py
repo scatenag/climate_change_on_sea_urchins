@@ -222,8 +222,8 @@ def _site_map(variable) -> None:
                f"from the Mediterranean products ({variable.resolution}); everywhere else, and in the seas of the grey dashed "
                f"boxes (the Black Sea, the Bay of Biscay), from the global products, coarser. A point on land is refused at the "
                f"download, which names the nearest sea cell. The red square is the box of {BBOX_DELTA} degrees around the site "
-               f"whose sea cells are averaged; where a product's grid is coarser than the box, the cell used can lie outside it "
-               f"(said after the download).")
+               f"whose sea cells are averaged; where a product's grid is coarser (the global biogeochemistry, 0.25°), the box "
+               f"is widened to half its grid step, so that it holds a cell (said after the download).")
 
 
 def _period(entry, coverage_of) -> str:
@@ -293,9 +293,10 @@ def assumption_notes(lat: float, lon: float) -> list[str]:
         return None if not named else (f"the analysis {named[0]} uses" if len(named) == 1 else f"the analyses {', '.join(named)} use")
     notes = []
     sst = catalog.get(CATALOG_ID)
-    if catalog.source_for(sst, lat, lon) is not sst and (named := which("Mediterranean")):
-        notes.append(f"This point is outside the Mediterranean products: {named} a choice made for the Mediterranean "
-                     "(its note on the results page says which).")
+    mediterranean = [a for a in analyses.ANALYSES if "Mediterranean" in (a.note or "")]
+    if catalog.source_for(sst, lat, lon) is not sst and mediterranean:
+        notes.append("This point is outside the Mediterranean products. "
+                     + " ".join(f"“{a.label}”: {a.note}." for a in mediterranean))
     if lat < 0 and (named := which("hemisphere")):
         notes.append(f"This point is in the southern hemisphere: {named} the seasons or the calendar years of the northern "
                      "hemisphere (their notes on the results page say how).")
@@ -337,18 +338,21 @@ def download_sst(ctx, inputs: SiteInputs, credentials: download.Credentials, cli
         gm = got.manifest
         variables[catalog_id] = {"label": catalog.get(catalog_id).label, "column": catalog.get(catalog_id).column,
                                  "dataset": gm["dataset"]["id"], "product": gm["product"], "cells": gm["cells"],
+                                 "box": [gm["box_half_width_deg"], gm["box_reason"]],
                                  "n_months": gm["n_months"], "missing_months": gm["missing_months"]["count"],
                                  "start": gm["period"]["obtained"]["start"], "end": gm["period"]["obtained"]["end"],
                                  "seconds": round(took, 1), "csv": str(written["csv"]), "note": var_notes.get(catalog_id)}
     return {"inputs_key": inputs.key, "site": m["site"], "baseline": inputs.baseline, "start_note": note,
             "dataset": m["dataset"]["id"], "product": m["product"], "cells": m["cells"],
+            "box": [m["box_half_width_deg"], m["box_reason"]],
             "n_days": m["n_days"], "missing_days": m["missing_days"]["count"],
             "start": m["period"]["obtained"]["start"], "end": m["period"]["obtained"]["end"],
             "seconds": round(seconds, 1), "csv": str(paths["csv"]), "variables": variables}
 
 
-def cells_sentence(cells: dict, bbox_delta: float) -> str:
-    """Which grid cells the series is made of, as the manifest records them: the one cell, or how many and how far."""
+def cells_sentence(cells: dict, box, bbox_delta: float) -> str:
+    """Which grid cells the series is made of, as the manifest records them: the one cell, or how many and how far, and the
+    box when it is wider than the declared one (`box` is [half-width, reason])."""
     used = cells.get("used") or []
     if len(used) == 1:
         c = used[0]
@@ -356,9 +360,11 @@ def cells_sentence(cells: dict, bbox_delta: float) -> str:
     else:
         lo, hi = cells.get("km") or (None, None)
         text = f"the mean of {len(used)} sea cells" + ("" if lo is None else f", {lo:.0f} to {hi:.0f} km from the site")
+    h, why = box
+    if h != bbox_delta:
+        text += f", in a box of ±{h:.3f}° ({why})"
     if cells.get("outside_box"):
-        text += (f" ({cells['outside_box']} outside the box of {bbox_delta} degrees: the product's grid is coarser than the box, "
-                 "and the cell nearest to the box is used)")
+        text += f" ({cells['outside_box']} outside the box: the product returned the cell nearest to it)"
     return text
 
 
@@ -488,7 +494,7 @@ def _show_result(ctx, current_key) -> None:
     delta = done["site"]["bbox_delta"]
     st.success(f"{done['n_days']} days of daily sea-surface temperature, {done['start']} to {done['end']}, downloaded in "
                f"{done['seconds']} seconds ({done['missing_days']} days without a value), from {done['dataset']} "
-               f"({done['product']['id']}, {done['product']['resolution']}): {cells_sentence(done['cells'], delta)}.")
+               f"({done['product']['id']}, {done['product']['resolution']}): {cells_sentence(done['cells'], done['box'], delta)}.")
     if done["start_note"]:
         st.info(done["start_note"])
     st.line_chart(view["sst"].set_index("Datetime")["Temperature"], height=220)
@@ -496,7 +502,7 @@ def _show_result(ctx, current_key) -> None:
         series = pd.read_csv(v["csv"], parse_dates=["Datetime"])
         st.success(f"{v['n_months']} months of {v['label']}, {v['start']} to {v['end']}, downloaded in {v['seconds']} seconds "
                    f"({v['missing_months']} months without a value), from {v['dataset']} ({v['product']['id']}, "
-                   f"{v['product']['resolution']}): {cells_sentence(v['cells'], delta)}.")
+                   f"{v['product']['resolution']}): {cells_sentence(v['cells'], v['box'], delta)}.")
         if v.get("note"):
             st.info(v["note"])
         st.line_chart(series.set_index("Datetime")[v["column"]], height=180)
@@ -581,9 +587,9 @@ def render(ctx) -> None:
     st.caption(f"The temperature of the site is the mean over the sea cells the product returns for the box of {BBOX_DELTA} degrees "
                f"around it (and over the depths the product has, said above for the point; {variable.depth_min_m} to "
                f"{variable.depth_max_m} m in the Mediterranean). Where the product's grid is coarser "
-               f"than the box (the global biogeochemistry, 0.25°), it returns the one cell nearest to the box, which can lie "
-               f"outside it: the cells actually used and their distance from the site are said after the download and recorded "
-               f"with the series. The download starts early enough for lags up to {max_lag_months()} months.")
+               f"than the box (the global biogeochemistry, 0.25°), the box is widened to half its grid step on each side, so that "
+               f"it holds the nearest cell: the cells actually used, their distance from the site and the box are said after the "
+               f"download and recorded with the series. The download starts early enough for lags up to {max_lag_months()} months.")
     labels = variable_labels()
     chosen = st.multiselect(VARIABLES_LABEL, list(labels), key=VARIABLES_KEY,
                             help="Each one is the mean over the sea cells of the same box and over depth 0 to 10 m (the CO2 has no depth "

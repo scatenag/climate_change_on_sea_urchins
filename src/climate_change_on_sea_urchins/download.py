@@ -216,12 +216,24 @@ def _distance_km(lat1, lon1, lat2, lon2) -> float:
     return 2 * 6371.0 * math.asin(math.sqrt(a))
 
 
-def _site_problem(probe: Cube, site, variable: CatalogVariable) -> str | None:
+def box_half_width(variable, site) -> tuple[float, str]:
+    """The half-width of the box around the site, in degrees, and why (PROVISIONAL, ADR-0026): the declared one, or half the
+    product's grid step (plus 1e-6) when that is larger, so that the box always holds a cell centre. Without it a box of 0.1° on
+    a 0.25° grid holds none for about a third of the sites, and the toolbox then takes the cell nearest the box's south-west
+    corner. Every Mediterranean product, OSTIA and the global physics keep the declared box."""
+    half_step = variable.grid_step_deg / 2 + 1e-6
+    if half_step <= site.bbox_delta:
+        return site.bbox_delta, "the declared half-width"
+    return half_step, (f"half the product's grid step ({variable.resolution}) plus 1e-6, wider than the declared {site.bbox_delta:g}°, "
+                       "so that the box holds a cell centre")
+
+
+def _site_problem(probe: Cube, site, variable: CatalogVariable, half_width: float) -> str | None:
     """None when the probe shows sea inside the site's own box (so an empty first day was a gap in the
     data, not land); otherwise the reason the site cannot be served."""
     sea = _sea_cells(probe)
     la, lo = np.meshgrid(probe.lats, probe.lons, indexing="ij")
-    in_box = (np.abs(la - site.lat) <= site.bbox_delta + 1e-9) & (np.abs(lo - site.lon) <= site.bbox_delta + 1e-9)
+    in_box = (np.abs(la - site.lat) <= half_width + 1e-9) & (np.abs(lo - site.lon) <= half_width + 1e-9)
     if (sea & in_box).any():
         return None
     where = f"{site.name!r} (lat {site.lat}, lon {site.lon})"
@@ -282,8 +294,8 @@ def outside_message(variable: CatalogVariable) -> str:
 def _open_product(site, variable: CatalogVariable, *, start, end, credentials: Credentials, client: Client, unit: str):
     """What both kinds of download check before the long request: the credentials, the product of the site
     (`catalog.source_for`), the start and the end against the product's coverage, and one first step (a day or a month) to
-    refuse a site that cannot work. Returns the entry of the product used, the coverage, the last date obtained, the version
-    and the box."""
+    refuse a site that cannot work. Returns the entry of the product used, the coverage, the last date obtained, the version,
+    the box and its half-width with the reason (`box_half_width`)."""
     _check_credentials(credentials)
     chosen = catalog.source_for(variable, site.lat, site.lon)
     if chosen is None:
@@ -299,8 +311,8 @@ def _open_product(site, variable: CatalogVariable, *, start, end, credentials: C
     if obtained_end < start:
         raise DownloadError(f"the period ends on {end}, before it starts on {start}.")
 
-    box = dict(lat_min=site.lat - site.bbox_delta, lat_max=site.lat + site.bbox_delta,
-               lon_min=site.lon - site.bbox_delta, lon_max=site.lon + site.bbox_delta)
+    h, why = box_half_width(variable, site)
+    box = dict(lat_min=site.lat - h, lat_max=site.lat + h, lon_min=site.lon - h, lon_max=site.lon + h)
     # One step first: a site that cannot work is refused before a multi-year download.
     ver = coverage.version
     first = _call(lambda: client.subset(variable, start=start, end=start, credentials=credentials,
@@ -312,10 +324,10 @@ def _open_product(site, variable: CatalogVariable, *, start, end, credentials: C
         probe = _call(lambda: client.subset(variable, start=start, end=start, credentials=credentials,
                                             dataset_version=ver, **wide),
                       credentials, "probing the surroundings of the site")
-        problem = _site_problem(probe, site, variable)
+        problem = _site_problem(probe, site, variable, h)
         if problem:
             raise SiteError(problem)
-    return variable, coverage, obtained_end, ver, box
+    return variable, coverage, obtained_end, ver, box, (h, why)
 
 
 def _manifest_head(variable, site, coverage, start, end, obtained_end, versions) -> dict:
@@ -343,7 +355,7 @@ def fetch_daily_sst(site, *, start: dt.date, end: dt.date | None = None, credent
     `end` beyond it is cut there, and both are recorded in the manifest."""
     now = now or (lambda: dt.datetime.now(dt.timezone.utc))
     variable = catalog.get(catalog_id)
-    variable, coverage, obtained_end, ver, box = _open_product(site, variable, start=start, end=end, credentials=credentials,
+    variable, coverage, obtained_end, ver, box, (h, why) = _open_product(site, variable, start=start, end=end, credentials=credentials,
                                                                client=client, unit="day")
     cube = _call(lambda: client.subset(variable, start=start, end=obtained_end, credentials=credentials,
                                        dataset_version=ver, **box),
@@ -355,7 +367,8 @@ def fetch_daily_sst(site, *, start: dt.date, end: dt.date | None = None, credent
 
     manifest = {"format": 1, "kind": "daily_sst", **_manifest_head(variable, site, coverage, start, end, obtained_end, versions),
                 "conversion": _conversion_record(variable),
-                "cells": _cells(cube, site),
+                "box_half_width_deg": h, "box_reason": why,
+                "cells": _cells(cube, site, h),
                 "n_days": int(len(series)),
                 "missing_days": {"count": len(missing), "days": missing[:MAX_LISTED_MISSING_DAYS],
                                  "truncated": len(missing) > MAX_LISTED_MISSING_DAYS},
@@ -365,15 +378,15 @@ def fetch_daily_sst(site, *, start: dt.date, end: dt.date | None = None, credent
     return Result(series=df, manifest=manifest)
 
 
-def _cells(cube: Cube, site) -> dict:
+def _cells(cube: Cube, site, half_width: float) -> dict:
     """The grid cells of the cube as the manifest records them: how many the product returned, how many are sea with data, and
-    those (latitude, longitude, distance from the site in km), with the count outside the site's box: where the grid is coarser
-    than the box the toolbox returns the cell nearest to the box's corner, which can lie outside it."""
+    those (latitude, longitude, distance from the site in km), with the count outside the box of `half_width` (none is expected:
+    the box holds a cell centre of the grid, `box_half_width`; a cell outside would be the toolbox's nearest-cell fallback)."""
     sea = _sea_cells(cube)
     used = [{"lat": float(cube.lats[i]), "lon": float(cube.lons[j]),
              "km": round(_distance_km(site.lat, site.lon, float(cube.lats[i]), float(cube.lons[j])), 1)}
             for i, j in zip(*np.nonzero(sea))]
-    outside = sum(abs(c["lat"] - site.lat) > site.bbox_delta + 1e-9 or abs(c["lon"] - site.lon) > site.bbox_delta + 1e-9 for c in used)
+    outside = sum(abs(c["lat"] - site.lat) > half_width + 1e-9 or abs(c["lon"] - site.lon) > half_width + 1e-9 for c in used)
     km = [c["km"] for c in used]
     return {"returned": int(sea.size), "sea_with_data": len(used), "outside_box": int(outside), "used": used,
             "km": [min(km), max(km)] if km else None}
@@ -408,7 +421,7 @@ def fetch_monthly(site, *, catalog_id: str, start: dt.date, end: dt.date | None 
         raise DownloadError(f"{catalog_id!r} is not a monthly variable")
     first = start.replace(day=1)
     last = None if end is None else end.replace(day=1)
-    variable, coverage, obtained_end, ver, box = _open_product(site, variable, start=first, end=last, credentials=credentials,
+    variable, coverage, obtained_end, ver, box, (h, why) = _open_product(site, variable, start=first, end=last, credentials=credentials,
                                                                client=client, unit="month")
     cube = _call(lambda: client.subset(variable, start=first, end=obtained_end, credentials=credentials,
                                        dataset_version=ver, **box),
@@ -421,7 +434,8 @@ def fetch_monthly(site, *, catalog_id: str, start: dt.date, end: dt.date | None 
     head["period"]["requested"]["start"] = start.isoformat()
     manifest = {"format": 1, "kind": "monthly_variable", **head,
                 "conversion": _conversion_record(variable),
-                "cells": _cells(cube, site),
+                "box_half_width_deg": h, "box_reason": why,
+                "cells": _cells(cube, site, h),
                 "n_months": int(len(series)),
                 "missing_months": {"count": len(missing), "months": missing[:MAX_LISTED_MISSING_DAYS],
                                    "truncated": len(missing) > MAX_LISTED_MISSING_DAYS},
