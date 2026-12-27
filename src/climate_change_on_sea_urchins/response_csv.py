@@ -386,3 +386,25 @@ def missing_code_suspects(text: str, delimiter: str, decimal: str, value_column:
             if count >= 5 and count / n >= REPEAT_SHARE and not already:
                 findings.append({"kind": "repeated", "value": value, "count": count, "of": n, "lines": lines_of(values == value)})
     return findings
+
+
+def column_problem(text: str, delimiter: str, decimal: str, column: str) -> str | None:
+    """The first cell of `column` that the reader would refuse as a number, said as the reader says it ("line 5: 'ok' is not a
+    number"), or None. For step 2, which shows it under the option that chose the column; the reader refuses the same cell when
+    the study is built. Never raises: a file it cannot read gives None and the reader says what is wrong."""
+    try:
+        rows = _rows(text, delimiter)
+    except ResponseCsvError:
+        return None
+    if not rows or column not in rows[0][1]:
+        return None
+    ci = rows[0][1].index(column)
+    for line, row in rows[1:]:
+        raw = row[ci] if len(row) > ci else ""
+        if raw == "":
+            continue
+        try:
+            _number(raw, decimal)
+        except ValueError as e:
+            return f"line {line}: {raw!r} {e}"
+    return None
