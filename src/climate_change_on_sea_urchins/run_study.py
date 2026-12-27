@@ -9,7 +9,9 @@ The correlation: Spearman between the driver's first difference at t-k and the r
 at t, lags 0..`analysis.max_lag_months` of the study, on pairs of **consecutive months that are both real**
 (a real measurement, not an imputed one) whatever imputation the study declares: a difference with an
 imputed end is not an observation. Benjamini-Hochberg over the lags performed. The number of tests is
-declared in `run.json`; a lag with fewer than MIN_PAIRS pairs is listed there with its reason, not dropped.
+declared in `run.json`; a lag with fewer than MIN_PAIRS pairs is listed there with its reason, not dropped. The lags that
+pass the correction at the study's `analysis.alpha` carry the reading mark of a probable echo of a stronger lag
+(`mhw_analysis.echo_marks`): it is not a test and changes no p, no corrected p and no count.
 
 The driver is the **monthly SST anomaly** (`anomaly_mean` of the dataset builder: the monthly mean of the daily
 anomalies against the climatology of the baseline years the study declares), not the temperature: with the
@@ -193,7 +195,7 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
         spec = load_study(study_path)
         _check_servable(spec)
         response, site = spec.responses[0], spec.sites[0]
-        max_lag = spec.analysis.max_lag_months
+        max_lag, alpha = spec.analysis.max_lag_months, spec.analysis.alpha
         finish("load_study")
 
         begin("read_response")
@@ -251,6 +253,7 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
         ccf = pd.DataFrame({"driver": DRIVER, "response": response.label, "lag": raw["lag"], "n": raw["n"],
                             "spearman_r": raw["spearman_r"], "p_value": raw["p_value"], "p_bh": raw["p_bh"],
                             "r_toward_adverse": sign * raw["spearman_r"]})
+        ccf = ccf.join(mhw_analysis.echo_marks(frame, DRIVER, "response", raw, alpha))     # a reading mark, not a test
         not_performed = [{"lag": int(r.lag), "n": int(r.n), "reason": f"fewer than {MIN_PAIRS} pairs ({int(r.n)})"}
                          for r in raw[~ok].itertuples()]
         finish("correlate")
@@ -281,6 +284,8 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
             "site": {"id": site.id, "name": site.name, "lat": site.lat, "lon": site.lon},
             "parameters": {"driver": DRIVER, "transform": "first differences", "pairs": "consecutive months, both real",
                            "max_lag_months": max_lag, "correction": "Benjamini-Hochberg", "min_pairs": MIN_PAIRS,
+                           "alpha": alpha, "echo_rule": mhw_analysis.ECHO_RULE,
+                           "driver_diff_acf1": mhw_analysis.lag1_autocorrelation(frame[DRIVER]),
                            "response_label": response.label, "response_unit": response.unit,
                            "adverse_direction": response.adverse_direction,
                            "imputation_declared": None if response.imputation is None else response.imputation.model_dump(),

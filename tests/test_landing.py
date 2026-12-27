@@ -141,7 +141,7 @@ def test_the_hint_of_the_guided_example_follows_the_steps(status, phrase):
 
 
 def test_every_button_a_hint_names_is_a_button_of_the_steps():
-    sources = "".join((PKG / f"{m}.py").read_text() for m in ("step_site", "step_response", "step_run"))
+    sources = "".join((PKG / f"{m}.py").read_text() for m in ("step_site", "step_response", "step_run", "demo_real"))
     from climate_change_on_sea_urchins import step_response
     named = set()
     for status in [("current", "todo", "todo"), ("done", "current", "todo"), ("done", "done", "current"), ("done", "done", "done")]:

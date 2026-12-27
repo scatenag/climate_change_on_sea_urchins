@@ -44,4 +44,5 @@ def render(out: Path, state: dict) -> None:
                "A series is called stationary when ADF rejects a unit root (p < 0.05) and KPSS does not reject stationarity "
                "(p > 0.05); non-stationary when both say the opposite; uncertain when they disagree. A non-stationary series "
                "(a trend, a level shift) makes correlations between raw series misleading: that is why the lag analyses use "
-               "differences or anomalies. Each p is read on its own; KPSS p values are bounded by its table (0.01 to 0.1).")
+               "differences or anomalies. Each p is read on its own. The level is the conventional 0.05, independent of the study's "
+               "α: the KPSS p is tabulated only between 0.01 and 0.10.")

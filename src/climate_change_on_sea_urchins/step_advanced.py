@@ -35,7 +35,7 @@ import yaml
 from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 
-from . import analyses, catalog, cu_speciation, glossary, known_truth, negative_control, panels
+from . import analyses, catalog, cu_speciation, glossary, negative_control, panels
 from .dlnm import EXPOSURE_LABELS
 from .panels.theme import unit_text
 from .study_spec import (AnalysisSpec, AnnualSpec, BreaksSpec, CcmEmbeddingSpec, CorrelationsSpec, DlnmSpec, ForecastSpec,
@@ -78,10 +78,10 @@ class Option:
 OPTIONS: tuple[Option, ...] = (
     # every section
     Option(("analysis", "alpha"), GENERAL, "Significance level", "A p value below this is called significant in the texts and "
-           "verdicts of the sections of the results, and it sets their corrections for multiple tests. Two parts stay at "
-           f"{known_truth.SIGNIFICANCE:g} in this version: the first result of step 3 (the lagged correlation of the temperature "
-           "anomaly) and the verdict on the test series. The stationarity tests use the conventional 0.05, independent of the "
-           "study's level: the KPSS p is tabulated only between 0.01 and 0.10.", "float", AnalysisSpec, "alpha",
+           "verdicts of the sections of the results, and it sets their corrections for multiple tests, the first result of step 3 "
+           "(the lagged correlation of the temperature anomaly) and the verdict on the test series included. The stationarity "
+           "tests use the conventional 0.05, independent of the study's level: the KPSS p is tabulated only between 0.01 and "
+           "0.10.", "float", AnalysisSpec, "alpha",
            term="p value"),
     Option(("analysis", "max_lag_months"), GENERAL, "Longest lag tested (months)", "Lags from 0 to this many months are tested, in "
            "the first result of step 3 and in the heatwave analyses; more lags make more tests. The temperature of step 1 starts "
