@@ -77,7 +77,7 @@ def test_a_section_whose_analyses_do_not_run_gets_no_card_and_a_line_only_for_wh
     cards = {name: line for name, _, line in landing.result_sections()}
     assert "Stationarity" not in cards
     assert landing.ANALYSIS_LINES["thermal_legacy"] not in " ".join(cards.values())
-    assert landing.ANALYSIS_LINES["cu_speciation"] in cards["Regime shift"]
+    assert landing.ANALYSIS_LINES["cu_speciation"] in cards["Chemistry"]
 
 
 def test_every_analysis_of_the_registry_has_its_line_ready_for_when_it_runs():

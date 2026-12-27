@@ -522,7 +522,7 @@ def test_an_error_opens_the_options_and_is_named_with_its_section_at_the_top(aft
     at.run()
     exp = next(e for e in at.expander if e.label == sa.EXPANDER)
     assert exp.proto.expanded is True
-    assert "Regime shift › Windows of the dose" in _texts(exp)
+    assert "Heat dose › Windows of the dose" in _texts(exp)
 
 
 def test_the_copper_group_lists_every_condition_and_says_which_the_answers_miss(after_step1, monkeypatch):
