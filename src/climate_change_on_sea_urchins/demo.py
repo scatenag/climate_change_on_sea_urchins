@@ -126,15 +126,21 @@ def mark_study(study_yaml: Path, seed: int) -> None:
     path.write_text(yaml.safe_dump(spec, sort_keys=False, allow_unicode=True))
 
 
-def start(ctx, seed: int = DEMO_SEED) -> None:
-    """Step 1 done with the synthetic environment of the demo (no download, no credentials): its files go where a download's go,
-    and the step's record says `synthetic` with the seed. Whatever the session had made before goes, as for a new download."""
-    from . import step_run, step_site      # here, not at the top: both modules import this one
+def clear(ctx) -> None:
+    """Remove whatever the session had made in the three steps, as a new download does (also for the demo on real data)."""
+    from . import step_run      # here, not at the top: it imports this module
     step_run.reset(ctx)
     for key in ("step1", "step1_view", "step1_error", "step1_errors", "step2"):
         ctx.data.pop(key, None)
     shutil.rmtree(ctx.workdir / "study", ignore_errors=True)
     shutil.rmtree(ctx.workdir / "inputs", ignore_errors=True)
+
+
+def start(ctx, seed: int = DEMO_SEED) -> None:
+    """Step 1 done with the synthetic environment of the demo (no download, no credentials): its files go where a download's go,
+    and the step's record says `synthetic` with the seed. Whatever the session had made before goes, as for a new download."""
+    from . import step_site      # here, not at the top: it imports this module
+    clear(ctx)
     results = environment(seed)
     paths = {i: download.write_result(r, ctx.workdir / "inputs")["csv"] for i, r in results.items()}
     m = results[step_site.CATALOG_ID].manifest

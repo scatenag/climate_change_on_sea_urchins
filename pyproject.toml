@@ -68,8 +68,9 @@ ccsu-run-study      = "climate_change_on_sea_urchins.run_study:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-# the R model of the generic engine's DLNM (dlnm.py runs it with Rscript)
-climate_change_on_sea_urchins = ["r/*.R"]
+# the R model of the generic engine's DLNM (dlnm.py runs it with Rscript); the copy of the Livorno environment of the demo on
+# real data (demo_real.py, made by scripts/copy_demo_environment.py)
+climate_change_on_sea_urchins = ["r/*.R", "example_data/livorno_environment/*.csv", "example_data/livorno_environment/*.json"]
 
 [tool.pytest.ini_options]
 markers = [

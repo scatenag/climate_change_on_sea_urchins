@@ -21,7 +21,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from . import demo, landing, own_data, step_run
+from . import demo, demo_real, landing, own_data, step_run
 
 CONTEXT_KEY = "ccsu_ctx"
 CHOICE_KEY = "ccsu_choice"
@@ -106,6 +106,12 @@ def _start_demo() -> None:
     demo.start(st.session_state[CONTEXT_KEY])
 
 
+def _start_demo_real() -> None:
+    """The demo on real environmental data: the guided example on the copy of the Livorno environment, step 1 already done."""
+    _start_tour()
+    demo_real.start(st.session_state[CONTEXT_KEY])
+
+
 def _change_choice() -> None:
     """Back to the entry, leaving nothing of the other way: every key but the session's own goes."""
     for key in [k for k in st.session_state if k not in KEEP_KEYS]:
@@ -135,7 +141,7 @@ def render() -> str | None:
     ctx = session_context()
     choice = st.session_state.get(CHOICE_KEY)
     if choice is None:
-        landing.render(_choose, OWN, RICCI, _start_tour, _start_demo)
+        landing.render(_choose, OWN, RICCI, _start_tour, _start_demo, _start_demo_real)
         return None
     st.button("← Change choice", on_click=_change_choice)
     if choice == OWN:

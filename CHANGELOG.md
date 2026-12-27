@@ -73,6 +73,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   as the run wrote it (`parameters.alpha`; 0.05 for a run without it) in place of a fixed 0.05; `known_truth.verify` writes the α it
   judged with. The stationarity tests keep the conventional 0.05, and their panel says why; the help of the significance level
   in the Advanced options (#105) says so.
+- App (M1.9, ADR-0025, PROVISIONAL): **"Try it with real environmental data (Livorno, Copernicus Marine, no account)"**, a second
+  demo next to the synthetic one (now "Try it with synthetic data (no account)"), on the landing page and in step 1 before a
+  download. Step 1 is filled with no download and no credentials from a copy of the real environment of the Livorno site shipped
+  with the package (`example_data/livorno_environment/`: `data/sst_daily.csv` and `data/env_copernicus.csv` byte for byte at commit
+  `32ccaa2`, made by `scripts/copy_demo_environment.py`; the app never reads `data/`). `provenance.json` records the site and
+  baseline of the case's study file, the repository, and for each file its commit, scripts, sha256, period and the datasets each
+  series may come from (multiyear, and the analysis-forecast fallback read from the scripts). The known issues (#85 from 2023-06,
+  #84 from 2026-02, #41) and the months known to come from the analysis-forecast product live there too, each tied to the sha256 of
+  the file it was checked against: the copy script keeps them only while that file is unchanged. They are shown, linked to the
+  issues and in words, in step 1, in the Data section of the results (built from the run's manifests), in every manifest and in
+  the study's description, with the CMEMS credit ("Generated using E.U. Copernicus Marine Service Information") and the page of
+  each product. The response stays the user's (their file, with a guard that it must be of that site, or the test series on this
+  real temperature); the real response of the case is not shipped. No Livorno number, `results/`, `data/` or `examples/` file
+  changes.
 - App, step 2 (M1.9, ADR-0025, PROVISIONAL): **Advanced options**, folded away under "Advanced options — defaults are fine for most
   studies", in tabs named after the sections of the results page, so every study field the sixteen analyses read can be set in the app:
   significance level, longest lag, seed, decomposition, the F1 lags (ARDL, warm season, cross mapping, wavelet band and surrogates,
