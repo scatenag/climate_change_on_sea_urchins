@@ -355,6 +355,7 @@ SAMPLES = {
     ("analysis", "mhw_lags", "ml_permutation_repeats"): 10, ("analysis", "sea", "lags_before_months"): 3,
     ("analysis", "sea", "bootstrap"): 499, ("analysis", "annual", "years", 0): 2005, ("analysis", "annual", "years", 1): 2020,
     ("analysis", "annual", "min_response_months"): 4, ("analysis", "annual", "max_lag_years"): 2,
+    ("analysis", "annual", "year_start_month"): 7,
     ("analysis", "dlnm", "exposure"): "mhw_days", ("analysis", "dlnm", "var_df"): 4, ("analysis", "dlnm", "lag_df"): 4,
     ("analysis", "dlnm", "surrogates"): 99, ("response", "split_date"): "2012-06-01",
     ("response", "split_date_basis"): "estimated_from_this_series", ("response", "source", "control_columns"): ["c1"],
