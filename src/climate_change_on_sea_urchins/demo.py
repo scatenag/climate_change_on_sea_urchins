@@ -31,6 +31,7 @@ DEMO_SEED = 7
 START, END = dt.date(1991, 1, 1), dt.date(2025, 12, 31)
 BASELINE = (1991, 2020)                       # baseline.DEFAULT_BASELINE: the WMO standard normals (ADR-0024)
 SPLIT_DATE = "2009-01-01"                     # about the middle of the period, fixed here before any data: "external"
+RESPONSE_MARKS = {"split_date": SPLIT_DATE, "split_date_basis": "external"}     # what mark_study gives the response
 # A real point of open sea (the Balearic Sea), used only as a placeholder on the map: the values are not of that point.
 SITE = {"id": "site", "name": "Demo site (synthetic data, placeholder coordinates)", "lat": 40.0, "lon": 5.0, "bbox_delta": 0.1}
 MONTHLY_IDS = ("ph_monthly", "salinity_monthly", "o2_monthly", "co2_monthly")     # the monthly variables analyses read (ADR-0022)
@@ -121,8 +122,7 @@ def mark_study(study_yaml: Path, seed: int) -> None:
     spec = yaml.safe_load(path.read_text())
     spec["description"] = f"{spec['description']} {STUDY_NOTE.format(seed=seed)}"
     for response in spec["responses"]:
-        response["split_date"] = SPLIT_DATE
-        response["split_date_basis"] = "external"
+        response.update(RESPONSE_MARKS)
     path.write_text(yaml.safe_dump(spec, sort_keys=False, allow_unicode=True))
 
 

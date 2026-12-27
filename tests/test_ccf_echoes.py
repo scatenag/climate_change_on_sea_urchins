@@ -354,3 +354,12 @@ def test_the_panel_limit_names_the_echo_with_the_autocorrelation_of_the_heatwave
     text = lag_panel.echo_limit(-0.41)
     assert "negatively autocorrelated here: -0.41" in text and "reading aid, not a test, and changes no count" in text
     assert "negatively" not in lag_panel.echo_limit(0.05)
+
+
+def test_the_help_of_the_significance_level_says_what_follows_it_and_that_only_stationarity_stays_at_005():
+    from climate_change_on_sea_urchins import step_advanced
+    text = next(o.help for o in step_advanced.OPTIONS if o.path == ("analysis", "alpha"))
+    assert "the first result of step 3" in text and "the verdict on the test series included" in text
+    assert "stay at" not in text                                   # no part but stationarity is held at a fixed level
+    assert "The stationarity tests use the conventional 0.05, independent of the study's level" in text
+    assert "the KPSS p is tabulated only between 0.01 and 0.10" in text
