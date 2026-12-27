@@ -259,13 +259,17 @@ Scelte **PROVVISORIE** (M1-9-METODO §5 e §7); la pipeline di Livorno chiama le
   perché una parte no; non sono fra i file di Livorno, e il registro li dichiara come uscite di un'analisi che il comando esegue.
 - **Segno di lettura «probabile eco» sulle differenze prime** (decisione del metodologo del 26/12, **PROVVISORIA**, solo motore
   generico). La differenza prima sparge un ritardo vero sui vicini con segno opposto (le variazioni mese-mese del driver sono
-  autocorrelate negativamente: −0,37 per l'anomalia della demo, scritto in `run.json` come `driver_diff_acf1`). Regola
+  autocorrelate negativamente: −0,37 per l'anomalia della demo sintetica, scritto in `run.json` come `driver_diff_acf1`). Regola
   (`mhw_analysis.echo_marks`): i ritardi con p corretto < α, per |r| decrescente (a parità il ritardo minore); il primo è tenuto;
   ogni ritardo successivo j è tenuto se la correlazione parziale di Spearman di Δrisposta(t) con Δdriver(t−j), dati i Δdriver(t−s)
   dei ritardi già tenuti (righe con tutti i valori; ranghi, residui OLS su ranghi dei tenuti e intercetta, r di Pearson dei residui;
   p da t con n−2−|tenuti| gradi di libertà), ha p < α non corretto; altrimenti è segnato «probabile eco» del ritardo tenuto più
-  vicino (a parità il più forte). Non è un test: non cambia p, p corretti, conteggi, né il criterio `recovered` del verdetto. Colonne
-  `echo_of`, `partial_r`, `partial_p`, `partial_n` in `ccf.csv` e in `ccf_results_diff.csv` del motore (per variabile, sulla BH
+  vicino (a parità il più forte). Se la parziale non si può calcolare (nessuna riga con tutti i ritardi, gradi di libertà < 1, residuo
+  costante) il ritardo è «non verificato» (`echo_check` = «not checked», decisione del revisore del 27/12, **PROVVISORIA**): né
+  tenuto né eco, non entra fra i ritardi su cui si condizionano i successivi, e la pagina lo dice invece di mostrarlo come un ✓
+  ordinario. I testi dicono «non più significativo una volta tenuto conto del ritardo k», nominano solo i ritardi tenuti più forti
+  (quelli su cui la parziale è stata calcolata), e che un ritardo senza segno può essere comunque un'eco o un caso. Non è un test: non cambia p, p corretti, conteggi, né il criterio `recovered` del verdetto. Colonne
+  `echo_of`, `echo_check`, `partial_r`, `partial_p`, `partial_n` in `ccf.csv` e in `ccf_results_diff.csv` del motore (per variabile, sulla BH
   dentro la variabile); `alpha`, `echo_rule`, `driver_diff_acf1` nei parametri di `run.json`. Livorno non lo calcola. Misura del
   metodologo, 300 simulazioni per scenario, quota di analisi con un ritardo significativo in più lasciato senza segno: regola
   parziale (adottata) 23% demo-simile, 11% Livorno-simile; regola sull'ACF (scartata) 20% e 16%. Un secondo ritardo vero segnato

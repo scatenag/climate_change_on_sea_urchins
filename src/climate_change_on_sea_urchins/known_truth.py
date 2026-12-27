@@ -169,7 +169,8 @@ def verify(run_dir) -> dict:
     tested lags falls on that lag, with the expected sign (the response going down as the anomaly goes up, that is
     `r_toward_adverse` > 0 for a decreasing response), and its Benjamini-Hochberg p is below the run's α (`parameters.alpha`,
     SIGNIFICANCE for a run that does not say it). The other lags that pass the correction are reported, not hidden, with
-    those marked as probable echoes of a stronger lag (`echo_of` of ccf.csv) listed apart."""
+    those marked as probable echoes of a stronger lag (`echo_of` of ccf.csv) and those whose partial could not be computed
+    (`echo_check` "not checked") listed apart."""
     run_dir = Path(run_dir)
     run = json.loads((run_dir / "run.json").read_text())
     truth = run.get("response_manifest")
@@ -191,6 +192,8 @@ def verify(run_dir) -> dict:
         "lags_significant_after_bh": [int(x) for x in tested.loc[tested["p_bh"] < alpha, "lag"]],
         "probable_echoes": [{"lag": int(r.lag), "echo_of": int(r.echo_of)}
                             for r in tested.sort_values("lag").itertuples() if pd.notna(getattr(r, "echo_of", None))],
+        "not_checked": [int(r.lag) for r in tested.sort_values("lag").itertuples()
+                        if getattr(r, "echo_check", None) == "not checked"],
         "tests_declared": run["tests"]["declared"], "tests_performed": run["tests"]["performed"],
     }
     return verdict

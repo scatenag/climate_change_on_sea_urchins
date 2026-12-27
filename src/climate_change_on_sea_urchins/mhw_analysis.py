@@ -526,9 +526,12 @@ def _lag_table(raw: pd.DataFrame, adverse_sign: int, *, bh: bool) -> pd.DataFram
 
 ECHO_RULE = ("probable echo (PROVISIONAL, ADR-0025): the lags with corrected p < alpha, by decreasing |r| (on a tie the smaller "
              "lag); the first is kept; each next one is kept when its partial Spearman correlation given the lags already kept "
-             "has p < alpha (uncorrected), else it is marked a probable echo of the nearest kept lag (on a tie the stronger). "
-             "A reading mark, not a test: it changes no p, no corrected p and no count")
-ECHO_COLUMNS = ("echo_of", "partial_r", "partial_p", "partial_n")
+             "has p < alpha (uncorrected), else it is marked a probable echo of the nearest kept lag (on a tie the stronger); when "
+             "the partial cannot be computed (no rows with all the lags, too few degrees of freedom, a constant residual) the lag "
+             "is 'not checked': neither kept nor echo, and it conditions no later lag. A reading mark, not a test: it changes no "
+             "p, no corrected p and no count")
+ECHO_COLUMNS = ("echo_of", "echo_check", "partial_r", "partial_p", "partial_n")
+KEPT, ECHO, NOT_CHECKED = "kept", "echo", "not checked"      # the values of `echo_check` on a lag that passes
 
 
 def _lagged(x: np.ndarray, k: int) -> np.ndarray:
@@ -557,9 +560,12 @@ def _partial_spearman(y: np.ndarray, x: np.ndarray, j: int, kept: list[int]) -> 
 def echo_marks(frame: pd.DataFrame, driver: str, target: str, table: pd.DataFrame, alpha: float) -> pd.DataFrame:
     """The reading mark "probable echo of lag k" on a first-difference lag table of one target (ECHO_RULE): `frame` holds the
     differenced driver and target on consecutive months, `table` the lags with `spearman_r` and `p_bh`. Returns ECHO_COLUMNS on
-    the index of `table`: `echo_of` on the marked lags; the partial correlation, its p and its pairs on every passing lag but the
-    first. Never changes `table`. Called by the engine only (run_study, run_in_study), never for Livorno's pipeline."""
-    out = pd.DataFrame({"echo_of": pd.array([pd.NA] * len(table), dtype="Int64"), "partial_r": np.nan, "partial_p": np.nan,
+    the index of `table`: `echo_check` (KEPT, ECHO or NOT_CHECKED) on every lag that passes, `echo_of` on the ECHO ones, the
+    partial correlation, its p and its rows on every passing lag but the first. Never changes `table`. Called by the engine only
+    (run_study, run_in_study), never for Livorno's pipeline."""
+    out = pd.DataFrame({"echo_of": pd.array([pd.NA] * len(table), dtype="Int64"),
+                        "echo_check": pd.Series([None] * len(table), index=table.index, dtype=object),
+                        "partial_r": np.nan, "partial_p": np.nan,
                         "partial_n": pd.array([pd.NA] * len(table), dtype="Int64")}, index=table.index)
     passing = table[table["p_bh"] < alpha]
     order = sorted(passing.index, key=lambda i: (-abs(passing.at[i, "spearman_r"]), int(passing.at[i, "lag"])))
@@ -569,13 +575,18 @@ def echo_marks(frame: pd.DataFrame, driver: str, target: str, table: pd.DataFram
         j = int(passing.at[i, "lag"])
         if not kept:
             kept.append(j)
+            out.loc[i, "echo_check"] = KEPT
             continue
         r, p, n = _partial_spearman(y, x, j, kept)
         out.loc[i, ["partial_r", "partial_p"]] = r, p
         out.loc[i, "partial_n"] = n
-        if not p >= alpha:                  # p < alpha, or no partial could be computed: never marked without one
+        if not np.isfinite(p):                # no partial: neither kept nor echo, and it conditions no later lag
+            out.loc[i, "echo_check"] = NOT_CHECKED
+        elif p < alpha:
             kept.append(j)
+            out.loc[i, "echo_check"] = KEPT
         else:
+            out.loc[i, "echo_check"] = ECHO
             out.loc[i, "echo_of"] = min(kept, key=lambda s: abs(s - j))      # `kept` runs from the strongest: a tie goes to it
     return out
 

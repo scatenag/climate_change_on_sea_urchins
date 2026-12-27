@@ -62,7 +62,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   first-difference lagged correlation of the generic engine. A first difference spreads one real lag onto its neighbours with the
   opposite sign; among the lags that pass the correction at the study's α, ordered by decreasing |r|, a lag whose partial Spearman
   correlation given the lags already kept has p ≥ α is marked as an echo of the nearest kept lag (`mhw_analysis.echo_marks`). It is
-  not a test and changes no p, no corrected p, no count and no verdict criterion. New columns `echo_of`, `partial_r`, `partial_p`,
+  not a test and changes no p, no corrected p, no count and no verdict criterion. New columns `echo_of`, `echo_check` (kept, echo, or not checked when the partial cannot be computed: neither kept nor echo, and it conditions no later lag), `partial_r`, `partial_p`,
   `partial_n` in `ccf.csv` and in the engine's `ccf_results_diff.csv` (per variable, on the correction within the variable); `alpha`,
   `echo_rule` and `driver_diff_acf1` in the parameters of `run.json`, `echo_rule` and `driver_diff_acf1` in
   `mhw_analysis_summary.json`. Step 3 lists the kept lags and names the echoes, draws them apart in the chart ("≈", its own legend

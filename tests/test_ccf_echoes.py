@@ -22,10 +22,10 @@ from scipy import stats
 from statsmodels.stats.multitest import multipletests
 
 from climate_change_on_sea_urchins import demo, download, known_truth, mhw_analysis, run_study, step_run
-from climate_change_on_sea_urchins.panels import mhw_analysis as lag_panel
+from climate_change_on_sea_urchins.panels import mhw_analysis as lag_panel, theme
 
 CLOCK = lambda: dt.datetime(2026, 12, 27, 9, 0, tzinfo=dt.timezone.utc)
-ECHO_COLUMNS = ["echo_of", "partial_r", "partial_p", "partial_n"]
+ECHO_COLUMNS = ["echo_of", "echo_check", "partial_r", "partial_p", "partial_n"]
 
 
 def _demo_study(base: Path, *, alpha: float | None = None) -> Path:
@@ -88,11 +88,13 @@ def _demo_frame(out: Path):
 
 def test_in_the_demo_lags_2_4_and_5_are_probable_echoes_of_the_true_lag_3(demo_out):
     ccf = pd.read_csv(demo_out / "ccf.csv").set_index("lag")
-    assert list(ccf.columns[-4:]) == ECHO_COLUMNS
+    assert list(ccf.columns[-5:]) == ECHO_COLUMNS
     passing = sorted(ccf.index[ccf["p_bh"] < 0.05])
     assert passing == [2, 3, 4, 5]                                   # the result the demo always showed
     assert pd.isna(ccf.loc[3, "echo_of"])                            # the strongest is kept, with nothing to condition on
     assert ccf.loc[[2, 4, 5], "echo_of"].tolist() == [3, 3, 3]
+    assert ccf.loc[[3, 2, 4, 5], "echo_check"].tolist() == ["kept", "echo", "echo", "echo"]
+    assert ccf.loc[[k for k in ccf.index if k not in (2, 3, 4, 5)], "echo_check"].isna().all()   # only the lags that pass
     assert (ccf.loc[[2, 4, 5], "partial_p"] >= 0.05).all()
     others = [k for k in ccf.index if k not in (2, 4, 5)]
     assert ccf.loc[others, "echo_of"].isna().all()
@@ -182,7 +184,7 @@ def test_livorno_never_gets_the_marks():
 
 def test_the_engine_table_marks_each_variable_on_its_own_correction(demo_out):
     diff = pd.read_csv(demo_out / "ccf_results_diff.csv")
-    assert list(diff.columns[-4:]) == ECHO_COLUMNS
+    assert list(diff.columns[-5:]) == ECHO_COLUMNS
     monthly = pd.read_csv(demo_out / "dataset" / "monthly.csv", parse_dates=["Datetime"])
     mhw = pd.read_csv(demo_out / "dataset" / "mhw_monthly.csv", parse_dates=["Datetime"])
     g = monthly.merge(mhw, on="Datetime", how="left")
@@ -226,19 +228,49 @@ def test_the_result_box_lists_the_kept_lag_and_names_the_echoes(demo_out):
     assert "lag 3 (r = -0.62" in text
     for k in (2, 4, 5):
         assert f"lag {k} (r = " not in text
-    assert ("Lags 2, 4 and 5 also pass the correction but add nothing once lag 3 is known (partial p ≥ 0.05): probably echoes "
-            "of lag 3 created by first differences.") in text
+    assert ("Lags 2, 4 and 5 also pass the correction but are no longer significant once lag 3 is accounted for (partial p ≥ "
+            "0.05): probably echoes of lag 3, as first differences can produce.") in text
+    assert "add nothing" not in text and "created by" not in text
 
 
-def test_the_box_with_several_kept_lags_says_which_echo_goes_with_which():
-    ccf = pd.DataFrame({"lag": [3, 4, 7, 8], "n": 100, "spearman_r": [-0.6, 0.3, 0.25, -0.5], "p_value": 1e-4, "p_bh": 1e-3,
-                        "r_toward_adverse": [0.6, -0.3, -0.25, 0.5], "echo_of": [None, 3, 8, None],
+def test_the_box_names_for_each_echo_the_kept_lags_it_was_conditioned_on():
+    """Lag 4 (|r| 0.55) was checked against lag 3 alone, the only kept lag stronger than it; lag 7 (|r| 0.25) against 3 and 8."""
+    ccf = pd.DataFrame({"lag": [3, 4, 7, 8], "n": 100, "spearman_r": [-0.6, 0.55, 0.25, -0.5], "p_value": 1e-4, "p_bh": 1e-3,
+                        "r_toward_adverse": [0.6, -0.55, -0.25, 0.5], "echo_of": [None, 3, 8, None],
+                        "echo_check": ["kept", "echo", "echo", "kept"],
                         "partial_r": [None, 0.05, 0.04, -0.4], "partial_p": [None, 0.6, 0.7, 1e-4], "partial_n": [None, 99, 99, 99]})
     text = step_run.describe_result(ccf, {"tests": {"declared": 4, "performed": 4, "not_performed": []}})
     assert "lag 3 (r = " in text and "lag 8 (r = " in text and "lag 4 (r = " not in text
-    assert "Lag 4 also passes the correction but adds nothing once the stronger lags are known" in text
-    assert "probably an echo of lag 3 created by first differences" in text
-    assert "Lag 7 also passes" in text and "probably an echo of lag 8" in text
+    assert ("Lag 4 also passes the correction but is no longer significant once lag 3 is accounted for (partial p ≥ 0.05): "
+            "probably an echo of lag 3, as first differences can produce.") in text
+    assert ("Lag 7 also passes the correction but is no longer significant once lags 3 and 8 are accounted for (partial p ≥ "
+            "0.05): probably an echo of lag 8, as first differences can produce.") in text
+
+
+def test_a_lag_whose_partial_cannot_be_computed_is_not_checked_and_conditions_nothing():
+    """A driver known only every other month: lag 3 and lag 2 are never present on the same row, so the partial of lag 3 given
+    lag 2 has no row (partial_n 0). Lag 3 is "not checked", neither kept nor echo, and lag 4 is checked against lag 2 alone."""
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=400)
+    x[1::2] = np.nan
+    lagged = lambda k: np.r_[np.full(k, np.nan), x[:-k]]
+    frame = pd.DataFrame({"d": x, "t": np.nan_to_num(lagged(2)) + np.nan_to_num(lagged(3)) + rng.normal(0, 0.5, 400)})
+    table = pd.DataFrame({"variable": "t", "lag": [2, 3, 4], "spearman_r": [0.6, 0.5, -0.3], "p_value": 1e-6, "n": 190,
+                          "p_bh": 1e-5})
+    marks = mhw_analysis.echo_marks(frame, "d", "t", table, 0.05).set_index(table["lag"])
+    assert marks.loc[3, "echo_check"] == "not checked" and pd.isna(marks.loc[3, "echo_of"]) and marks.loc[3, "partial_n"] == 0
+    assert np.isnan(marks.loc[3, "partial_p"])
+    assert marks.loc[2, "echo_check"] == "kept"
+    assert marks.loc[4, "partial_n"] > 0 and marks.loc[4, "echo_check"] in ("kept", "echo")        # conditioned on 2 alone
+    ccf = table.assign(r_toward_adverse=-table["spearman_r"]).join(marks.reset_index(drop=True))
+    text = step_run.describe_result(ccf, {"tests": {"declared": 3, "performed": 3, "not_performed": []}})
+    assert "lag 3 (r = " not in text and ("Lag 3 also passes the correction; whether it is an echo was not checked: the partial "
+                                          "correlation could not be computed.") in text
+    fig = step_run.ccf_figure(ccf, 0.05)
+    unchecked = next(t for t in fig.data if t.name == "passes, partial correlation could not be computed")
+    assert list(unchecked.x) == [3] and list(unchecked.text) == ["?"]
+    kept = next(t for t in fig.data if t.name.startswith("✓ passes"))
+    assert 3 not in list(kept.x)
 
 
 def test_the_chart_marks_the_echoes_apart_and_not_by_colour_alone(demo_out):
@@ -246,6 +278,7 @@ def test_the_chart_marks_the_echoes_apart_and_not_by_colour_alone(demo_out):
     fig = step_run.ccf_figure(ccf, 0.05, adverse_direction="decrease", known_lag=3)
     traces = {t.name: t for t in fig.data}
     echo = traces["passes, probable echo of a stronger lag"]
+    assert echo.marker.color == theme.OCEAN_LIGHT and echo.marker.color != theme.SEA     # SEA is "does not pass" in the panel
     assert sorted(echo.x) == [2, 4, 5] and list(echo.text) == ["≈"] * 3
     assert "echo of lag" in echo.hovertemplate and [c[-1] for c in echo.customdata] == [3, 3, 3]
     kept = next(t for n, t in traces.items() if n.startswith("✓ passes"))
@@ -255,12 +288,13 @@ def test_the_chart_marks_the_echoes_apart_and_not_by_colour_alone(demo_out):
 
 def test_the_verdict_lists_the_echoes_and_the_other_lags_apart():
     v = {"recovered": True, "known_lag": 3, "top_lag": 3, "p_bh_at_lag": 1e-19, "r_toward_adverse_at_lag": 0.62,
-         "lags_significant_after_bh": [2, 3, 4, 5, 9], "probable_echoes": [{"lag": 2, "echo_of": 3}, {"lag": 4, "echo_of": 3},
-                                                                          {"lag": 5, "echo_of": 3}], "alpha": 0.05}
+         "lags_significant_after_bh": [2, 3, 4, 5, 9, 11], "probable_echoes": [{"lag": 2, "echo_of": 3}, {"lag": 4, "echo_of": 3},
+                                                                              {"lag": 5, "echo_of": 3}],
+         "not_checked": [11], "alpha": 0.05}
     text = step_run.describe_verdict(v)
-    assert "Other lags also pass the correction: 2, 4, 5 (probable echoes of lag 3)" in text
-    assert "9" in text.split("(probable echoes of lag 3)")[1]          # the lag that is not an echo, said apart
-    only = {**v, "lags_significant_after_bh": [2, 3, 4, 5]}
+    assert text.endswith("Other lags also pass the correction: 2, 4, 5 (probable echoes of lag 3); 9 (not marked as an echo, "
+                         "which does not make it real); 11 (whether it is an echo could not be checked).")
+    only = {**v, "lags_significant_after_bh": [2, 3, 4, 5], "not_checked": []}
     assert step_run.describe_verdict(only).endswith("Other lags also pass the correction: 2, 4, 5 (probable echoes of lag 3).")
 
 
@@ -268,20 +302,36 @@ def test_the_demo_verdict_carries_the_echoes(demo_out):
     verdict = known_truth.verify(demo_out)
     assert verdict["recovered"] and verdict["alpha"] == 0.05
     assert verdict["probable_echoes"] == [{"lag": 2, "echo_of": 3}, {"lag": 4, "echo_of": 3}, {"lag": 5, "echo_of": 3}]
+    assert verdict["not_checked"] == []
     assert "2, 4, 5 (probable echoes of lag 3)" in step_run.describe_verdict(verdict)
 
 
 def test_the_limits_name_the_echo_and_the_autocorrelation_of_this_run():
     run = {"download_manifest": None, "parameters": {"driver_diff_acf1": -0.374}}
-    joined = " ".join(step_run.limits(run))
+    lines = step_run.limits(run)
+    joined = " ".join(lines)
     assert ("A first difference spreads one real lag onto its neighbours with the opposite sign (month-to-month changes of the "
             "driver are negatively autocorrelated here: -0.37)") in joined
     assert "reading aid, not a test, and changes no count" in joined
-    assert "-0.37" not in " ".join(step_run.limits({"download_manifest": None, "parameters": {"driver_diff_acf1": -0.2}}))
-    assert "negatively autocorrelated here: -0.20" in " ".join(step_run.limits({"download_manifest": None,
-                                                                                 "parameters": {"driver_diff_acf1": -0.2}}))
+    assert "a lag without the mark can still be an echo or a chance result" in joined and "add nothing" not in joined
+    assert "13 lags, α = 0.05) 6-8% of analyses" in joined                  # where the null rate was measured
+    assert "{" not in joined
+    other = " ".join(step_run.limits({"download_manifest": None, "parameters": {"driver_diff_acf1": -0.2}}))
+    assert "-0.37" not in other and "negatively autocorrelated here: -0.20" in other
     positive = " ".join(step_run.limits({"download_manifest": None, "parameters": {"driver_diff_acf1": 0.1}}))
     assert "negatively" not in positive and "+0.10" in positive
+    assert len(lines) == len(step_run.LIMITS) + 1 and len(step_run.limits({"download_manifest": None})) == len(lines)
+
+
+def test_the_result_table_has_the_echo_column_with_its_help():
+    ccf = pd.DataFrame({"lag": [2, 3, 6, 7], "n": 100, "spearman_r": [0.3, -0.6, 0.3, 0.0], "p_value": [1e-4, 1e-9, 1e-4, 0.9],
+                        "p_bh": [1e-3, 1e-8, 1e-3, 0.9], "r_toward_adverse": [-0.3, 0.6, -0.3, 0.0], "echo_of": [3, None, None, None],
+                        "echo_check": ["echo", "kept", "not checked", None], "partial_r": None, "partial_p": None,
+                        "partial_n": None})
+    table = step_run.result_table(ccf)
+    assert table["echo of"].tolist() == ["probable echo of lag 3", "", "not checked: partial correlation could not be computed", ""]
+    assert "reading aid, not a test" in step_run.RESULT_HELP["echo of"]
+    assert list(table.columns) == ["lag", "pairs", "r", "r toward adverse", "p", "p corrected", "echo of"]
 
 
 # --- the study's alpha ---------------------------------------------------------------------------------------------------
@@ -327,7 +377,8 @@ def test_the_result_box_reads_alpha_from_the_run():
 def _rows(echo_of):
     return pd.DataFrame({"variable": "response", "lag": [2, 3, 4], "spearman_r": [0.2, -0.6, 0.3], "p_value": [1e-3, 1e-9, 1e-4],
                          "p_bh": [0.01, 1e-8, 0.001], "p_bh_all": [0.02, 1e-7, 0.004], "n": 150, "min_detectable_r": 0.2,
-                         "echo_of": echo_of, "partial_r": [0.01, None, -0.02], "partial_p": [0.8, None, 0.7],
+                         "echo_of": echo_of, "echo_check": ["echo" if e is not None else "kept" for e in echo_of],
+                         "partial_r": [0.01, None, -0.02], "partial_p": [0.8, None, 0.7],
                          "partial_n": [149, None, 149]})
 
 
@@ -335,25 +386,53 @@ def test_the_panel_says_and_draws_the_echoes():
     rows = _rows([3, None, 3])
     head = lag_panel.headline(rows, "Fertility", "decrease", 0.05)
     assert head.startswith("3 of 3 lagged correlations")                       # the count does not change
-    assert head.endswith(" Of these, 2 are probable echoes of a stronger lag of their variable (Fertility: lags 2 and 4).")
+    assert " The strongest: Fertility at a lag of 3 months (r = -0.60" in head
+    assert head.endswith(" Of the 3 that pass within their variable, 2 are probable echoes of a stronger lag of their variable "
+                         "(Fertility: lags 2 and 4).")
     sentence = lag_panel.variable_sentence(rows, "response", "Fertility", "decrease", 0.05)
-    assert sentence.startswith("Fertility: lags 2, 3, 4 pass the correction")
-    assert "lags 2 and 4 are probable echoes of lag 3 (partial p ≥ 0.05 once it is known)" in sentence
+    assert sentence.startswith("Fertility: lags 2, 3, 4 pass the correction; the strongest at 3 months")
+    assert "lags 2 and 4 are probable echoes of lag 3 (partial p ≥ 0.05 once lag 3 is accounted for)" in sentence
     fig = lag_panel.profile_figure(rows, rows.assign(spearman_r=0.0), 0.05, None)
     bars = fig.data[0]
     assert list(bars.text) == ["≈", lag_panel.STAR, "≈"]
     assert [c[-1] for c in bars.customdata] == ["<br>probable echo of lag 3", "", "<br>probable echo of lag 3"]
-    assert "%{customdata[3]}" in bars.hovertemplate and bars.marker.color[0] != bars.marker.color[1]
-    none = _rows([None, None, None])
+    assert "%{customdata[3]}" in bars.hovertemplate and bars.marker.color[0] == theme.HEAT_LIGHT != bars.marker.color[1]
+    none = _rows([None, None, None]).assign(echo_check=["kept", "kept", "kept"])
     assert "echo" not in lag_panel.headline(none, "Fertility", "decrease", 0.05)
     assert "echo" not in lag_panel.variable_sentence(none, "response", "Fertility", "decrease", 0.05)
     assert list(lag_panel.profile_figure(none, none, 0.05, None).data[0].text) == [lag_panel.STAR] * 3
 
 
+def test_the_panel_takes_the_strongest_from_the_kept_lags_and_says_what_was_not_checked():
+    """Lag 4 is an echo with the smallest corrected p (it has more pairs): the strongest named is lag 3, the first kept; lag 6 has
+    no partial and is said not checked; lag 5 was checked against two kept lags (3 and 8): "once lags 3 and 8"."""
+    rows = pd.DataFrame({"variable": "response", "lag": [3, 4, 5, 6, 8], "spearman_r": [-0.6, 0.5, 0.2, 0.3, -0.4],
+                         "p_value": 1e-6, "p_bh": [1e-6, 1e-9, 1e-3, 1e-3, 1e-4], "p_bh_all": 1e-3, "n": 150,
+                         "min_detectable_r": 0.2, "echo_of": [None, 3, 3, None, None],
+                         "echo_check": ["kept", "echo", "echo", "not checked", "kept"], "partial_r": None, "partial_p": None,
+                         "partial_n": None})
+    head = lag_panel.headline(rows, "Fertility", "decrease", 0.05)
+    assert "The strongest: Fertility at a lag of 3 months (r = -0.60" in head
+    assert head.endswith(" Of the 5 that pass within their variable, 2 are probable echoes of a stronger lag of their variable "
+                         "(Fertility: lags 4 and 5); 1 could not be checked (Fertility: lag 6; the partial correlation could not be "
+                         "computed).")
+    sentence = lag_panel.variable_sentence(rows, "response", "Fertility", "decrease", 0.05)
+    assert "the strongest at 3 months (r = -0.60" in sentence
+    assert "lag 4 is a probable echo of lag 3 (partial p ≥ 0.05 once lag 3 is accounted for)" in sentence
+    assert "lag 5 is a probable echo of lag 3 (partial p ≥ 0.05 once lags 3 and 8 are accounted for)" in sentence
+    assert "lag 6 could not be checked" in sentence
+    bars = lag_panel.profile_figure(rows, rows, 0.05, None).data[0]
+    assert list(bars.text) == [lag_panel.STAR, "≈", "≈", "?", lag_panel.STAR]
+    assert bars.customdata[3][-1] == "<br>partial correlation could not be computed"
+
+
 def test_the_panel_limit_names_the_echo_with_the_autocorrelation_of_the_heatwave_changes():
-    text = lag_panel.echo_limit(-0.41)
-    assert "negatively autocorrelated here: -0.41" in text and "reading aid, not a test, and changes no count" in text
-    assert "negatively" not in lag_panel.echo_limit(0.05)
+    text = lag_panel.echo_limit(-0.41, lag_panel.DRIVER_WORDS)
+    assert "month-to-month changes of the heatwave intensity are negatively autocorrelated here: -0.41" in text
+    assert "reading aid, not a test, and changes no count" in text and "can still be an echo or a chance result" in text
+    assert "negatively" not in lag_panel.echo_limit(0.05, lag_panel.DRIVER_WORDS)
+    for name in ("partial_r", "partial_p", "echo_of", "echo_check"):
+        assert "reading aid, not a test" in lag_panel.TABLE_HELP[name], name
 
 
 def test_the_help_of_the_significance_level_says_what_follows_it_and_that_only_stationarity_stays_at_005():
@@ -363,3 +442,17 @@ def test_the_help_of_the_significance_level_says_what_follows_it_and_that_only_s
     assert "stay at" not in text                                   # no part but stationarity is held at a fixed level
     assert "The stationarity tests use the conventional 0.05, independent of the study's level" in text
     assert "the KPSS p is tabulated only between 0.01 and 0.10" in text
+
+
+def test_verify_lists_the_lags_whose_partial_could_not_be_computed(tmp_path):
+    ccf = pd.DataFrame({"driver": "SST anomaly", "response": "x", "lag": [3, 4, 5], "n": 100, "spearman_r": [-0.6, 0.3, 0.2],
+                        "p_value": 1e-5, "p_bh": 1e-4, "r_toward_adverse": [0.6, -0.3, -0.2], "echo_of": [None, 3, None],
+                        "echo_check": ["kept", "echo", "not checked"], "partial_r": None, "partial_p": None, "partial_n": None})
+    ccf.to_csv(tmp_path / "ccf.csv", index=False)
+    (tmp_path / "run.json").write_text(json.dumps({"response_manifest": {"kind": "synthetic_response", "lag_months": 3},
+                                                   "parameters": {"alpha": 0.05},
+                                                   "tests": {"declared": 3, "performed": 3, "not_performed": []}}))
+    verdict = known_truth.verify(tmp_path)
+    assert verdict["probable_echoes"] == [{"lag": 4, "echo_of": 3}] and verdict["not_checked"] == [5]
+    assert step_run.describe_verdict(verdict).endswith(
+        "Other lags also pass the correction: 4 (probable echo of lag 3); 5 (whether it is an echo could not be checked).")

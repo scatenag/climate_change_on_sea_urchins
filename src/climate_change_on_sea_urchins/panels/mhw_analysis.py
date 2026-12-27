@@ -17,11 +17,21 @@ SECTION = "Heatwaves and response"
 KEY = "mhw_analysis"
 STAR = "★"
 ECHO = "≈"                     # a lag that passes and is marked as a probable echo of a stronger one (mhw_analysis.echo_marks)
+UNCHECKED = "?"                # a lag that passes and whose partial correlation could not be computed
 RESPONSE = "response"          # the id of the response in the files of the engine
+DRIVER_WORDS = "the heatwave intensity"
 ECHO_LIMIT = ("A first difference spreads one real lag onto its neighbours with the opposite sign ({acf1}). A lag that passes "
-              "the correction but adds nothing once a stronger lag is known is marked as a probable echo. The mark is a reading "
-              "aid, not a test, and changes no count.")
-
+              "the correction but is no longer significant once a stronger lag is accounted for is marked as a probable echo; when "
+              "that partial correlation cannot be computed the lag is said not checked. The mark is a reading aid, not a test, and "
+              "changes no count: a lag without the mark can still be an echo or a chance result.")
+READING_AID = "a reading aid, not a test: it changes no p, no corrected p and no count"
+TABLE_HELP = {
+    "echo_check": f"For a lag that passes the correction: kept, probable echo of a stronger lag, or not checked; {READING_AID}.",
+    "echo_of": f"The kept lag this one is a probable echo of (the nearest one); {READING_AID}.",
+    "partial_r": f"Spearman r of this lag once the stronger kept lags are accounted for (partial correlation); {READING_AID}.",
+    "partial_p": f"The p of the partial correlation, against the study's α, uncorrected; {READING_AID}.",
+    "partial_n": f"Rows with every lag of the partial correlation present; {READING_AID}.",
+}
 
 def read(out: Path) -> dict:
     d = {"levels": pd.read_csv(out / "ccf_results.csv"), "diff": pd.read_csv(out / "ccf_results_diff.csv"),
@@ -43,25 +53,61 @@ def _months(k: int) -> str:
     return f"{k} month{'s' if k != 1 else ''}"
 
 
-def _echo(rows: pd.DataFrame) -> pd.Series:
-    """The lags marked as a probable echo of a stronger lag of the same variable (none in a table without the column)."""
-    return rows["echo_of"].notna() if "echo_of" in rows.columns else pd.Series(False, index=rows.index)
-
-
-def _and(items) -> str:
+def and_list(items) -> str:
     items = [str(i) for i in items]
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def echo_limit(acf1: float | None) -> str:
-    """The limit of the echo mark, with the lag-1 autocorrelation of the heatwave measure's month-to-month changes in words."""
+def echo_state(rows: pd.DataFrame) -> pd.Series:
+    """`echo_check` of each row (kept, echo, not checked; None on a lag that does not pass); every row kept in a table without it."""
+    if "echo_check" not in rows.columns:
+        return pd.Series("kept", index=rows.index, dtype=object)
+    return rows["echo_check"].astype(object).where(rows["echo_check"].notna(), None)
+
+
+def first_kept(sig: pd.DataFrame) -> pd.Series:
+    """The strongest kept lag of the lags that pass: the largest |r|, on a tie the smaller lag (the first the rule keeps)."""
+    kept = sig[echo_state(sig) == "kept"]
+    return kept.loc[min(kept.index, key=lambda i: (-abs(kept.at[i, "spearman_r"]), int(kept.at[i, "lag"])))]
+
+
+def _conditioned_on(sig: pd.DataFrame, i) -> tuple[int, ...]:
+    """The kept lags stronger than row `i`: those the rule had kept when it checked it, which its partial correlation used."""
+    key = (-abs(sig.at[i, "spearman_r"]), int(sig.at[i, "lag"]))
+    kept = sig[echo_state(sig) == "kept"]
+    return tuple(sorted(int(kept.at[k, "lag"]) for k in kept.index
+                        if (-abs(kept.at[k, "spearman_r"]), int(kept.at[k, "lag"])) < key))
+
+
+def echo_groups(sig: pd.DataFrame) -> list[tuple[int, tuple[int, ...], list[int]]]:
+    """The probable echoes among the lags that pass, as (the kept lag echoed, the kept lags conditioned on, the echo lags)."""
+    groups: dict = {}
+    for i in sig.index[echo_state(sig) == "echo"]:
+        groups.setdefault((int(sig.at[i, "echo_of"]), _conditioned_on(sig, i)), []).append(int(sig.at[i, "lag"]))
+    return [(k, cond, sorted(lags)) for (k, cond), lags in sorted(groups.items())]
+
+
+def unchecked_lags(sig: pd.DataFrame) -> list[int]:
+    return sorted(int(x) for x in sig.loc[echo_state(sig) == "not checked", "lag"])
+
+
+def accounted(lags) -> str:
+    """'lag 3 is' or 'lags 3 and 8 are' accounted for."""
+    return f"lag {lags[0]} is" if len(lags) == 1 else f"lags {and_list(lags)} are"
+
+
+def autocorrelation_words(acf1: float | None, driver: str) -> str:
+    """What the run measured of the lag-1 autocorrelation of the driver's month-to-month changes, in words from the value."""
     if acf1 is None:
-        words = "month-to-month changes of a driver are often negatively autocorrelated"
-    elif acf1 < 0:
-        words = f"month-to-month changes of the driver are negatively autocorrelated here: {acf1:+.2f}"
-    else:
-        words = f"here the lag-1 autocorrelation of the month-to-month changes of the driver is {acf1:+.2f}, not negative"
-    return ECHO_LIMIT.format(acf1=words)
+        return f"month-to-month changes of {driver} are often negatively autocorrelated"
+    if acf1 < 0:
+        return f"month-to-month changes of {driver} are negatively autocorrelated here: {acf1:+.2f}"
+    return f"here the lag-1 autocorrelation of the month-to-month changes of {driver} is {acf1:+.2f}, not negative"
+
+
+def echo_limit(acf1: float | None, driver: str = "the driver") -> str:
+    """The limit of the echo mark (step 3 and this panel), with the autocorrelation the run measured."""
+    return ECHO_LIMIT.format(acf1=autocorrelation_words(acf1, driver))
 
 
 def headline(diff: pd.DataFrame, label: str, direction: str, alpha: float) -> str:
@@ -75,7 +121,7 @@ def headline(diff: pd.DataFrame, label: str, direction: str, alpha: float) -> st
                 "correlations on month-to-month changes, neither within each variable nor over all of them together.")
     text = (f"{len(sig)} of {len(tested)} lagged correlations on month-to-month changes pass the Benjamini-Hochberg "
             f"correction within their variable (α = {alpha:g}); {n_all} pass it over all {len(tested)} tests together.")
-    best = sig.loc[sig["p_bh"].idxmin()]
+    best = first_kept(sig)
     name = theme.series_name(best["variable"], label)
     text += (f" The strongest: {name} at a lag of {_months(int(best['lag']))} (r = {best['spearman_r']:+.2f}, corrected p "
              f"{theme.fmt_p(best['p_bh'])})")
@@ -84,14 +130,20 @@ def headline(diff: pd.DataFrame, label: str, direction: str, alpha: float) -> st
     if not best["p_bh_all"] < alpha:
         text += "; it does not pass the correction over all the tests together"
     text += "."
-    echoes = sig[_echo(sig)]
-    if not echoes.empty:
-        where = "; ".join(f"{theme.series_name(v, label)}: lag{'s' if len(g) > 1 else ''} {_and(int(x) for x in g['lag'])}"
-                          for v, g in echoes.groupby("variable", sort=False))
-        text += (f" Of these, {len(echoes)} {'are probable echoes' if len(echoes) > 1 else 'is a probable echo'} of a stronger "
-                 f"lag of their variable ({where}).")
+    state = echo_state(sig)
+    parts = []
+    for word, rows in (("echo", sig[state == "echo"]), ("not checked", sig[state == "not checked"])):
+        if rows.empty:
+            continue
+        where = "; ".join(f"{theme.series_name(v, label)}: lag{'s' if len(g) > 1 else ''} {and_list(int(x) for x in g['lag'])}"
+                          for v, g in rows.groupby("variable", sort=False))
+        n = len(rows)
+        parts.append(f"{n} {'are probable echoes' if n > 1 else 'is a probable echo'} of a stronger lag of their variable ({where})"
+                     if word == "echo" else
+                     f"{n} could not be checked ({where}; the partial correlation could not be computed)")
+    if parts:
+        text += f" Of the {len(sig)} that pass within their variable, " + "; ".join(parts) + "."
     return text
-
 
 def variable_sentence(rows: pd.DataFrame, variable: str, label: str, direction: str, alpha: float) -> str:
     """The lag profile of one variable in a sentence: the lags that pass, or what the pairs could have detected."""
@@ -106,18 +158,20 @@ def variable_sentence(rows: pd.DataFrame, variable: str, label: str, direction: 
         return (f"{name}: no lag passes the correction. With about {n} pairs per lag, only a correlation of about "
                 f"|r| ≥ {r_min:.2f} would be detected 80% of the time: a weaker link cannot be excluded.")
     lags = ", ".join(str(int(x)) for x in sig["lag"])
-    best = sig.loc[sig["p_bh"].idxmin()]
+    best = first_kept(sig)
     text = (f"{name}: lag{'s' if len(sig) > 1 else ''} {lags} pass{'' if len(sig) > 1 else 'es'} the correction; the "
             f"strongest at {_months(int(best['lag']))} (r = {best['spearman_r']:+.2f}, corrected p {theme.fmt_p(best['p_bh'])})")
     if variable == RESPONSE:
         text += f", where a stronger heatwave goes with a {_worse(direction, best['spearman_r'])} {label}"
-    echoes = sig[_echo(sig)]
-    for k, g in (echoes.groupby("echo_of", sort=True) if not echoes.empty else ()):
-        lags = [int(x) for x in g["lag"]]
-        text += (f"; lag{'s' if len(lags) > 1 else ''} {_and(lags)} {'are probable echoes' if len(lags) > 1 else 'is a probable echo'} "
-                 f"of lag {int(k)} (partial p ≥ {alpha:g} once it is known)")
+    for k, cond, echoes in echo_groups(sig):
+        many = len(echoes) > 1
+        text += (f"; lag{'s' if many else ''} {and_list(echoes)} {'are probable echoes' if many else 'is a probable echo'} "
+                 f"of lag {k} (partial p ≥ {alpha:g} once {accounted(cond)} accounted for)")
+    unchecked = unchecked_lags(sig)
+    if unchecked:
+        text += (f"; lag{'s' if len(unchecked) > 1 else ''} {and_list(unchecked)} could not be checked (the partial correlation "
+                 "could not be computed)")
     return text + "."
-
 
 def granger_table(granger: dict, label: str) -> pd.DataFrame:
     rows = [{"variable": theme.series_name(v, label), "lag": int(lag), "p_value": p, "p_bh": g["p_fdr"][lag]}
@@ -159,13 +213,15 @@ def ardl_sentence(ardl: pd.DataFrame, label: str, unit: str, direction: str) -> 
 
 def profile_figure(diff_rows: pd.DataFrame, level_rows: pd.DataFrame, alpha: float, context: pd.DataFrame | None) -> go.Figure:
     sig = (diff_rows["p_bh"] < alpha).to_numpy()
-    echo = _echo(diff_rows).to_numpy() & sig
+    state = echo_state(diff_rows).to_numpy()
+    echo, unchecked = (state == "echo") & sig, (state == "not checked") & sig
     echo_of = diff_rows["echo_of"] if "echo_of" in diff_rows.columns else pd.Series(pd.NA, index=diff_rows.index)
-    said = np.array([f"<br>probable echo of lag {int(e)}" if pd.notna(e) else "" for e in echo_of], dtype=object)
+    said = np.array([f"<br>probable echo of lag {int(e)}" if a else "<br>partial correlation could not be computed" if u else ""
+                     for e, a, u in zip(echo_of, echo, unchecked)], dtype=object)
     fig = go.Figure()
     fig.add_trace(go.Bar(x=diff_rows["lag"], y=diff_rows["spearman_r"], name="month-to-month changes",
-                         marker_color=np.where(echo, theme.HEAT_LIGHT, np.where(sig, theme.HEAT, theme.SEA)),
-                         text=np.where(echo, ECHO, np.where(sig, STAR, "")), textposition="outside",
+                         marker_color=np.where(echo | unchecked, theme.HEAT_LIGHT, np.where(sig, theme.HEAT, theme.SEA)),
+                         text=np.where(echo, ECHO, np.where(unchecked, UNCHECKED, np.where(sig, STAR, ""))), textposition="outside",
                          customdata=np.c_[diff_rows["n"], diff_rows["p_value"], diff_rows["p_bh"], said],
                          hovertemplate="lag %{x}: r = %{y:+.2f}<br>%{customdata[0]} pairs, p = %{customdata[1]:.3g}, "
                                        "corrected p = %{customdata[2]:.3g}%{customdata[3]}<extra></extra>"))
@@ -254,7 +310,8 @@ def render(out: Path, state: dict) -> None:
     st.caption("How to read it: each bar is the rank correlation between the month-to-month change of the heatwave intensity "
                "and the change of the variable k months later (for the response, only between two consecutive measured "
                f"months). {STAR} and the warm colour mark the lags that pass the correction for the {len(rows_d)} lags tested, "
-               f"{ECHO} and a lighter warm colour those that pass but are marked as a probable echo of a stronger lag; the "
+               f"{ECHO} and a lighter warm colour those that pass but are marked as a probable echo of a stronger lag "
+               f"({UNCHECKED}: the partial correlation could not be computed); the "
                "dashed grey lines are the smallest correlation the pairs available could detect. The diamonds are the same "
                "correlation on the raw values: trend and season are shared, so it describes and does not test."
                + (" The dark dashed line is the correlation of the month-to-month change of the sea-surface temperature "
@@ -290,9 +347,10 @@ def render(out: Path, state: dict) -> None:
     limits = ["on month-to-month changes the rate of false positives of this correlation runs 1 to 3 points above the "
               "nominal level (autocorrelation left in the differences)"]
     limits += [f"the {x['variable'].lower()} is {x['reason']}" for x in s.get("excluded", [])]
-    st.caption("Limits: " + "; ".join(limits) + ". " + echo_limit(s.get("driver_diff_acf1")))
+    st.caption("Limits: " + "; ".join(limits) + ". " + echo_limit(s.get("driver_diff_acf1"), DRIVER_WORDS))
     with st.expander("Tables"):
-        st.dataframe(d["diff"], hide_index=True, use_container_width=True)
+        st.dataframe(d["diff"], hide_index=True, use_container_width=True,
+                     column_config={c: st.column_config.Column(help=h) for c, h in TABLE_HELP.items() if c in d["diff"].columns})
         _download(d["diff"], "ccf_results_diff.csv", "dl_diff")
         st.dataframe(d["levels"], hide_index=True, use_container_width=True)
         _download(d["levels"], "ccf_results.csv", "dl_levels")
