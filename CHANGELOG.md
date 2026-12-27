@@ -44,6 +44,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The results come first in the generic app** (the UX review of 27/12; layout and flow only, no number of an analysis changes). A
+  step that is done folds into one line made from its values (site, years, series, heatwaves; the test series or the measured months),
+  with its content under *Show details*. The results open with *Results at a glance*: one card per section with the analyses that ran
+  and are off, the tests performed and how many results pass the correction each analysis applies (counted only where the analysis
+  writes which pass it), and the first sentence of the section's panel; a card opens its section. In a section of several analyses
+  each one folds under its name and its first sentence, the first open. Thermal dose and copper speciation have sections of their own
+  ("Heat dose", "Chemistry"), also in the advanced options. The footnotes of each analysis (its notes, the choice fixed in this
+  version, the recorded reasons) and the internal remarks of the table of all analyses are under *Technical notes*. The forecast that
+  is off says how to turn it on. A demo is said once under the header and again above its results; the real-data demo shows one line
+  per series and folds its known issues under one warning-coloured label, the datasets, scripts and study file under *Where the copy
+  comes from*. The copper speciation's assumption is said in its panel, no longer at step 1. The page names no ADR. While the analysis
+  runs the page lists its steps; when it ends the page goes to the result. *Download all results (ZIP)* (run and study folders,
+  nothing named like a credential); *Delete my data* asks first.
 - **Which analyses enter the generic engine** (milestone M1, ADR-0023, decision of the project owner): only those that do not depend on
   the Livorno case; acceptance criterion 1 and the row of M1.9 are rewritten. Documents only: no code and no number changes.
 - **The verification of the monthly variables reads in two intervals** (milestone M1.8, ADR-0021). `scripts/verify_download.py` compares
