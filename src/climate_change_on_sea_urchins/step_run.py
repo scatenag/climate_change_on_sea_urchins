@@ -460,7 +460,7 @@ def render(ctx) -> None:
     if demo.is_demo(ctx):
         st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
     elif demo_real.is_real(ctx):
-        st.info(demo_real.banner(), icon="🌊")
+        st.info(demo_real.reminder(), icon="🌊")
     if not (ctx.workdir / "study" / "study.yaml").is_file():
         st.info("Build the study in step 2 first: then the button that runs every analysis your data allow appears here.")
         return

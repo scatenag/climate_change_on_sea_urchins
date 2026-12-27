@@ -12,7 +12,7 @@ from . import chrome, demo, demo_real, step_response, step_run, step_site
 
 STEPS = chrome.STEPS
 TOUR_KEY = "ccsu_tour"
-REAL_HEADER = "🔬 Your own data — demo with real environmental data (Livorno)"
+REAL_HEADER = "🔬 Your own data — demo with real environmental data"
 END_TOUR_BUTTON = "End the guided example"
 KNOWN_LAG_HINT = ("The blue box under the first lines says whether the known lag was found; the dashed line on the chart marks it. "
                   "The response was generated with that one lag only: any other lag that passes the correction is not in the series.")
@@ -39,12 +39,13 @@ def tour_hint(status: tuple[str, str, str], download_available: bool = True, is_
         return ("**Guided example, 1 of 3.** Click on the sea on the map (or type a latitude and a longitude), give the site a "
                 "name and keep the suggested baseline; the optional fields can be left empty. Then type your Copernicus Marine username and password (a free account, "
                 "from marine.copernicus.eu) and press *Download the sea-surface temperature*: the download can take a few "
-                f"minutes. No account? Press *{step_site.DEMO_BUTTON}* to go through the steps with synthetic data, or open the sea-urchin "
+                f"minutes. No account? Press *{step_site.DEMO_BUTTON}* to go through the steps with synthetic data, or *{demo_real.BUTTON}* "
+                f"to go through them with a copy of real data, or open the sea-urchin "
                 "case, on the first page, for complete results.")
     if status[1] != "done":
         return (f"**Guided example, 2 of 3.** In step 2 choose *{step_response.SOURCE_TEST}*, keep the suggested values and "
                 "press *Generate the test series*: the tool makes a response that follows "
-                + ("the demo's synthetic temperature" if is_demo else "the real temperature of the copy off Livorno" if is_real
+                + ("the demo's synthetic temperature" if is_demo else "the real temperature of the copy" if is_real
                    else "your site's temperature") + " with a lag you know.")
     if status[2] != "done":
         return ("**Guided example, 3 of 3.** In step 3 press *Run the analysis* and wait: the page follows the analysis as it "
@@ -53,6 +54,10 @@ def tour_hint(status: tuple[str, str, str], download_available: bool = True, is_
         return (f"**Guided example, done.** {KNOWN_LAG_HINT} Below, each section of results shows one family of analyses, all on "
                 "synthetic data. To use your own site and measurements, press \"← Change choice\" at the top and choose \"Your own "
                 "data\".")
+    if is_real:
+        return (f"**Guided example, done.** {KNOWN_LAG_HINT} Below, each section of results shows one family of analyses, on a "
+                "copy of real environmental data and a test series. To use your own site and measurements, press \"← Change "
+                "choice\" at the top and choose \"Your own data\".")
     return (f"**Guided example, done.** {KNOWN_LAG_HINT} Below, each "
             "section of results shows one family of analyses; open the glossary for any word you do not know. To use your own "
             f"measurements, choose *{step_response.SOURCE_UPLOAD}* in step 2.")

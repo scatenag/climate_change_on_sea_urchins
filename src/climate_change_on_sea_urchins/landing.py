@@ -12,7 +12,7 @@ from . import panels
 from .panels import theme
 
 TOUR_BUTTON = "🧭 Take the guided example"
-DEMO_BUTTON = "▶️ Try it — no account needed"
+DEMO_BUTTON = step_site.DEMO_BUTTON
 
 SECTION_ICONS = {"Data": "🗂️", "Time series": "📈", "Marine heatwaves": "🌡️", "Heatwaves and response": "⏱️", "Before / after": "⚖️",
                  "Correlations": "🔗", "Stationarity": "〰️", "Regime shift": "🔀", "Forecast": "🔮"}
@@ -121,7 +121,7 @@ def render(on_choose, own: str, case: str, on_tour, on_demo, on_demo_real) -> No
     with left.container(border=True):
         st.markdown("#### 🔬 Your own data")
         st.caption("Pick a site on a map, upload your measurements, run every analysis your data allow. Needs a free "
-                   "Copernicus Marine account; the demo does not.")
+                   "Copernicus Marine account; the two demos below do not.")
         st.button("Your own data", on_click=on_choose, args=(own,), type="primary", use_container_width=True)
         st.button(TOUR_BUTTON, on_click=on_tour, use_container_width=True,
                   help="The three steps with a test series whose lag is known: you see whether the tool finds it.")

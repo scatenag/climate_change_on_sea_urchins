@@ -46,7 +46,7 @@ from . import RERUN_LOCK, analyses, baseline, catalog, chrome, dataset_builder, 
 from .study_spec import AnalysisSpec, SiteSpec
 
 CATALOG_ID = "sst_daily"
-DEMO_BUTTON = "🧪 Try it with synthetic data"
+DEMO_BUTTON = "🧪 Try it with synthetic data (no account)"
 EXTRA_MODULES = ("copernicusmarine", "xarray", "h5netcdf", "h5py")
 BBOX_DELTA = 0.1                    # degrees around the site: the temperature is the mean over the sea cells of this box
 USER_KEY, PW_KEY = "s1_user", "s1_pw"
@@ -508,9 +508,10 @@ def _show_result(ctx, current_key) -> None:
         if done.get("synthetic"):
             return ""
         if done.get("copy"):
-            return (f", from {r['dataset']} ({r['product']['id']}, {r['product']['resolution']}): the mean over the sea cells of "
-                    f"the box of ±{r['box'][0]:g}° around the site, as the repository's scripts compute it (the cells used are not "
-                    "recorded in the copy)")
+            c = r["copy"]
+            return (f", from {demo_real.dataset_words(c['datasets'])} ({r['product']['id']}, {r['product']['resolution']}): the mean "
+                    f"over the sea cells of the box of ±{r['box'][0]:g}° around the site, as the repository's scripts compute it "
+                    f"(the cells used are not recorded in the copy){demo_real.mean_words(c)}")
         return (f", from {r['dataset']} ({r['product']['id']}, {r['product']['resolution']}): "
                 f"{cells_sentence(r['cells'], r['box'], delta)}")
 
@@ -549,11 +550,12 @@ def _show_result(ctx, current_key) -> None:
 def _render_real(ctx) -> None:
     """Step 1 of the demo on real data: where the copy comes from, its known issues, and what it holds."""
     p = demo_real.provenance()
-    st.info(demo_real.banner(), icon="🌊")
-    for issue in demo_real.known_issues("ph_monthly") + demo_real.known_issues("sst_daily"):
-        st.warning(issue, icon="⚠️")
+    st.info(demo_real.banner(ctx.data["step1"]), icon="🌊")
+    for record in p["known_issues"]:
+        st.warning(demo_real.issue_line(record, p["repository"]), icon="⚠️")
     with st.expander("Where the copy comes from"):
         st.markdown("\n".join(f"- {line}" for line in real_lines(p)))
+    st.caption(demo_real.HEATWAVE_NOTE)
     st.caption(f"Site: {p['site']['name']} (latitude {p['site']['lat']}, longitude {p['site']['lon']}, from the study file of the "
                f"case, {p['study']}). Baseline {p['baseline'][0]}–{p['baseline'][1]}, the one of that study file: the copy starts in "
                f"{ctx.data['step1']['start'][:4]}, so a 30-year baseline is not available. {demo_real.NOT_SHIPPED} To use your own "
@@ -569,9 +571,10 @@ def real_lines(p: dict) -> list[str]:
         v = catalog.get(catalog_id)
         name = demo_real.SST_FILE if catalog_id == CATALOG_ID else demo_real.MONTHLY_FILE
         f = p["files"][name]
-        lines.append(f"{v.label}: Mediterranean product {v.product} ({v.dataset_multiyear}), {v.resolution}, {v.description}; "
-                     f"copied from {f['from']} (commit {f['commit'][:7]}, {f['commit_date']}), made by {', '.join(f['made_by'])}.")
-    lines.append(f"{demo_real.CREDIT}.")
+        lines.append(f"{v.label}: Mediterranean product {v.product}, {v.resolution}, {v.description}; dataset "
+                     f"{demo_real.dataset_words(demo_real.datasets(catalog_id, p))}; copied from {f['from']} (commit "
+                     f"{f['commit'][:7]}, {f['commit_date']}), made by {', '.join(f['made_by'])}.")
+    lines.append(demo_real.credit())
     return lines
 
 

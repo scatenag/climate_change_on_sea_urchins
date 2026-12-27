@@ -145,7 +145,7 @@ def render(out: Path, state) -> None:
             if synthetic:
                 st.warning(SYNTHETIC_NOTE)
             elif any((m or {}).get("copy") for m in manifests):      # the demo on real data: the copy and its known issues
-                st.info(demo_real.copy_note())
+                st.info(demo_real.copy_note(manifests))
             table = provenance(run)
             if table.empty:
                 st.caption("No download record: the environmental series were given as files.")

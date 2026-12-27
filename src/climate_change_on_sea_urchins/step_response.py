@@ -234,7 +234,7 @@ def _render_test(ctx, step1: dict):
                                      f"{truth['signal_share_of_variance']:.0%} of its variance from the temperature. It is a check of "
                                      "the tool, not a measurement.", "series": None}
         ctx.label = ("Demo (synthetic data): test series" if demo.is_demo(ctx)
-                     else f"{demo_real.LABEL}: test series" if demo_real.is_real(ctx) else "Test series")
+                     else f"{demo_real.label()}: test series" if demo_real.is_real(ctx) else "Test series")
     return key
 
 
@@ -441,10 +441,12 @@ def render(ctx) -> None:
         st.caption("In the demo the response is a test series too: your own measurements go with the temperature of your site.")
         sources = [SOURCE_TEST]
     elif demo_real.is_real(ctx):                  # real data: the user's own file makes sense here, and the test series too
-        st.info(demo_real.banner(), icon="🌊")
+        st.info(demo_real.reminder(), icon="🌊")
     source = st.radio("Where does the response series come from?", sources, index=None, key="s2_source")
     key = None
     if source == SOURCE_UPLOAD:
+        if demo_real.is_real(ctx):                # the environment is that site's: measurements of another site would not fit
+            st.warning(demo_real.upload_guard())
         key = _render_upload(ctx, step1)
     elif source == SOURCE_TEST:
         key = _render_test(ctx, step1)
