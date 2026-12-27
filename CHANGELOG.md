@@ -58,6 +58,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- App (M1.9, ADR-0025, PROVISIONAL): **"Try it with real environmental data (Livorno, Copernicus Marine)"**, a second demo next to
+  the synthetic one, on the landing page and in step 1 before a download. Step 1 is filled with no download and no credentials from
+  a copy of the real environment of the Livorno site shipped with the package (`example_data/livorno_environment/`: `data/sst_daily.csv`
+  and `data/env_copernicus.csv` byte for byte at commit `32ccaa2`, made by `scripts/copy_demo_environment.py`, with the site and
+  baseline of the case's study file and the sha256 of each file in `provenance.json`; the app never reads `data/`). Every manifest
+  names the Mediterranean product of the catalogue, says the dataset version and the grid cells are not recorded, and carries a
+  `copy` record with the known issues (#85 from 2023-06, #84 from 2026-02, #41 for the daily temperature), shown in steps 1–3, in
+  the Data section of the results and in the study's description. The response stays the user's (their file or the test series on
+  this real temperature); the real response of the case is not shipped. No Livorno number, `results/`, `data/` or `examples/` file
+  changes.
 - App, step 2 (M1.9, ADR-0025, PROVISIONAL): **Advanced options**, folded away under "Advanced options — defaults are fine for most
   studies", in tabs named after the sections of the results page, so every study field the sixteen analyses read can be set in the app:
   significance level, longest lag, seed, decomposition, the F1 lags (ARDL, warm season, cross mapping, wavelet band and surrogates,
