@@ -72,6 +72,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   warning for the southern hemisphere names only the annual analyses. `mhw_detection.to_annual`, the dataset's `mhw_annual.csv`,
   Livorno's season names and formula do not change; a northern or Mediterranean study gets the same numbers as before (every CSV
   byte for byte, every JSON but the added fields and the season names, on four synthetic studies). No Livorno number changes.
+- App, step 2 (M1.9, ADR-0025, PROVISIONAL): **Advanced options**, folded away under "Advanced options — defaults are fine for most
+  studies", in tabs named after the sections of the results page, so every study field the sixteen analyses read can be set in the app:
+  significance level, longest lag, seed, decomposition, the F1 lags (ARDL, warm season, cross mapping, wavelet band and surrogates,
+  machine-learning repeats), the superposed epochs and the yearly analyses, the DLNM, the split date and how it was chosen, the
+  negative-control columns with their name and unit and the trims of their break test, the smoothing of the response before the
+  correlations, the change-point bootstrap and the order of ties, the thermal dose (threshold from the MMM with an offset, or declared
+  with its source; windows, coverage, sensitivity), the contaminant and the water of the assays, and the forecast (off unless asked
+  for: variables, training start, horizon, up to three scenarios). Defaults and ranges are read from the specification's models,
+  only the values that differ are written to `study.yaml` (a study built with the defaults is the one step 2 always wrote), the
+  specification's errors are shown under their option and stop the build, the options of an analysis that is off for the study are
+  greyed out with the reason and not written, and the values come back when the step is drawn again (from the session, or from the
+  `study.yaml` of the session). They apply to the test series too. The forecast card of the landing page says where to ask for it.
+  After the independent review: the help of the significance level names the parts that stay at 0.05 (step 3's first result, the
+  test-series verdict, stationarity); typed numbers must be finite and written plainly, a single number takes a decimal point; an
+  error opens the box and is named "Section › option" at its top; the copper group lists every condition of MILESTONE-M1 §6 and the
+  ones the answers miss; the control columns stay (greyed out) while their option is off; a longest lag below the known lag of the
+  test series is warned. The control-columns question is reopened provisionally, pending the owner (M1.15, ADR-0017, ADR-0025).
+  In the demo the options start from the demo's split date, and what the user sets is applied over the demo's marks; the
+  copper group says what the speciation assumes with the note of ADR-0026 (`analyses.CU_ALKALINITY_NOTE`).
+  The methodologist's decisions of 26/12 (PROVISIONAL, ADR-0025): the help of the control columns says what they are and are not
+  and the minimum of the analysis (`negative_control.MIN_TRIALS`), the page says how the control value is made, and a chosen column
+  that is not numeric is refused under the option (`response_csv.column_problem`); the help of the significance level says that it
+  sets the corrections and why stationarity stays at 0.05 (the KPSS p is tabulated only between 0.01 and 0.10); where `Rscript`
+  is not on the server the DLNM options are off with the reason.
+  No change to the engine or to any number.
+- M1.9, the experience of use (ADR-0025, PROVISIONAL): "Try it — no account needed", a demo of the generic app. A button on the
+  landing page (and one in step 1, also on a server that cannot download) fills step 1 with a SYNTHETIC environment generated at run
+  time by `demo.py` for a fictitious site at placeholder coordinates (a real point of open sea, whose data these are not; daily sea-surface temperature 1991–2025 and monthly pH, salinity, oxygen and CO₂, from one
+  generator seeded with `demo.DEMO_SEED`), with no download, no credentials and no file committed; the guided example starts with it.
+  Step 2 offers the test series of known lag only, and its study says that the environment is synthetic and declares a split date
+  (so the before/after analyses run). Every step, the results and the provenance table say that the data are synthetic; the manifests
+  of the series carry `synthetic` with the generator and its seed and a `product` of kind `synthetic`, and the run copies them into
+  `run.json`; the sentences about the grid cells are not said for synthetic data. The demo's step 3 (all
+  sixteen analyses but copper, negative control and forecast) takes about 40 seconds on the development machine. No analysis, number, golden-master file or credentials handling changes.
 - The world ocean (ADR-0026): every variable of the catalogue keeps its Mediterranean product first, unchanged, and gains a
   global Copernicus Marine product for every other point: OSTIA reprocessed SST (0.05°, from 1981-10, kelvin converted to °C by
   the named `KELVIN_TO_CELSIUS`), the global physics reanalysis (1/12°, from 1993) for the 0-10 m temperature and the salinity,

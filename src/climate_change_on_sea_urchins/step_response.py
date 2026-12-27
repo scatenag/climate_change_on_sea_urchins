@@ -27,7 +27,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from . import RERUN_LOCK, chrome, dataset_builder, known_truth, response_csv, step_run, step_site
+from . import RERUN_LOCK, chrome, dataset_builder, demo, known_truth, response_csv, step_advanced, step_run, step_site
 from .study_spec import StudySpec, StudySpecError, load_study
 
 SOURCE_UPLOAD = "Upload a CSV file"
@@ -133,8 +133,23 @@ def study_dict(step1: dict, response: dict) -> dict:
             "responses": [response]}
 
 
-def write_study(ctx, step1: dict, response: dict, csv_bytes: bytes) -> Path:
-    """The study folder of the session. The study is loaded back through the loader (safe YAML, every validator)."""
+def stand_in(granularity: str | None) -> dict:
+    """A response that only lets the advanced options be checked before the questions are answered: never written."""
+    entry = {"id": "response", "label": "Response", "nature": "index", "adverse_direction": "decrease", "unit": "1",
+             "source": {"type": "csv", "file": RESPONSE_FILE, "temporal_resolution": "month",
+                        "granularity": "per_trial" if granularity == "per_trial" else "aggregated",
+                        "column_map": {"date": "date", "value": "value"}}}
+    if granularity == "per_trial":
+        entry["aggregation"] = {"period": "month", "method": "mean", "count_field": "n_assays"}
+    return entry
+
+
+ADVANCED_ERROR = "Some advanced options are not accepted: the reason is under each of them, in Advanced options."
+
+
+def write_study(ctx, step1: dict, response: dict, csv_bytes: bytes, overrides: dict | None = None) -> Path:
+    """The study folder of the session, with the advanced options that differ from the defaults (`step_advanced`). The study
+    is loaded back through the loader (safe YAML, every validator)."""
     folder = ctx.workdir / STUDY_DIR
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
@@ -146,7 +161,8 @@ def write_study(ctx, step1: dict, response: dict, csv_bytes: bytes) -> Path:
         if (inputs / f"{catalog_id}.manifest.json").is_file():
             shutil.copyfile(inputs / f"{catalog_id}.manifest.json", folder / f"{catalog_id}.manifest.json")
     (folder / RESPONSE_FILE).write_bytes(csv_bytes)
-    (folder / "study.yaml").write_text(yaml.safe_dump(study_dict(step1, response), sort_keys=False, allow_unicode=True))
+    study = step_advanced.apply(study_dict(step1, response), overrides or {})
+    (folder / "study.yaml").write_text(yaml.safe_dump(study, sort_keys=False, allow_unicode=True))
     load_study(folder / "study.yaml")
     return folder
 
@@ -167,16 +183,24 @@ def _problem(message: str, headline: str = "The file cannot be read as declared:
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
 
 def _render_test(ctx, step1: dict):
-    st.write("A response generated from the temperature anomaly you downloaded, with a lag you know, so that you can see the "
+    st.write("A response generated from the temperature anomaly of step 1, with a lag you know, so that you can see the "
              "tool find it. It is a check of the tool, not a measurement.")
     seed = st.number_input("Seed", value=1, step=1, min_value=0, key="s2_seed", help="The same seed gives the same series.")
     lag = st.number_input("Lag (months)", value=3, step=1, key="s2_lag",
                           help="How many months the response follows the temperature anomaly: not 0, not a multiple of 12.")
     share = st.slider("Share of the variance that comes from the temperature", 0.0, 1.0, 0.5, 0.05, key="s2_share")
-    key = ("test", int(seed), int(lag), float(share))
+    starting = ({("response", k): v for k, v in demo.RESPONSE_MARKS.items()}
+                if demo.is_demo(ctx) else None)          # what demo.mark_study writes: the options start from it
+    base = study_dict(step1, stand_in("per_trial"))
+    base["environment"] = [{"catalog_id": e["catalog_id"]} for e in base["environment"]]     # as known_truth writes them
+    adv = step_advanced.render(ctx, base, granularity="per_trial", columns=None, known_lag=int(lag), starting=starting)
+    key = ("test", int(seed), int(lag), float(share), adv.key)
     if st.button("Generate the test series"):
         ctx.data.pop("step2", None)
         step_run.reset(ctx)
+        if adv.errors:
+            st.error(ADVANCED_ERROR)
+            return key
         if int(seed) < 0:
             st.error("The seed must be 0 or more.")
             return key
@@ -188,6 +212,12 @@ def _render_test(ctx, step1: dict):
                                                lat=step1["site"]["lat"], lon=step1["site"]["lon"], baseline=tuple(step1["baseline"]),
                                                lag=int(lag), signal_share=float(share), name=step1["site"]["name"],
                                                variables=tuple(step1.get("variables", {})))
+            if demo.is_demo(ctx):                # the study says that its environment is synthetic too
+                demo.mark_study(folder / "study.yaml", demo.seed_of(ctx))
+            if adv.overrides:                    # after the demo's marks: the user's options are applied over them
+                raw = yaml.safe_load((folder / "study.yaml").read_text())
+                (folder / "study.yaml").write_text(yaml.safe_dump(step_advanced.apply(raw, adv.overrides), sort_keys=False,
+                                                                  allow_unicode=True))
             load_study(folder / "study.yaml")
         except (known_truth.KnownTruthError, StudySpecError, dataset_builder.DatasetError, ValueError) as e:
             shutil.rmtree(folder, ignore_errors=True)
@@ -198,7 +228,7 @@ def _render_test(ctx, step1: dict):
                                      f"anomaly goes up, with a known lag of {truth['lag_months']} months and "
                                      f"{truth['signal_share_of_variance']:.0%} of its variance from the temperature. It is a check of "
                                      "the tool, not a measurement.", "series": None}
-        ctx.label = "Test series"
+        ctx.label = "Demo (synthetic data): test series" if demo.is_demo(ctx) else "Test series"
     return key
 
 
@@ -229,6 +259,17 @@ def suspect_messages(findings: list[dict]) -> list[str]:
 
 def _first_line(text: str) -> str:
     return next((line for line in text.splitlines() if line.strip()), "")
+
+
+def _column_problem(ctx, text: str, fp: str, delimiter: str, decimal: str, column: str) -> str | None:
+    """`response_csv.column_problem`, computed once per file, separators and column (not at every run of the page)."""
+    memo = ctx.data.setdefault("s2_column_problems", {})
+    ck = (fp, delimiter, decimal, column)
+    if ck not in memo:
+        if memo and next(iter(memo))[:3] != ck[:3]:
+            memo.clear()
+        memo[ck] = response_csv.column_problem(text, delimiter, decimal, column)
+    return memo[ck]
 
 
 def _render_upload(ctx, step1: dict):
@@ -308,22 +349,29 @@ def _render_upload(ctx, step1: dict):
     a["nature"] = _choose("What kind of quantity is it?", list(NATURES), "s2_nature", fp)
     a["adverse"] = _choose("Which way does the value move when the organisms do worse?", list(ADVERSE), "s2_adverse", fp, "radio")
     st.caption("No imputation is applied: a month without a measurement stays without one. Dates are read as monthly periods.")
-    key = (fp, tuple(sorted((k, v) for k, v in a.items())))
+    granularity = ROWS[a["rows"]] if a["rows"] else None
+    taken = {a["date_col"], a["value_col"], a["ci_low"], a["ci_high"]}
+    adv = step_advanced.render(ctx, study_dict(step1, stand_in(granularity)), granularity=granularity,
+                               columns=[c for c in columns if c not in taken],
+                               response={"adverse_direction": ADVERSE.get(a["adverse"]), "unit": (a["unit"] or "").strip()},
+                               column_check=(lambda c: _column_problem(ctx, text, fp, DELIMITERS[delim_label], DECIMALS[a["decimal"]], c))
+                               if a["decimal"] else None)
+    key = (fp, tuple(sorted((k, v) for k, v in a.items())), adv.key)
     if not st.button("Check the file and build the study"):
         return key
     ctx.data.pop("step2", None)
     step_run.reset(ctx)
     shutil.rmtree(ctx.workdir / STUDY_DIR, ignore_errors=True)
-    errors = validate_answers(a)
+    errors = validate_answers(a) + ([ADVANCED_ERROR] if adv.errors else [])
     if errors:
         for e in errors:
             st.error(e)
         return key
     try:
         entry = response_entry(a)
-        spec = StudySpec.model_validate(study_dict(step1, entry))
+        spec = StudySpec.model_validate(step_advanced.apply(study_dict(step1, entry), adv.overrides))
         result = response_csv.read_response_text(data, spec.responses[0])
-        write_study(ctx, step1, entry, data)
+        write_study(ctx, step1, entry, data, adv.overrides)
     except response_csv.ResponseCsvError as e:
         _problem(str(e))
         return key
@@ -381,7 +429,12 @@ def render(ctx) -> None:
     if view.get("error"):
         st.error("Step 2 cannot go on: the temperature downloaded in step 1 cannot be used as it is. " + view["error"])
         return
-    source = st.radio("Where does the response series come from?", [SOURCE_UPLOAD, SOURCE_TEST], index=None, key="s2_source")
+    sources = [SOURCE_UPLOAD, SOURCE_TEST]
+    if demo.is_demo(ctx):                         # measurements against a synthetic environment would mean nothing
+        st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
+        st.caption("In the demo the response is a test series too: your own measurements go with the temperature of your site.")
+        sources = [SOURCE_TEST]
+    source = st.radio("Where does the response series come from?", sources, index=None, key="s2_source")
     key = None
     if source == SOURCE_UPLOAD:
         key = _render_upload(ctx, step1)
