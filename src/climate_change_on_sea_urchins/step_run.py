@@ -32,7 +32,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from . import analyses, catalog, chrome, demo, glossary, known_truth, panels
+from . import analyses, catalog, chrome, demo, demo_real, glossary, known_truth, panels
 from .panels import data as data_panel, theme
 
 MAX_CONCURRENT = 2
@@ -387,6 +387,8 @@ def _show_result(ctx) -> None:
     run = json.loads((out / "run.json").read_text())
     if demo.run_seed(run) is not None:                  # from the provenance of the run: its temperature is the demo's
         st.warning(demo.RESULTS_BANNER.format(seed=demo.run_seed(run)), icon="🧪")
+    elif demo_real.run_copy(run) is not None:           # from the provenance of the run: its environment is the copy of real data
+        st.info(demo_real.results_banner(demo_real.run_copy(run)), icon="🌊")
     if run["tests"]["performed"] == 0:
         st.warning("The analysis ran, but it could not test any lag.")
     else:
@@ -457,6 +459,8 @@ def render(ctx) -> None:
     chrome.step_title(3)
     if demo.is_demo(ctx):
         st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
+    elif demo_real.is_real(ctx):
+        st.info(demo_real.banner(), icon="🌊")
     if not (ctx.workdir / "study" / "study.yaml").is_file():
         st.info("Build the study in step 2 first: then the button that runs every analysis your data allow appears here.")
         return

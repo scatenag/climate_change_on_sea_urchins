@@ -27,7 +27,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from . import RERUN_LOCK, chrome, dataset_builder, demo, known_truth, response_csv, step_advanced, step_run, step_site
+from . import RERUN_LOCK, chrome, dataset_builder, demo, demo_real, known_truth, response_csv, step_advanced, step_run, step_site
 from .study_spec import StudySpec, StudySpecError, load_study
 
 SOURCE_UPLOAD = "Upload a CSV file"
@@ -125,7 +125,10 @@ def _ref(catalog_id: str, dataset: str | None) -> dict:
 def study_dict(step1: dict, response: dict) -> dict:
     b0, b1 = step1["baseline"]
     site = step1["site"]
-    return {"format_version": 2, "id": "own-study", "description": "A study built in the app from the user's own data.",
+    description = "A study built in the app from the user's own data."
+    if step1.get("copy"):                       # the demo on real data: the study says where its environment comes from
+        description += " " + demo_real.study_note()
+    return {"format_version": 2, "id": "own-study", "description": description,
             "mhw_climatology": {"baseline_start_year": b0, "baseline_end_year": b1},
             "sites": [{k: site[k] for k in ("id", "name", "lat", "lon", "bbox_delta")}],
             "environment": [_ref(step_site.CATALOG_ID, step1.get("dataset")),
@@ -214,6 +217,8 @@ def _render_test(ctx, step1: dict):
                                                variables=tuple(step1.get("variables", {})))
             if demo.is_demo(ctx):                # the study says that its environment is synthetic too
                 demo.mark_study(folder / "study.yaml", demo.seed_of(ctx))
+            elif demo_real.is_real(ctx):         # the study says that its environment is the copy of real data
+                demo_real.mark_study(folder / "study.yaml")
             if adv.overrides:                    # after the demo's marks: the user's options are applied over them
                 raw = yaml.safe_load((folder / "study.yaml").read_text())
                 (folder / "study.yaml").write_text(yaml.safe_dump(step_advanced.apply(raw, adv.overrides), sort_keys=False,
@@ -228,7 +233,8 @@ def _render_test(ctx, step1: dict):
                                      f"anomaly goes up, with a known lag of {truth['lag_months']} months and "
                                      f"{truth['signal_share_of_variance']:.0%} of its variance from the temperature. It is a check of "
                                      "the tool, not a measurement.", "series": None}
-        ctx.label = "Demo (synthetic data): test series" if demo.is_demo(ctx) else "Test series"
+        ctx.label = ("Demo (synthetic data): test series" if demo.is_demo(ctx)
+                     else f"{demo_real.LABEL}: test series" if demo_real.is_real(ctx) else "Test series")
     return key
 
 
@@ -434,6 +440,8 @@ def render(ctx) -> None:
         st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
         st.caption("In the demo the response is a test series too: your own measurements go with the temperature of your site.")
         sources = [SOURCE_TEST]
+    elif demo_real.is_real(ctx):                  # real data: the user's own file makes sense here, and the test series too
+        st.info(demo_real.banner(), icon="🌊")
     source = st.radio("Where does the response series come from?", sources, index=None, key="s2_source")
     key = None
     if source == SOURCE_UPLOAD:

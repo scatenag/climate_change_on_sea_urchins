@@ -10,7 +10,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from .. import analyses, catalog
+from .. import analyses, catalog, demo_real
 from . import theme
 
 SECTION = "Data"
@@ -144,6 +144,8 @@ def render(out: Path, state) -> None:
             synthetic = any((m or {}).get("synthetic") for m in manifests)
             if synthetic:
                 st.warning(SYNTHETIC_NOTE)
+            elif any((m or {}).get("copy") for m in manifests):      # the demo on real data: the copy and its known issues
+                st.info(demo_real.copy_note())
             table = provenance(run)
             if table.empty:
                 st.caption("No download record: the environmental series were given as files.")
