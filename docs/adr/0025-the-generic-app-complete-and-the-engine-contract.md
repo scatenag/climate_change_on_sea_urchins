@@ -257,6 +257,22 @@ Scelte **PROVVISORIE** (M1-9-METODO §5 e §7); la pipeline di Livorno chiama le
   identici byte per byte (verificato da un test).
 - **File del solo motore.** `mhw_analysis_summary.json` e `mhw_robustness_summary.json` dicono che cosa è girato, su quale periodo e
   perché una parte no; non sono fra i file di Livorno, e il registro li dichiara come uscite di un'analisi che il comando esegue.
+- **Segno di lettura «probabile eco» sulle differenze prime** (decisione del metodologo del 26/12, **PROVVISORIA**, solo motore
+  generico). La differenza prima sparge un ritardo vero sui vicini con segno opposto (le variazioni mese-mese del driver sono
+  autocorrelate negativamente: −0,37 per l'anomalia della demo, scritto in `run.json` come `driver_diff_acf1`). Regola
+  (`mhw_analysis.echo_marks`): i ritardi con p corretto < α, per |r| decrescente (a parità il ritardo minore); il primo è tenuto;
+  ogni ritardo successivo j è tenuto se la correlazione parziale di Spearman di Δrisposta(t) con Δdriver(t−j), dati i Δdriver(t−s)
+  dei ritardi già tenuti (righe con tutti i valori; ranghi, residui OLS su ranghi dei tenuti e intercetta, r di Pearson dei residui;
+  p da t con n−2−|tenuti| gradi di libertà), ha p < α non corretto; altrimenti è segnato «probabile eco» del ritardo tenuto più
+  vicino (a parità il più forte). Non è un test: non cambia p, p corretti, conteggi, né il criterio `recovered` del verdetto. Colonne
+  `echo_of`, `partial_r`, `partial_p`, `partial_n` in `ccf.csv` e in `ccf_results_diff.csv` del motore (per variabile, sulla BH
+  dentro la variabile); `alpha`, `echo_rule`, `driver_diff_acf1` nei parametri di `run.json`. Livorno non lo calcola. Misura del
+  metodologo, 300 simulazioni per scenario, quota di analisi con un ritardo significativo in più lasciato senza segno: regola
+  parziale (adottata) 23% demo-simile, 11% Livorno-simile; regola sull'ACF (scartata) 20% e 16%. Un secondo ritardo vero segnato
+  per errore come eco: 0–1% delle analisi con la regola parziale, fino all'8% con quella sull'ACF.
+- **α dello studio nel passo 3** (**PROVVISORIO**): `analysis.alpha` decide il primo riquadro dei risultati, il grafico e il verdetto
+  della serie di prova (`known_truth.verify` usa quello di `run.json`, 0,05 se manca, e lo scrive nel verdetto). La stazionarietà
+  resta a 0,05 convenzionale, indipendente da α, perché il p del KPSS è tabulato solo fra 0,01 e 0,10: lo dice il pannello.
 
 ### Famiglia F6 (forecast, dlnm)
 
@@ -337,7 +353,8 @@ Scelte **PROVVISORIE**, da confermare:
   noto è trovato (r = −0,62), ma superano la correzione anche il 2, il 4 e il 5, tutti con segno opposto (r da +0,18 a +0,29): è l'eco
   delle differenze prime attorno al ritardo vero, non un ritardo messo nella serie. Il generatore non è
   stato cambiato per nasconderla; il suggerimento finale dice che la risposta ha un solo ritardo e che ogni altro che supera la
-  correzione non è nella serie. Se e come intervenire è una scelta di metodo del proprietario.
+  correzione non è nella serie. Come intervenire l'ha deciso il metodologo il 26/12 (F1, «probabile eco», **PROVVISORIO**): il
+  passo 3 segna il 2, il 4 e il 5 come probabili echi del 3, senza cambiare né p né conteggi.
 - **Tempo misurato** del passo 3 della demo su questa macchina (26/12, R presente, con F1 fusa: girano tutte le analisi tranne
   speciazione del rame, controllo negativo e previsione): circa 41 s, dal pulsante al risultato nel browser (40,7 s il solo comando).
 

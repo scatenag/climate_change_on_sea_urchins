@@ -167,14 +167,16 @@ def make_study(sst_path, out_dir, *, seed: int, lat: float, lon: float, baseline
 def verify(run_dir) -> dict:
     """Did ccsu-run-study find the lag the response was generated with? Recovered means: the largest |r| over the
     tested lags falls on that lag, with the expected sign (the response going down as the anomaly goes up, that is
-    `r_toward_adverse` > 0 for a decreasing response), and its Benjamini-Hochberg p is below 0.05. The other lags
-    that pass the correction are reported, not hidden."""
+    `r_toward_adverse` > 0 for a decreasing response), and its Benjamini-Hochberg p is below the run's α (`parameters.alpha`,
+    SIGNIFICANCE for a run that does not say it). The other lags that pass the correction are reported, not hidden, with
+    those marked as probable echoes of a stronger lag (`echo_of` of ccf.csv) listed apart."""
     run_dir = Path(run_dir)
     run = json.loads((run_dir / "run.json").read_text())
     truth = run.get("response_manifest")
     if not truth or truth.get("kind") != "synthetic_response":
         raise KnownTruthError("the run's inputs carry no known-truth declaration (response.manifest.json): "
                               "there is nothing to check the result against")
+    alpha = run.get("parameters", {}).get("alpha", SIGNIFICANCE)
     ccf = pd.read_csv(run_dir / "ccf.csv")
     tested = ccf[ccf["p_value"].notna()]
     k = int(truth["lag_months"])
@@ -183,10 +185,12 @@ def verify(run_dir) -> dict:
     r_adverse = float(at_k["r_toward_adverse"].iloc[0]) if len(at_k) else None
     p_bh = float(at_k["p_bh"].iloc[0]) if len(at_k) else None
     verdict = {
-        "recovered": bool(top == k and r_adverse is not None and r_adverse > 0 and p_bh < SIGNIFICANCE),
+        "recovered": bool(top == k and r_adverse is not None and r_adverse > 0 and p_bh < alpha), "alpha": alpha,
         "known_lag": k, "signal_share_of_variance": truth.get("signal_share_of_variance"), "seed": truth.get("seed"),
         "top_lag": top, "r_toward_adverse_at_lag": r_adverse, "p_bh_at_lag": p_bh,
-        "lags_significant_after_bh": [int(x) for x in tested.loc[tested["p_bh"] < SIGNIFICANCE, "lag"]],
+        "lags_significant_after_bh": [int(x) for x in tested.loc[tested["p_bh"] < alpha, "lag"]],
+        "probable_echoes": [{"lag": int(r.lag), "echo_of": int(r.echo_of)}
+                            for r in tested.sort_values("lag").itertuples() if pd.notna(getattr(r, "echo_of", None))],
         "tests_declared": run["tests"]["declared"], "tests_performed": run["tests"]["performed"],
     }
     return verdict

@@ -524,6 +524,74 @@ def _lag_table(raw: pd.DataFrame, adverse_sign: int, *, bh: bool) -> pd.DataFram
     return out
 
 
+ECHO_RULE = ("probable echo (PROVISIONAL, ADR-0025): the lags with corrected p < alpha, by decreasing |r| (on a tie the smaller "
+             "lag); the first is kept; each next one is kept when its partial Spearman correlation given the lags already kept "
+             "has p < alpha (uncorrected), else it is marked a probable echo of the nearest kept lag (on a tie the stronger). "
+             "A reading mark, not a test: it changes no p, no corrected p and no count")
+ECHO_COLUMNS = ("echo_of", "partial_r", "partial_p", "partial_n")
+
+
+def _lagged(x: np.ndarray, k: int) -> np.ndarray:
+    return x if k == 0 else np.r_[np.full(k, np.nan), x[:-k]]
+
+
+def _partial_spearman(y: np.ndarray, x: np.ndarray, j: int, kept: list[int]) -> tuple[float, float, int]:
+    """Spearman of y(t) with x(t-j) given x(t-s) for every kept s: on the rows where all are present, the OLS residuals of the
+    ranks of both on the ranks of the kept lags and an intercept, their Pearson r, p from t with n-2-|kept| degrees of freedom."""
+    cols = [_lagged(x, j), *(_lagged(x, s) for s in kept)]
+    m = np.isfinite(y)
+    for c in cols:
+        m &= np.isfinite(c)
+    n, dof = int(m.sum()), int(m.sum()) - 2 - len(kept)
+    if dof < 1:
+        return np.nan, np.nan, n
+    ry, rx = stats.rankdata(y[m]), stats.rankdata(cols[0][m])
+    z = np.column_stack([np.ones(n), *(stats.rankdata(c[m]) for c in cols[1:])])
+    ey = ry - z @ np.linalg.lstsq(z, ry, rcond=None)[0]
+    ex = rx - z @ np.linalg.lstsq(z, rx, rcond=None)[0]
+    r = float(np.corrcoef(ey, ex)[0, 1])
+    t = r * np.sqrt(dof / (1 - r * r)) if abs(r) < 1 else np.inf * np.sign(r)
+    return r, float(2 * stats.t.sf(abs(t), dof)), n
+
+
+def echo_marks(frame: pd.DataFrame, driver: str, target: str, table: pd.DataFrame, alpha: float) -> pd.DataFrame:
+    """The reading mark "probable echo of lag k" on a first-difference lag table of one target (ECHO_RULE): `frame` holds the
+    differenced driver and target on consecutive months, `table` the lags with `spearman_r` and `p_bh`. Returns ECHO_COLUMNS on
+    the index of `table`: `echo_of` on the marked lags; the partial correlation, its p and its pairs on every passing lag but the
+    first. Never changes `table`. Called by the engine only (run_study, run_in_study), never for Livorno's pipeline."""
+    out = pd.DataFrame({"echo_of": pd.array([pd.NA] * len(table), dtype="Int64"), "partial_r": np.nan, "partial_p": np.nan,
+                        "partial_n": pd.array([pd.NA] * len(table), dtype="Int64")}, index=table.index)
+    passing = table[table["p_bh"] < alpha]
+    order = sorted(passing.index, key=lambda i: (-abs(passing.at[i, "spearman_r"]), int(passing.at[i, "lag"])))
+    x, y = frame[driver].to_numpy(float), frame[target].to_numpy(float)
+    kept: list[int] = []
+    for i in order:
+        j = int(passing.at[i, "lag"])
+        if not kept:
+            kept.append(j)
+            continue
+        r, p, n = _partial_spearman(y, x, j, kept)
+        out.loc[i, ["partial_r", "partial_p"]] = r, p
+        out.loc[i, "partial_n"] = n
+        if not p >= alpha:                  # p < alpha, or no partial could be computed: never marked without one
+            kept.append(j)
+        else:
+            out.loc[i, "echo_of"] = min(kept, key=lambda s: abs(s - j))      # `kept` runs from the strongest: a tie goes to it
+    return out
+
+
+def lag1_autocorrelation(x) -> float | None:
+    """The lag-1 autocorrelation of a series (one mean and one variance over the values present), over the consecutive pairs
+    both present; None when there is no such pair."""
+    x = np.asarray(x, float)
+    ok = np.isfinite(x)
+    both = ok[1:] & ok[:-1]
+    if not both.any():
+        return None
+    c = x - x[ok].mean()
+    return float((c[1:][both] * c[:-1][both]).sum() / both.sum() / (c[ok] ** 2).mean())
+
+
 def untested_reason(n: int) -> str:
     """Why a lag with `n` pairs has no p value (shared with the severe arm of mhw_robustness)."""
     return (f"fewer than {MIN_PAIRS} pairs ({n})" if n < MIN_PAIRS else
@@ -543,7 +611,8 @@ def run_in_study(run):
 
     - lagged Spearman correlation on the levels (`ccf_results.csv`): descriptive, confounded by trend and season;
     - on first differences (`ccf_results_diff.csv`): a response difference only between two consecutive real months;
-      Benjamini-Hochberg within each variable; a lag with fewer than MIN_PAIRS pairs is not tested and is said;
+      Benjamini-Hochberg within each variable; a lag with fewer than MIN_PAIRS pairs is not tested and is said; the lags that
+      pass carry the reading mark of a probable echo (`echo_marks`, within each variable), which changes no p and no count;
     - Granger causality on the differences (`granger_results.json`), on the longest run of consecutive months where the driver
       and the variable both have a value (nothing filled), when the run is at least max(3L, 2L+31) months; BH over the lags;
     - ARDL of the response on the driver (`ardl_response.csv`), on the longest run of consecutive real months, when it is at
@@ -573,6 +642,9 @@ def run_in_study(run):
         ccf_dif = _lag_table(ccf_at_lags(diff, DRIVER, targets, L), sign, bh=True)
     if ccf_dif["p_value"].notna().sum() == 0:
         raise AnalysisNotApplicable(f"no lag has {MIN_PAIRS} pairs of consecutive months for any variable")
+    # the reading mark of the probable echoes, per variable on its own correction (ECHO_RULE): it changes no column above
+    ccf_dif = ccf_dif.join(pd.concat([echo_marks(diff, DRIVER, v, ccf_dif.loc[idx], alpha)
+                                      for v, idx in ccf_dif.groupby("variable", sort=False).groups.items()]))
     not_performed = [{"family": f"first differences: {r.variable}", "lag": int(r.lag), "n": int(r.n), "reason": untested_reason(int(r.n))}
                      for r in ccf_dif[ccf_dif["p_value"].isna()].itertuples()]
     families = [{"id": f"first differences: {v}", "inferential": True, "correction": "Benjamini-Hochberg within the family",
@@ -643,6 +715,7 @@ def run_in_study(run):
                      "pairs": "consecutive months; for the response both months measured", "tests": performed_ccf,
                      "significant_within": int((ccf_dif["p_bh"] < alpha).sum()),
                      "significant_all": int((ccf_dif["p_bh_all"] < alpha).sum())},
+        "echo_rule": ECHO_RULE, "driver_diff_acf1": lag1_autocorrelation(diff[DRIVER]),
         "prewhitening": {"status": "not_performed", "reason": PREWHITENING_REASON},
         "granger": {"min_months": min_granger, "correction": "Benjamini-Hochberg within each variable", "tests": performed_granger,
                     "variables": granger_state},

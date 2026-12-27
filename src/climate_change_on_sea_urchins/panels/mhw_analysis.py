@@ -16,7 +16,11 @@ from . import theme
 SECTION = "Heatwaves and response"
 KEY = "mhw_analysis"
 STAR = "★"
+ECHO = "≈"                     # a lag that passes and is marked as a probable echo of a stronger one (mhw_analysis.echo_marks)
 RESPONSE = "response"          # the id of the response in the files of the engine
+ECHO_LIMIT = ("A first difference spreads one real lag onto its neighbours with the opposite sign ({acf1}). A lag that passes "
+              "the correction but adds nothing once a stronger lag is known is marked as a probable echo. The mark is a reading "
+              "aid, not a test, and changes no count.")
 
 
 def read(out: Path) -> dict:
@@ -39,6 +43,27 @@ def _months(k: int) -> str:
     return f"{k} month{'s' if k != 1 else ''}"
 
 
+def _echo(rows: pd.DataFrame) -> pd.Series:
+    """The lags marked as a probable echo of a stronger lag of the same variable (none in a table without the column)."""
+    return rows["echo_of"].notna() if "echo_of" in rows.columns else pd.Series(False, index=rows.index)
+
+
+def _and(items) -> str:
+    items = [str(i) for i in items]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def echo_limit(acf1: float | None) -> str:
+    """The limit of the echo mark, with the lag-1 autocorrelation of the heatwave measure's month-to-month changes in words."""
+    if acf1 is None:
+        words = "month-to-month changes of a driver are often negatively autocorrelated"
+    elif acf1 < 0:
+        words = f"month-to-month changes of the driver are negatively autocorrelated here: {acf1:+.2f}"
+    else:
+        words = f"here the lag-1 autocorrelation of the month-to-month changes of the driver is {acf1:+.2f}, not negative"
+    return ECHO_LIMIT.format(acf1=words)
+
+
 def headline(diff: pd.DataFrame, label: str, direction: str, alpha: float) -> str:
     """How many lagged correlations on month-to-month changes pass the correction within their variable and over all the
     tests together, and the strongest one."""
@@ -58,7 +83,14 @@ def headline(diff: pd.DataFrame, label: str, direction: str, alpha: float) -> st
         text += f": a stronger heatwave goes with a {_worse(direction, best['spearman_r'])} {label} that many months later"
     if not best["p_bh_all"] < alpha:
         text += "; it does not pass the correction over all the tests together"
-    return text + "."
+    text += "."
+    echoes = sig[_echo(sig)]
+    if not echoes.empty:
+        where = "; ".join(f"{theme.series_name(v, label)}: lag{'s' if len(g) > 1 else ''} {_and(int(x) for x in g['lag'])}"
+                          for v, g in echoes.groupby("variable", sort=False))
+        text += (f" Of these, {len(echoes)} {'are probable echoes' if len(echoes) > 1 else 'is a probable echo'} of a stronger "
+                 f"lag of their variable ({where}).")
+    return text
 
 
 def variable_sentence(rows: pd.DataFrame, variable: str, label: str, direction: str, alpha: float) -> str:
@@ -79,6 +111,11 @@ def variable_sentence(rows: pd.DataFrame, variable: str, label: str, direction: 
             f"strongest at {_months(int(best['lag']))} (r = {best['spearman_r']:+.2f}, corrected p {theme.fmt_p(best['p_bh'])})")
     if variable == RESPONSE:
         text += f", where a stronger heatwave goes with a {_worse(direction, best['spearman_r'])} {label}"
+    echoes = sig[_echo(sig)]
+    for k, g in (echoes.groupby("echo_of", sort=True) if not echoes.empty else ()):
+        lags = [int(x) for x in g["lag"]]
+        text += (f"; lag{'s' if len(lags) > 1 else ''} {_and(lags)} {'are probable echoes' if len(lags) > 1 else 'is a probable echo'} "
+                 f"of lag {int(k)} (partial p ≥ {alpha:g} once it is known)")
     return text + "."
 
 
@@ -121,14 +158,17 @@ def ardl_sentence(ardl: pd.DataFrame, label: str, unit: str, direction: str) -> 
 
 
 def profile_figure(diff_rows: pd.DataFrame, level_rows: pd.DataFrame, alpha: float, context: pd.DataFrame | None) -> go.Figure:
-    sig = diff_rows["p_bh"] < alpha
+    sig = (diff_rows["p_bh"] < alpha).to_numpy()
+    echo = _echo(diff_rows).to_numpy() & sig
+    echo_of = diff_rows["echo_of"] if "echo_of" in diff_rows.columns else pd.Series(pd.NA, index=diff_rows.index)
+    said = np.array([f"<br>probable echo of lag {int(e)}" if pd.notna(e) else "" for e in echo_of], dtype=object)
     fig = go.Figure()
     fig.add_trace(go.Bar(x=diff_rows["lag"], y=diff_rows["spearman_r"], name="month-to-month changes",
-                         marker_color=np.where(sig, theme.HEAT, theme.SEA),
-                         text=np.where(sig, STAR, ""), textposition="outside",
-                         customdata=np.c_[diff_rows["n"], diff_rows["p_value"], diff_rows["p_bh"]],
+                         marker_color=np.where(echo, theme.HEAT_LIGHT, np.where(sig, theme.HEAT, theme.SEA)),
+                         text=np.where(echo, ECHO, np.where(sig, STAR, "")), textposition="outside",
+                         customdata=np.c_[diff_rows["n"], diff_rows["p_value"], diff_rows["p_bh"], said],
                          hovertemplate="lag %{x}: r = %{y:+.2f}<br>%{customdata[0]} pairs, p = %{customdata[1]:.3g}, "
-                                       "corrected p = %{customdata[2]:.3g}<extra></extra>"))
+                                       "corrected p = %{customdata[2]:.3g}%{customdata[3]}<extra></extra>"))
     fig.add_trace(go.Scatter(x=level_rows["lag"], y=level_rows["spearman_r"], name="levels (descriptive)", mode="lines+markers",
                              line=dict(color=theme.DEEP, dash="dot", width=1.5), marker=dict(symbol="diamond", size=7)))
     rmin = diff_rows["min_detectable_r"]
@@ -213,7 +253,8 @@ def render(out: Path, state: dict) -> None:
     st.write(variable_sentence(rows_d, choice, label, direction, alpha))
     st.caption("How to read it: each bar is the rank correlation between the month-to-month change of the heatwave intensity "
                "and the change of the variable k months later (for the response, only between two consecutive measured "
-               f"months). {STAR} and the warm colour mark the lags that pass the correction for the {len(rows_d)} lags tested; the "
+               f"months). {STAR} and the warm colour mark the lags that pass the correction for the {len(rows_d)} lags tested, "
+               f"{ECHO} and a lighter warm colour those that pass but are marked as a probable echo of a stronger lag; the "
                "dashed grey lines are the smallest correlation the pairs available could detect. The diamonds are the same "
                "correlation on the raw values: trend and season are shared, so it describes and does not test."
                + (" The dark dashed line is the correlation of the month-to-month change of the sea-surface temperature "
@@ -249,7 +290,7 @@ def render(out: Path, state: dict) -> None:
     limits = ["on month-to-month changes the rate of false positives of this correlation runs 1 to 3 points above the "
               "nominal level (autocorrelation left in the differences)"]
     limits += [f"the {x['variable'].lower()} is {x['reason']}" for x in s.get("excluded", [])]
-    st.caption("Limits: " + "; ".join(limits) + ".")
+    st.caption("Limits: " + "; ".join(limits) + ". " + echo_limit(s.get("driver_diff_acf1")))
     with st.expander("Tables"):
         st.dataframe(d["diff"], hide_index=True, use_container_width=True)
         _download(d["diff"], "ccf_results_diff.csv", "dl_diff")
