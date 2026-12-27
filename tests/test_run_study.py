@@ -103,7 +103,8 @@ def test_runs_from_the_study_and_the_inputs_to_results_and_provenance(study):
     assert "stationarity_results.json" in ran
     assert sorted(p.name for p in out.iterdir()) == sorted(["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json", *ran])
     ccf = pd.read_csv(out / "ccf.csv")
-    assert list(ccf.columns) == ["driver", "response", "lag", "n", "spearman_r", "p_value", "p_bh", "r_toward_adverse"]
+    assert list(ccf.columns) == ["driver", "response", "lag", "n", "spearman_r", "p_value", "p_bh", "r_toward_adverse",
+                                 "echo_of", "echo_check", "partial_r", "partial_p", "partial_n"]       # the reading mark of the echoes (ADR-0025)
     assert ccf["lag"].tolist() == list(range(13))
     assert (ccf["driver"] == "SST anomaly").all() and (ccf["response"] == "Fertility").all()
 

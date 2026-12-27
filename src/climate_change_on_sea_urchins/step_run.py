@@ -33,7 +33,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from . import analyses, catalog, chrome, demo, demo_real, glossary, known_truth, panels
-from .panels import data as data_panel, theme
+from .panels import data as data_panel, mhw_analysis as lag_panel, theme
 
 MAX_CONCURRENT = 2
 MAX_SECONDS = 600                     # an analysis that takes longer is stopped (the real ones take seconds)
@@ -49,6 +49,7 @@ STEP_NAMES = {"load_study": "reading the study", "read_response": "reading the r
               "build_dataset": "building the dataset (monthly table and heatwaves)", "correlate": "correlating",
               "write_results": "writing the results"}
 ANALYSIS_STEP = "analysis:"             # run_study.ANALYSIS_STEP (not imported: the page does not import the command)
+ECHO_LIMIT = lag_panel.ECHO_LIMIT        # formatted in limits() with the autocorrelation the run measured
 LIMITS = (
     "It looks for the **non-seasonal association only**: the driver is the monthly temperature anomaly, so a dependence that goes "
     "through the seasonal part of the temperature alone is not seen.",
@@ -56,8 +57,9 @@ LIMITS = (
     "without, gives no pair): the number of pairs at every lag is in the table.",
     "The p values are **Spearman's, corrected by Benjamini-Hochberg over the lags that were actually tested** (not the 13 declared "
     "when some had too few pairs). The first differences are autocorrelated, which makes each p a little too small: in a simulation on "
-    "a series like the Livorno one (a response independent of the temperature, about half the months missing, 13 lags) 6-8% of "
-    "analyses showed a lag that passes the correction; with a shorter series or another autocorrelation it can differ.",
+    "a series like the Livorno one (a response independent of the temperature, about half the months missing, 13 lags, α = 0.05) "
+    "6-8% of analyses showed a lag that passes the correction; with a shorter series or another autocorrelation it can differ.",
+    ECHO_LIMIT,
     "An association is not a cause, and a lag that does not pass the correction is not evidence of no effect.",
 )
 GRID_LIMIT = ("The temperature is the mean over the grid cells around the site ({grid}): near an island, a lagoon or a strait it "
@@ -66,10 +68,13 @@ GRID_LIMIT = ("The temperature is the mean over the grid cells around the site (
 
 def limits(run: dict) -> list[str]:
     """The limits of the method, the grid's from the run's own download records (`panels.data.grid_words`); none of the grid for
-    the synthetic data of the demo, which have no grid cell behind them."""
+    the synthetic data of the demo, which have no grid cell behind them. The echo's limit says the autocorrelation the run
+    measured (`parameters.driver_diff_acf1`)."""
+    acf1 = run.get("parameters", {}).get("driver_diff_acf1")
+    lines = [lag_panel.echo_limit(acf1) if line is ECHO_LIMIT else line for line in LIMITS]
     if demo.run_seed(run) is not None:
-        return list(LIMITS)
-    return [*LIMITS[:3], GRID_LIMIT.format(grid=data_panel.grid_words(run)), *LIMITS[3:]]
+        return lines
+    return [*lines[:3], GRID_LIMIT.format(grid=data_panel.grid_words(run)), *lines[3:]]
 
 
 # ── the process ──────────────────────────────────────────────────────────────────────────────────
@@ -300,13 +305,38 @@ def read_state(ctx) -> dict:
 
 # ── what the result says ─────────────────────────────────────────────────────────────────────────
 
+def run_alpha(run: dict) -> float:
+    """The study's α as the run wrote it (`parameters.alpha`); 0.05 for a run that does not say it."""
+    return run.get("parameters", {}).get("alpha", 0.05)
+
+
 def significant_lags(ccf: pd.DataFrame, alpha: float = 0.05) -> pd.DataFrame:
     tested = ccf[ccf["p_value"].notna()]
     return tested[tested["p_bh"] < alpha].sort_values("lag")
 
 
+def echo_sentence(sig: pd.DataFrame, alpha: float) -> str:
+    """The lags that pass the correction and are marked as probable echoes, each with the kept lags its partial correlation was
+    computed on, then those whose partial could not be computed; "" without any."""
+    parts = []
+    for k, cond, lags in lag_panel.echo_groups(sig):
+        many = len(lags) > 1
+        parts.append(f"{'Lags' if many else 'Lag'} {lag_panel.and_list(lags)} also pass{'' if many else 'es'} the correction but "
+                     f"{'are' if many else 'is'} no longer significant once {lag_panel.accounted(cond)} accounted for (partial p ≥ "
+                     f"{alpha:g}): probably {'echoes' if many else 'an echo'} of lag {k}, as first differences can produce.")
+    unchecked = lag_panel.unchecked_lags(sig)
+    if unchecked:
+        many = len(unchecked) > 1
+        parts.append(f"{'Lags' if many else 'Lag'} {lag_panel.and_list(unchecked)} also pass{'' if many else 'es'} the correction; "
+                     f"whether {'they are echoes' if many else 'it is an echo'} was not checked: the partial correlation could not "
+                     "be computed.")
+    return " ".join(parts)
+
+
 def describe_result(ccf: pd.DataFrame, run: dict) -> str:
-    """A sentence from the values, never a fixed conclusion."""
+    """A sentence from the values, never a fixed conclusion: the lags that pass the correction at the run's α, the kept ones with
+    their numbers, then those marked as probable echoes of a stronger lag."""
+    alpha = run_alpha(run)
     tests = run["tests"]
     head = (f"{tests['performed']} of {tests['declared']} lags were tested "
             f"({len(tests['not_performed'])} had too few pairs).")
@@ -314,20 +344,24 @@ def describe_result(ccf: pd.DataFrame, run: dict) -> str:
         return head + " No lag could be tested: nothing can be said about the association."
     if tests["performed"] < tests["declared"]:
         head += f" The correction is over the {tests['performed']} tested."
-    sig = significant_lags(ccf)
+    sig = significant_lags(ccf, alpha)
     if sig.empty:
-        return head + " No lag passes the Benjamini-Hochberg correction (p corrected < 0.05)."
+        return head + f" No lag passes the Benjamini-Hochberg correction (p corrected < {alpha:g})."
     parts = []
-    for r in sig.itertuples():
+    for r in sig[lag_panel.echo_state(sig) == "kept"].itertuples():
         way = "toward the adverse direction" if r.r_toward_adverse > 0 else "away from the adverse direction"
         parts.append(f"lag {int(r.lag)} (r = {r.spearman_r:+.2f}, after a rise of the anomaly the response moves {way}, "
                      f"p corrected = {r.p_bh:.3g}, {int(r.n)} pairs)")
-    return head + " Passing the Benjamini-Hochberg correction: " + "; ".join(parts) + "."
+    text = head + f" Passing the Benjamini-Hochberg correction (p corrected < {alpha:g}): " + "; ".join(parts) + "."
+    echoes = echo_sentence(sig, alpha)
+    return text + (" " + echoes if echoes else "")
 
 
 def describe_verdict(verdict: dict) -> str:
     k = verdict["known_lag"]
+    alpha = verdict.get("alpha", 0.05)
     others = [lag for lag in verdict["lags_significant_after_bh"] if lag != k]
+    echo_of = {e["lag"]: e["echo_of"] for e in verdict.get("probable_echoes", []) if e["lag"] in others}
     if verdict["recovered"]:
         text = (f"The known lag was FOUND: the largest |r| is at lag {verdict['top_lag']} = {k}, with the expected sign "
                 f"(r toward adverse = {verdict['r_toward_adverse_at_lag']:+.2f}) and corrected p = {verdict['p_bh_at_lag']:.2g}.")
@@ -340,9 +374,25 @@ def describe_verdict(verdict: dict) -> str:
         elif r_adv is not None and r_adv <= 0:
             why = "the sign is the opposite of the expected one"
         else:
-            why = f"corrected p is {p:.2f}, not below 0.05"
+            why = f"corrected p is {p:.2f}, not below {alpha:g}"
         text = f"The known lag ({k}) was NOT found: {why}."
-    if others:
+    if "probable_echoes" in verdict and others:          # the marks were computed: echoes, unmarked and not checked apart
+        unchecked = [lag for lag in others if lag in verdict.get("not_checked", [])]
+        rest = [lag for lag in others if lag not in echo_of and lag not in unchecked]
+        groups: dict = {}
+        for lag in others:
+            if lag in echo_of:
+                groups.setdefault(echo_of[lag], []).append(lag)
+        parts = [f"{', '.join(str(x) for x in lags)} (probable echo{'es' if len(lags) > 1 else ''} of lag {s})"
+                 for s, lags in groups.items()]
+        if rest:
+            parts.append(f"{', '.join(str(x) for x in rest)} (not marked as an echo, which does not make "
+                         f"{'them' if len(rest) > 1 else 'it'} real)")
+        if unchecked:
+            parts.append(f"{', '.join(str(x) for x in unchecked)} (whether {'they are echoes' if len(unchecked) > 1 else 'it is an echo'} "
+                         "could not be checked)")
+        text += " Other lags also pass the correction: " + "; ".join(parts) + "."
+    elif others:
         text += " Other lags also pass the correction: " + ", ".join(str(o) for o in others) + "."
     return text
 
@@ -350,19 +400,27 @@ def describe_verdict(verdict: dict) -> str:
 def ccf_figure(ccf: pd.DataFrame, alpha: float = 0.05, *, adverse_direction: str | None = None,
                known_lag: int | None = None) -> go.Figure:
     """Spearman r by lag: the lags that pass the Benjamini-Hochberg correction in the app's colour and marked with a tick (not by
-    colour alone), the others in grey; a lag not tested has no bar (the table says why). The y axis says which side of 0 goes toward
-    the declared adverse direction; for a test series, a dashed line marks the lag it was generated with."""
-    tested = ccf[ccf["p_value"].notna()]
-    passing = set(significant_lags(ccf, alpha)["lag"])
+    colour alone), those that pass and are marked as a probable echo of a stronger lag apart, lighter and marked "≈", with the lag
+    they echo in the hover, and those whose partial could not be computed marked "?"; the others in grey; a lag not tested has no bar (the table says why). The y axis says which side of 0
+    goes toward the declared adverse direction; for a test series, a dashed line marks the lag it was generated with."""
+    tested = ccf[ccf["p_value"].notna()].copy()
+    state = lag_panel.echo_state(tested)
+    tested["echo_lag"] = tested["echo_of"] if "echo_of" in tested.columns else pd.NA
+    up = tested["lag"].isin(set(significant_lags(ccf, alpha)["lag"]))
+    hover = "lag %{x}: r = %{y:+.2f}, p corrected = %{customdata[0]:.3g}, %{customdata[1]} pairs"
     fig = go.Figure()
-    for name, color, mark, rows in ((f"✓ passes the Benjamini-Hochberg correction (p corrected < {alpha:g})", theme.OCEAN, "✓",
-                                     tested[tested["lag"].isin(passing)]),
-                                    ("does not pass it", theme.MUTED, None, tested[~tested["lag"].isin(passing)])):
+    for name, color, mark, rows, extra in (
+            (f"✓ passes the Benjamini-Hochberg correction (p corrected < {alpha:g})", theme.OCEAN, "✓", tested[up & (state == "kept")], ""),
+            ("passes, probable echo of a stronger lag", theme.OCEAN_LIGHT, lag_panel.ECHO, tested[up & (state == "echo")],
+             "<br>probable echo of lag %{customdata[2]}"),
+            ("passes, partial correlation could not be computed", theme.OCEAN_LIGHT, lag_panel.UNCHECKED,
+             tested[up & (state == "not checked")], "<br>partial correlation could not be computed"),
+            ("does not pass it", theme.MUTED, None, tested[~up], "")):
         if len(rows):
             fig.add_bar(x=rows["lag"], y=rows["spearman_r"], name=name, marker_color=color,
                         text=[mark] * len(rows) if mark else None, textposition="outside",
-                        customdata=rows[["p_bh", "n"]], hovertemplate="lag %{x}: r = %{y:+.2f}, p corrected = %{customdata[0]:.3g}, "
-                                                                      "%{customdata[1]} pairs<extra></extra>")
+                        customdata=rows[["p_bh", "n", "echo_lag"]].astype(object).to_numpy(),
+                        hovertemplate=hover + extra + "<extra></extra>")
     fig.add_hline(y=0, line_color="#6c757d", line_width=1)
     if known_lag is not None:
         fig.add_shape(type="line", x0=known_lag, x1=known_lag, xref="x", y0=0, y1=1, yref="paper",
@@ -380,6 +438,29 @@ def ccf_figure(ccf: pd.DataFrame, alpha: float = 0.05, *, adverse_direction: str
 
 
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
+
+RESULT_HELP = {
+    "lag": glossary.definition("Lag"), "r": glossary.definition("Correlation (Spearman's r)"),
+    "r toward adverse": "r with its sign set so that a positive value means: after a rise of the anomaly the response moves toward "
+                        "the adverse direction you declared.",
+    "p": glossary.definition("p value"), "p corrected": glossary.definition("Benjamini-Hochberg (BH) correction"),
+    "pairs": "Pairs of first differences at this lag: each needs two consecutive months with a measurement.",
+    "echo of": "For a lag that passes the correction: the stronger lag it is a probable echo of (it is no longer significant once "
+               "the stronger lags are accounted for), or that this could not be checked. " + lag_panel.READING_AID.capitalize()
+               + "; a lag without the mark can still be an echo or a chance result.",
+}
+
+
+def result_table(ccf: pd.DataFrame) -> pd.DataFrame:
+    """The table of step 3: one row per lag, with the echo mark in words."""
+    state = lag_panel.echo_state(ccf)
+    echo_of = ccf["echo_of"] if "echo_of" in ccf.columns else pd.Series(pd.NA, index=ccf.index)
+    words = [f"probable echo of lag {int(e)}" if st_ == "echo" else
+             "not checked: partial correlation could not be computed" if st_ == "not checked" else "" for e, st_ in zip(echo_of, state)]
+    table = ccf.rename(columns={"n": "pairs", "spearman_r": "r", "r_toward_adverse": "r toward adverse", "p_value": "p",
+                                "p_bh": "p corrected"}).assign(**{"echo of": words})
+    return table[["lag", "pairs", "r", "r toward adverse", "p", "p corrected", "echo of"]]
+
 
 def _show_result(ctx) -> None:
     out = ctx.workdir / RUN_DIR
@@ -401,18 +482,13 @@ def _show_result(ctx) -> None:
         st.info(describe_verdict(verdict) + " (The response of this study was generated with that lag.)")
     p = run["parameters"]
     st.caption("Spearman r between the first difference of the temperature anomaly k months earlier and of the response, by lag.")
-    fig = theme.style(ccf_figure(ccf, adverse_direction=p.get("adverse_direction"), known_lag=known_lag), height=320)
+    fig = theme.style(ccf_figure(ccf, run_alpha(run), adverse_direction=p.get("adverse_direction"), known_lag=known_lag),
+                      height=320)
     fig.update_layout(margin=dict(t=80))                  # room for the legend and the known lag's label above the bars
     st.plotly_chart(fig, use_container_width=True, key="s3_ccf",
                     config={"displaylogo": False, "toImageButtonOptions": {"format": "png", "scale": 2}})
-    table = ccf.rename(columns={"n": "pairs", "spearman_r": "r", "r_toward_adverse": "r toward adverse", "p_value": "p", "p_bh": "p corrected"})
-    help_of = {"lag": glossary.definition("Lag"), "r": glossary.definition("Correlation (Spearman's r)"),
-               "r toward adverse": "r with its sign set so that a positive value means: after a rise of the anomaly the response "
-                                   "moves toward the adverse direction you declared.",
-               "p": glossary.definition("p value"), "p corrected": glossary.definition("Benjamini-Hochberg (BH) correction"),
-               "pairs": "Pairs of first differences at this lag: each needs two consecutive months with a measurement."}
-    st.dataframe(table[["lag", "pairs", "r", "r toward adverse", "p", "p corrected"]], hide_index=True,
-                 column_config={c: st.column_config.Column(help=h) for c, h in help_of.items()})
+    st.dataframe(result_table(ccf), hide_index=True,
+                 column_config={c: st.column_config.Column(help=h) for c, h in RESULT_HELP.items()})
     st.caption(f"Driver: {p['driver']} against the climatology {p['climatology_baseline'][0]}–{p['climatology_baseline'][1]}; "
                f"response: `{p['response_label']}` (adverse direction: {p['adverse_direction']}); lags 0 to {p['max_lag_months']}; "
                f"transform: {p['transform']}; pairs: {p['pairs']}; correction: {p['correction']}.")

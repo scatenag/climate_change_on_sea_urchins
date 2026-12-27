@@ -58,6 +58,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- M1.9, family F1 (ADR-0025, PROVISIONAL, the methodologist's decision of 26/12): the reading mark "probable echo of lag k" on the
+  first-difference lagged correlation of the generic engine. A first difference spreads one real lag onto its neighbours with the
+  opposite sign; among the lags that pass the correction at the study's α, ordered by decreasing |r|, a lag whose partial Spearman
+  correlation given the lags already kept has p ≥ α is marked as an echo of the nearest kept lag (`mhw_analysis.echo_marks`). It is
+  not a test and changes no p, no corrected p, no count and no verdict criterion. New columns `echo_of`, `echo_check` (kept, echo, or not checked when the partial cannot be computed: neither kept nor echo, and it conditions no later lag), `partial_r`, `partial_p`,
+  `partial_n` in `ccf.csv` and in the engine's `ccf_results_diff.csv` (per variable, on the correction within the variable); `alpha`,
+  `echo_rule` and `driver_diff_acf1` in the parameters of `run.json`, `echo_rule` and `driver_diff_acf1` in
+  `mhw_analysis_summary.json`. Step 3 lists the kept lags and names the echoes, draws them apart in the chart ("≈", its own legend
+  entry, the echoed lag in the hover), the known-truth verdict lists them apart, the panel of the heatwave lags carries the same
+  mark, and both say the limit with the autocorrelation the run measured. In the demo (test series seed 1, lag 3) lags 2, 4 and 5
+  are marked as echoes of lag 3. Livorno's pipeline does not compute the mark: its files are unchanged (golden master).
+- M1.9, the study's α in step 3 (ADR-0025, PROVISIONAL): the result box, the chart and the known-truth verdict use `analysis.alpha`
+  as the run wrote it (`parameters.alpha`; 0.05 for a run without it) in place of a fixed 0.05; `known_truth.verify` writes the α it
+  judged with. The stationarity tests keep the conventional 0.05, and their panel says why; the help of the significance level
+  in the Advanced options (#105) says so.
 - App (M1.9, ADR-0025, PROVISIONAL): **"Try it with real environmental data (Livorno, Copernicus Marine, no account)"**, a second
   demo next to the synthetic one (now "Try it with synthetic data (no account)"), on the landing page and in step 1 before a
   download. Step 1 is filled with no download and no credentials from a copy of the real environment of the Livorno site shipped
