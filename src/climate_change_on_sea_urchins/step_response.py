@@ -27,7 +27,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from . import RERUN_LOCK, chrome, dataset_builder, known_truth, response_csv, step_advanced, step_run, step_site
+from . import RERUN_LOCK, chrome, dataset_builder, demo, known_truth, response_csv, step_advanced, step_run, step_site
 from .study_spec import StudySpec, StudySpecError, load_study
 
 SOURCE_UPLOAD = "Upload a CSV file"
@@ -117,13 +117,19 @@ def response_entry(a: dict) -> dict:
     return entry
 
 
+def _ref(catalog_id: str, dataset: str | None) -> dict:
+    """An environment entry of the study: the catalogue id, and the dataset the series came from when step 1 recorded it (ADR-0026)."""
+    return {"catalog_id": catalog_id} if dataset is None else {"catalog_id": catalog_id, "dataset": dataset}
+
+
 def study_dict(step1: dict, response: dict) -> dict:
     b0, b1 = step1["baseline"]
     site = step1["site"]
     return {"format_version": 2, "id": "own-study", "description": "A study built in the app from the user's own data.",
             "mhw_climatology": {"baseline_start_year": b0, "baseline_end_year": b1},
             "sites": [{k: site[k] for k in ("id", "name", "lat", "lon", "bbox_delta")}],
-            "environment": [{"catalog_id": step_site.CATALOG_ID}, *({"catalog_id": i} for i in step1.get("variables", {}))],
+            "environment": [_ref(step_site.CATALOG_ID, step1.get("dataset")),
+                            *(_ref(i, v.get("dataset")) for i, v in step1.get("variables", {}).items())],
             "responses": [response]}
 
 
@@ -177,14 +183,17 @@ def _problem(message: str, headline: str = "The file cannot be read as declared:
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
 
 def _render_test(ctx, step1: dict):
-    st.write("A response generated from the temperature anomaly you downloaded, with a lag you know, so that you can see the "
+    st.write("A response generated from the temperature anomaly of step 1, with a lag you know, so that you can see the "
              "tool find it. It is a check of the tool, not a measurement.")
     seed = st.number_input("Seed", value=1, step=1, min_value=0, key="s2_seed", help="The same seed gives the same series.")
     lag = st.number_input("Lag (months)", value=3, step=1, key="s2_lag",
                           help="How many months the response follows the temperature anomaly: not 0, not a multiple of 12.")
     share = st.slider("Share of the variance that comes from the temperature", 0.0, 1.0, 0.5, 0.05, key="s2_share")
-    adv = step_advanced.render(ctx, study_dict(step1, stand_in("per_trial")), granularity="per_trial", columns=None,
-                               known_lag=int(lag))
+    starting = ({("response", k): v for k, v in demo.RESPONSE_MARKS.items()}
+                if demo.is_demo(ctx) else None)          # what demo.mark_study writes: the options start from it
+    base = study_dict(step1, stand_in("per_trial"))
+    base["environment"] = [{"catalog_id": e["catalog_id"]} for e in base["environment"]]     # as known_truth writes them
+    adv = step_advanced.render(ctx, base, granularity="per_trial", columns=None, known_lag=int(lag), starting=starting)
     key = ("test", int(seed), int(lag), float(share), adv.key)
     if st.button("Generate the test series"):
         ctx.data.pop("step2", None)
@@ -203,7 +212,9 @@ def _render_test(ctx, step1: dict):
                                                lat=step1["site"]["lat"], lon=step1["site"]["lon"], baseline=tuple(step1["baseline"]),
                                                lag=int(lag), signal_share=float(share), name=step1["site"]["name"],
                                                variables=tuple(step1.get("variables", {})))
-            if adv.overrides:
+            if demo.is_demo(ctx):                # the study says that its environment is synthetic too
+                demo.mark_study(folder / "study.yaml", demo.seed_of(ctx))
+            if adv.overrides:                    # after the demo's marks: the user's options are applied over them
                 raw = yaml.safe_load((folder / "study.yaml").read_text())
                 (folder / "study.yaml").write_text(yaml.safe_dump(step_advanced.apply(raw, adv.overrides), sort_keys=False,
                                                                   allow_unicode=True))
@@ -217,7 +228,7 @@ def _render_test(ctx, step1: dict):
                                      f"anomaly goes up, with a known lag of {truth['lag_months']} months and "
                                      f"{truth['signal_share_of_variance']:.0%} of its variance from the temperature. It is a check of "
                                      "the tool, not a measurement.", "series": None}
-        ctx.label = "Test series"
+        ctx.label = "Demo (synthetic data): test series" if demo.is_demo(ctx) else "Test series"
     return key
 
 
@@ -418,7 +429,12 @@ def render(ctx) -> None:
     if view.get("error"):
         st.error("Step 2 cannot go on: the temperature downloaded in step 1 cannot be used as it is. " + view["error"])
         return
-    source = st.radio("Where does the response series come from?", [SOURCE_UPLOAD, SOURCE_TEST], index=None, key="s2_source")
+    sources = [SOURCE_UPLOAD, SOURCE_TEST]
+    if demo.is_demo(ctx):                         # measurements against a synthetic environment would mean nothing
+        st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
+        st.caption("In the demo the response is a test series too: your own measurements go with the temperature of your site.")
+        sources = [SOURCE_TEST]
+    source = st.radio("Where does the response series come from?", sources, index=None, key="s2_source")
     key = None
     if source == SOURCE_UPLOAD:
         key = _render_upload(ctx, step1)

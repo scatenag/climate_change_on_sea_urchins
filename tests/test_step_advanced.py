@@ -532,6 +532,7 @@ def test_the_copper_group_lists_every_condition_and_says_which_the_answers_miss(
                   "alkalinity"):
         assert words in shown, words
     assert "a higher value is worse" in shown and "not a concentration" in shown
+    assert analyses.CU_ALKALINITY_NOTE in shown and "fixed value for Mediterranean" not in shown     # #103: it runs anywhere
 
 
 def test_the_help_texts_named_in_the_review():

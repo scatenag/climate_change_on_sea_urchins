@@ -232,8 +232,7 @@ ERRORS_KEY = "advanced_errors"          # in ctx.data: how many problems the las
 COPPER_CONDITIONS = (
     f"It runs only when all of these hold: the contaminant is copper (CAS {analyses.COPPER_CAS}); the assays were run in natural "
     "sea water of the site; a lower value of the response is worse; its unit is a concentration (for example ug/L); the study "
-    "has pH and salinity (step 1) and a split date (Before / after). The alkalinity is a fixed value for Mediterranean surface "
-    f"water ({cu_speciation.TA_REF_38 * 1e6:.0f} µmol/kg at salinity 38, scaled with salinity).")
+    f"has pH and salinity (step 1) and a split date (Before / after). What it assumes: {analyses.CU_ALKALINITY_NOTE}.")
 CONTROLS_CHOSEN = ("The control value of each assay is the mean of the chosen columns it has; an assay with none is left out.")
 # PROVISIONAL, decided by the methodologist on 26/12 (ADR-0025): where Rscript is missing the DLNM options are off with this reason
 R_MISSING = ("it needs R (≥ 4.4) with the packages dlnm and mgcv, which this server does not have; it runs when the app is "

@@ -80,6 +80,15 @@ class Analysis:
 
 NOTE_ID = "it orders the individual determinations on their date and an ID column, which the study format has no field for yet"
 NOTE_LAGS = "its lags go to 12, fixed in the code, not the study's maximum lag"
+# PROVISIONAL (ADR-0026): the copper speciation runs anywhere, under the conditions of MILESTONE-M1 §6; what it assumes is said.
+# The sensitivity is measured by tests/test_world_coverage.py (at pH 8.1, 20 °C, salinity 38; under half a point over the range of
+# the carbonate constants).
+CU_ALKALINITY_NOTE = ("alkalinity estimated from salinity with a Mediterranean ratio (2600 µmol/kg at 38); the correction barely "
+                      "depends on it (±30% alkalinity moves the free-copper factor by under 0.2 points for −0.05 pH at pH 8.1, "
+                      "20 °C and salinity 38, under 0.5 over the range of the carbonate constants); copper bound to organic matter, "
+                      "larger near coasts and estuaries, is not modelled")
+NOTE_YEAR = ("it adds up the heatwaves by calendar year (January to December), which in the southern hemisphere splits the summer "
+             "between two years")
 
 ANALYSES: tuple[Analysis, ...] = (
     Analysis("ccf_sst_anomaly", "Lagged correlation of the SST anomaly with the response (first differences)",
@@ -110,7 +119,9 @@ ANALYSES: tuple[Analysis, ...] = (
              note="its heatwave metric is the monthly peak intensity above the threshold, fixed in the code"),
     Analysis("mhw_lag_extra", "Superposed epoch analysis and mixed-effects model on the heatwave events", Needs(heatwaves=True),
              ("mixed_effects_predictions.csv", "mixed_effects_summary.json", "sea_results.csv"), module="mhw_lag_extra", in_command=True,
-             note="its seasons are the meteorological seasons of the northern hemisphere (winter is December to February)"),
+             note="its seasons are the meteorological seasons of the northern hemisphere (winter is December to February); in the "
+                  "mixed-effects model they are a factor of four levels averaged over, so in the southern hemisphere only their names "
+                  "change (its \"Summer\" is the austral winter)"),
     Analysis("mhw_robustness", "Robustness battery for the heatwave to response lag", Needs(variables=("temperature",), heatwaves=True),
              ("robustness_ccm.csv", "robustness_ml_cv_r2.json", "robustness_ml_importance.csv", "robustness_severe_ccf.csv",
               "robustness_severe_ccf_note.json", "robustness_summer_temp.csv", "robustness_wavelet.json", "mhw_robustness_summary.json"),
@@ -120,8 +131,7 @@ ANALYSES: tuple[Analysis, ...] = (
     Analysis("cu_speciation", "Copper speciation: share of the decline that a change of pH can explain",
              Needs(variables=("ph", "salinity", "temperature"), split_date=True, contaminant="copper"),
              ("cu_speciation_decomposition.csv", "cu_speciation_summary.json"), module="cu_speciation", in_command=True,
-             note="it uses a fixed alkalinity of the Mediterranean (2600 µmol/kg at salinity 38, scaled with salinity) and a "
-                  "literature factor of 2.3 times more free copper for 0.4 pH units less"),
+             note=CU_ALKALINITY_NOTE + "; it uses a literature factor of 2.3 times more free copper for 0.4 pH units less"),
     Analysis("thermal_legacy", "Cumulative thermal dose above a stress threshold", Needs(daily_sst=True),
              ("thermal_legacy.csv", "thermal_legacy_summary.json", "thermal_threshold_sensitivity.csv"), module="thermal_legacy",
              in_command=True),
@@ -133,9 +143,9 @@ ANALYSES: tuple[Analysis, ...] = (
     Analysis("negative_control", "Stability of the negative controls", Needs(per_trial=True, controls=True),
              ("negative_control.json",), module="negative_control", in_command=True),
     Analysis("mhw_lag_annual", "Annual heatwave metrics against the response, by lag in years", Needs(heatwaves=True),
-             ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual", in_command=True),
+             ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual", in_command=True, note=NOTE_YEAR),
     Analysis("mhw_annual_changepoint", "Change point of the annual heatwave series", Needs(heatwaves=True),
-             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint", in_command=True),
+             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint", in_command=True, note=NOTE_YEAR),
     # The engine's forecast is a method of its own (ADR-0025, decision 2): the variables and scenarios the study declares, off
     # when it declares none. Livorno's files stay those of its pipeline; the engine writes the three forecast_projection / _exogenous / _summary.
     Analysis("forecast", "Projection of the response under declared scenarios", Needs(declared="forecast"),
