@@ -11,12 +11,23 @@ not analyses: their panels read the dataset folder the command writes.
 from __future__ import annotations
 
 import importlib
+import re
 from pathlib import Path
 
 import streamlit as st
 
-SECTIONS = ("Data", "Time series", "Marine heatwaves", "Heatwaves and response", "Before / after", "Correlations",
-            "Stationarity", "Regime shift", "Forecast")
+from .. import analyses
+
+SECTIONS = ("Data", "Time series", "Marine heatwaves", "Heatwaves and response", "Heat dose", "Before / after", "Chemistry",
+            "Correlations", "Stationarity", "Regime shift", "Forecast")
+SECTION_ICONS = {"Data": "🗂️", "Time series": "📈", "Marine heatwaves": "🌡️", "Heatwaves and response": "⏱️", "Heat dose": "🔥",
+                 "Before / after": "⚖️", "Chemistry": "⚗️", "Correlations": "🔗", "Stationarity": "〰️", "Regime shift": "🔀",
+                 "Forecast": "🔮"}
+TECHNICAL_NOTES = "Technical notes"
+FIXED_CHOICE = "Choice fixed in this version: {}."
+# Where the user turns on an analysis that runs only when the study asks for it (analyses.DECLARED_REASON): the page says the way,
+# the reason of analyses.json (which names the field of the study file) goes to the technical notes.
+TURN_ON = {"forecast": "Step 2 → Advanced options → Forecast (“Project the response under scenarios that I declare”)"}
 
 
 def panel(analysis_id: str):
@@ -40,36 +51,128 @@ def by_section(states: list[dict]) -> dict[str, list[dict]]:
     return out
 
 
-def render_state(out: Path, state: dict) -> None:
-    """One analysis in its section: the panel when it ran, otherwise why not."""
-    st.markdown(f"**{state['label']}**")
+def user_reason(reason: str) -> str:
+    """A reason of analyses.json as the page says it: for an analysis that runs only when the study asks for it, how to ask."""
+    for part, how in TURN_ON.items():
+        if reason == analyses.DECLARED_REASON.format(part):
+            return f"it runs only when you ask for it: {how}"
+    return reason
+
+
+def technical_notes(state: dict) -> list[str]:
+    """The footnotes of an analysis that are about how it is made, in one place: what the analysis wrote (its notes), the choice
+    this version fixes for it, and the reasons of analyses.json the page says in other words."""
+    notes = list(state.get("notes") or [])
+    if state.get("note"):
+        notes.append(FIXED_CHOICE.format(state["note"]))
+    notes += [f"Recorded reason: {r}." for r in state.get("reasons") or [] if user_reason(r) != r]
+    return notes
+
+
+def show_technical_notes(notes: list[str]) -> None:
+    if notes:
+        with st.expander(TECHNICAL_NOTES):
+            st.markdown("\n".join(f"- {n}" for n in notes))
+
+
+def render_state(out: Path, state: dict, *, title: bool = True) -> None:
+    """One analysis in its section: the panel when it ran, otherwise why not; its technical notes folded under it."""
+    if title:
+        st.markdown(f"**{state['label']}**")
     if state["status"] == "failed":
         st.error("This analysis failed: " + "; ".join(state["reasons"]))
         return
     if state["status"] == "not_applicable":
-        st.info("Off for this study: " + "; ".join(state["reasons"]))
+        st.info("Off for this study: " + "; ".join(user_reason(r) for r in state["reasons"]))
+        show_technical_notes(technical_notes(state))
         return
     if state.get("tests") is not None:
         st.caption(f"Tests performed: {state['tests']}.")
     panel(state["id"]).render(out, state)
-    for note in state.get("notes") or []:
-        st.caption(note)
-    if state.get("note"):
-        st.caption(f"Choice fixed in this version: {state['note']}.")
+    show_technical_notes(technical_notes(state))
+
+
+_SENTENCE_END = re.compile(r"(?<!\bal)(?<!\be\.g)\.\s+(?=[A-Z0-9])")
+
+
+def first_sentence(text: str) -> str:
+    """The first sentence of a headline (up to the first full stop followed by a capital or a digit)."""
+    parts = _SENTENCE_END.split(text, maxsplit=1)
+    return parts[0] if len(parts) == 1 or parts[0].endswith(".") else parts[0] + "."
+
+
+def expander_label(state: dict, out: Path) -> str:
+    """The label of an analysis folded in its section: its name, and the first sentence of its panel when it ran."""
+    from . import glance
+    status = state.get("status")
+    head = glance.headline(state["id"], out) if status == "runs" else {"not_applicable": "off for this study"}.get(status, status)
+    return f"**{state['label']}**" + (f" — {first_sentence(head)}" if head else "")
 
 
 DATA_PANELS = ("data", "heatwaves")      # not analyses: the dataset itself, first in their sections
 
 
+def _open_section(key: str, section: str) -> None:
+    st.session_state[key] = section
+
+
+def glance_text(card: dict) -> str:
+    """What a card of the results at a glance says, from the counts of `glance.section_cards`."""
+    if not card["ran"] and not card["off"] and not card["failed"]:
+        return "The data the analyses start from: no test."
+    parts = [f"**{card['ran']}** {'analysis' if card['ran'] == 1 else 'analyses'} ran"]
+    if card["off"]:
+        parts.append(f"{card['off']} off")
+    if card["failed"]:
+        parts.append(f"{card['failed']} failed")
+    text = " · ".join(parts)
+    if card["tests"]:
+        text += f"  \n**{card['tests']}** tests"
+        if card["counted"]:
+            text += f" · passing their correction: **{card['passing']}**"
+            if card["counted"] < card["ran"]:
+                text += f" (counted in {card['counted']} of the {card['ran']} analyses)"
+        else:
+            text += " · passing a correction: not counted here"
+    return text
+
+
+def render_glance(out: Path, grouped: dict[str, list[dict]], key: str) -> None:
+    """The results at a glance: one card per section, from analyses.json and the files of the analyses; a card's button opens
+    its section below."""
+    from . import glance
+    st.markdown("#### Results at a glance")
+    st.caption("One card per section: how many analyses ran, the tests they performed, how many results pass the correction "
+               "each analysis applies (where it says which), and the first sentence of the section. No result is picked as "
+               "the main one: open a section for what each analysis found and its limits.")
+    cards = glance.section_cards(out, grouped)
+    columns = st.columns(3)
+    for i, card in enumerate(cards):
+        with columns[i % 3].container(border=True):
+            st.markdown(f"**{SECTION_ICONS[card['section']]} {card['section']}**")
+            st.markdown(glance_text(card))
+            if card["headline"]:
+                st.caption(first_sentence(card["headline"]))
+            st.button("Open this section", key=f"{key}_open_{card['section']}", on_click=_open_section, args=(key, card["section"]))
+
+
 def render_sections(out: Path, states: list[dict], *, key: str = "s3_section") -> None:
-    """A choice of section (like the tabs of the dashboard of the case) and what is under it."""
+    """The results at a glance, a choice of section (like the tabs of the dashboard of the case) and what is under it. In a
+    section with more than one analysis each one is folded under its name and the first sentence of its panel, the first open."""
     grouped = by_section(states)
     for name in reversed(DATA_PANELS):
         grouped[panel(name).SECTION].insert(0, {"id": name})
+    render_glance(out, grouped, key)
     names = [s for s in SECTIONS if grouped[s]]
     section = st.radio("Section", names, horizontal=True, key=key, label_visibility="collapsed")
-    for state in grouped[section]:
-        if state["id"] in DATA_PANELS:
-            panel(state["id"]).render(out, None)
-        else:
-            render_state(out, state)
+    entries = grouped[section]
+    analyses_here = [e for e in entries if e["id"] not in DATA_PANELS]
+    for e in entries:
+        if e["id"] in DATA_PANELS:
+            panel(e["id"]).render(out, None)
+    if len(analyses_here) == 1:
+        render_state(out, analyses_here[0])
+        return
+    for i, state in enumerate(analyses_here):
+        with st.expander(expander_label(state, out), expanded=i == 0):
+            render_state(out, state, title=False)

@@ -14,8 +14,7 @@ from .panels import theme
 TOUR_BUTTON = "🧭 Take the guided example"
 DEMO_BUTTON = step_site.DEMO_BUTTON
 
-SECTION_ICONS = {"Data": "🗂️", "Time series": "📈", "Marine heatwaves": "🌡️", "Heatwaves and response": "⏱️", "Before / after": "⚖️",
-                 "Correlations": "🔗", "Stationarity": "〰️", "Regime shift": "🔀", "Forecast": "🔮"}
+SECTION_ICONS = panels.SECTION_ICONS
 
 # One line per analysis (and per data panel). A section's card is made of the lines of the analyses that the command runs now and that
 # have a panel (`result_sections`): a line written here for an analysis that does not run yet is never shown.

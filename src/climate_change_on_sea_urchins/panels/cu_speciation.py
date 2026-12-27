@@ -15,7 +15,7 @@ from .. import analyses
 from . import theme
 from .thermal_legacy import plain
 
-SECTION = "Regime shift"
+SECTION = "Chemistry"
 CHEMISTRY = "#5aa9e6"       # the share the pH change explains
 METHODS = (("literature", "literature factor"), ("carbonate", "carbonate model"))
 

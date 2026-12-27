@@ -36,13 +36,12 @@ SOURCE_COLUMNS = {"temperature_monthly": "Temperature", "ph_monthly": "pH", "sal
                   "co2_monthly": "CO2"}
 
 BUTTON = "🌊 Try it with real environmental data (Livorno, Copernicus Marine, no account)"
-HOW = "from a copy of real Copernicus Marine data shipped with the app (no download)"
 CMEMS_CREDIT = "Generated using E.U. Copernicus Marine Service Information"     # the wording the CMEMS licence asks for
 PRODUCT_PAGE = "https://data.marine.copernicus.eu/product/{product}/description"
 BOX_REASON = "the box the repository's scripts request around the site (bbox_delta of the case's study file)"
 NOT_SHIPPED = ("The response measured at this site (the sea-urchin case) is not shipped with this demo: the response is yours in "
                "step 2, your own file or a test series.")
-HEATWAVE_NOTE = ("The heatwaves below are found by the generic engine's method (Hobday et al. 2016, ADR-0019) on this copy: they "
+HEATWAVE_NOTE = ("The heatwaves below are found by the generic engine's method (Hobday et al. 2016) on this copy: they "
                  "are not the heatwave catalogue of the published case.")
 
 
@@ -172,8 +171,9 @@ def banner(step1: dict) -> str:
 
 
 def reminder() -> str:
-    return (f"Demo with real environmental data for {provenance()['site']['name']}: a copy shipped with the app, no download "
-            "(where it comes from and its known issues: step 1).")
+    """The badge under the header of the page, the one place the demo is said outside step 1 and the results."""
+    return (f"**Demo with real environmental data** for {provenance()['site']['name']}: a copy of Copernicus Marine data shipped "
+            "with the app, no download and no account (where it comes from and its known issues: step 1, *Show details*).")
 
 
 def upload_guard() -> str:

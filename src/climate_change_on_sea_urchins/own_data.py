@@ -3,7 +3,9 @@ step_run.py). Only functions: the interface runs when `render` is called, at eve
 in the module -- the study's context is passed in (docs/roadmap/MILESTONE-M1.md, 5.1).
 
 Above the steps: the progress across them (from what the session has made), and, in the guided example started from the landing
-page, a hint that says what to do next."""
+page, a hint that says what to do next. A step done when the page starts is folded into one line made from what it produced, with
+its whole content under "Show details"; the step to do is open, so the results come right after the steps that led to them. A demo
+is said once, under the header (and again above its results)."""
 from __future__ import annotations
 
 import streamlit as st
@@ -67,15 +69,42 @@ def _end_tour() -> None:
     st.session_state[TOUR_KEY] = False
 
 
+DETAILS = "Show details"
+
+
+def _done_step(n: int, line: str, render_step, ctx) -> None:
+    """A step that is done, folded: its title and what it made in one line, its whole content under DETAILS (where its choices
+    can still be changed)."""
+    step, title, _ = chrome.STEPS[n - 1]
+    with st.container(border=True):
+        st.markdown(f"**{chrome.STEP_ICONS[n - 1]} {step} — {title}**")
+        st.text(f"✓ {line}")                   # from the step's record: a site name or a label typed by the user, never Markdown
+        with st.expander(DETAILS):
+            render_step(ctx, title=False)
+
+
+def badge(ctx) -> None:
+    """The one mark of a demo on the page, under its header (the results say it again above them)."""
+    if demo.is_demo(ctx):
+        st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
+    elif demo_real.is_real(ctx):
+        st.info(demo_real.reminder(), icon="🌊")
+
+
 def render(ctx) -> None:
     chrome.inject_css()
     st.header("🔬 Your own data — demo" if demo.is_demo(ctx) else REAL_HEADER if demo_real.is_real(ctx) else "🔬 Your own data")
+    badge(ctx)
     st.text(f"Study: {ctx.label or 'none yet'}")
     st.markdown("Your work is not saved: closing the tab loses it. Your files stay in a folder of this session, "
                 "deleted after 6 hours without use or when you press *Delete my data*.")
     top = st.container()                       # filled after the steps: a button of a step may have just changed what is done
-    step_site.render(ctx)                      # step 1: site, period, credentials, download
-    step_response.render(ctx)                  # step 2: the response series
+    before = step_status(ctx)                  # a step done when the page starts is folded; the step to do is open
+    for n, module in enumerate((step_site, step_response), start=1):
+        if before[n - 1] == "done":
+            _done_step(n, module.summary_line(ctx), module.render, ctx)
+        else:
+            module.render(ctx)                 # step 1: site, period, credentials, download; step 2: the response series
     step_run.render(ctx)                       # step 3: run the study and read the result
     status = step_status(ctx)
     with top:

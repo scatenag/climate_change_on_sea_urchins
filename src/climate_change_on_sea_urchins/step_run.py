@@ -18,6 +18,8 @@ declared as adverse; for a test series with a known lag, the verdict of `known_t
 stated every time. Only functions here; what the step produces lives in `ctx.data` and in the session folder."""
 from __future__ import annotations
 
+import fnmatch
+import io
 import json
 import os
 import shutil
@@ -26,6 +28,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import pandas as pd
@@ -231,6 +234,28 @@ def describe_variables(run: dict) -> str | None:
 STATE_WORDS = {"runs": "ran", "pending": "possible, not run", "not_applicable": "off", "failed": "failed"}
 
 
+USUAL_TIME = "An analysis usually takes under a minute."
+STEP_MARKS = {"done": "✓", "running": "⏳", "pending": "·"}
+
+
+def step_words(name: str) -> str:
+    """A step of the command in plain words: an analysis by its name in the registry, the other steps by STEP_NAMES."""
+    if name.startswith(ANALYSIS_STEP):
+        analysis_id = name[len(ANALYSIS_STEP):]
+        return next((a.label for a in analyses.ANALYSES if a.id == analysis_id), analysis_id)
+    return STEP_NAMES.get(name, name)
+
+
+def steps_markdown(steps: list[dict]) -> str:
+    """The steps of the run, one per line: ✓ done, ⏳ the one running (in bold), · still to do."""
+    lines = []
+    for s in steps:
+        words = step_words(s["name"])
+        mark = STEP_MARKS.get(s["status"], "·")
+        lines.append(f"{mark} **{words}**" if s["status"] == "running" else f"{mark} {words}")
+    return "  \n".join(lines)
+
+
 def step_label(step: str | None) -> str:
     """The words of a step of the command, an analysis of the engine included."""
     if step and step.startswith(ANALYSIS_STEP):
@@ -251,10 +276,22 @@ def analyses_caption(states: list[dict]) -> str:
 
 
 def analyses_table(states: list[dict]) -> pd.DataFrame:
-    """The analyses of the tool and what this study allows, as the page shows them: one row each, the state in words, why, and
-    the note about a choice the code fixes. Built from analyses.json only."""
-    return pd.DataFrame([{"analysis": s["label"], "state": STATE_WORDS[s["status"]], "why": "; ".join(s["reasons"]), "note": s["note"] or ""}
-                         for s in states])
+    """The analyses of the tool and what this study allows, as the page shows them: one row each, the state in words and why
+    (said as the page says it, `panels.user_reason`). Built from analyses.json only; the internal remarks (the choice the code
+    fixes, the reasons as recorded) are in `table_notes`."""
+    return pd.DataFrame([{"analysis": s["label"], "state": STATE_WORDS[s["status"]],
+                          "why": "; ".join(panels.user_reason(r) for r in s["reasons"])} for s in states])
+
+
+def table_notes(states: list[dict]) -> list[str]:
+    """The technical notes of the table of all analyses: for each analysis, the choice this version fixes and the reasons the
+    page says in other words, as analyses.json records them."""
+    lines = []
+    for s in states:
+        notes = panels.technical_notes({"note": s.get("note"), "reasons": s["reasons"]})
+        if notes:
+            lines.append(f"**{s['label']}**: " + " ".join(notes))
+    return lines
 
 
 def hide_session_paths(states: list[dict], workdir: Path) -> list[dict]:
@@ -462,10 +499,45 @@ def result_table(ccf: pd.DataFrame) -> pd.DataFrame:
     return table[["lag", "pairs", "r", "r toward adverse", "p", "p corrected", "echo of"]]
 
 
+RESULT_ANCHOR = "ccsu-result"
+SCROLL_SCRIPT = ("<script>const e = (window.parent || window).document.getElementById('" + RESULT_ANCHOR + "');"
+                 "if (e) {e.scrollIntoView({behavior: 'smooth', block: 'start'});}</script>")
+# Names of files never put in the ZIP of the results: none is written by the app or the command (the credentials of step 1 are
+# never written to a file), the rule is a second guard on a folder of the session.
+ZIP_EXCLUDED = ("*.netrc", ".*", "*credential*", "*secret*", "*token*", "*.env", "*.log", "*.pid")
+ZIP_FOLDERS = (RUN_DIR, "study")      # the results with run.json, and the study with the manifests of its inputs
+
+
+def zip_excluded(name: str) -> bool:
+    return any(fnmatch.fnmatch(name.lower(), pattern) for pattern in ZIP_EXCLUDED)
+
+
+def results_zip(workdir: Path) -> bytes:
+    """The ZIP of the run folder (every file of the results, run.json, the dataset and its manifest) and of the study folder
+    (study.yaml, the response, the inputs and their manifests), built in memory with the standard library. Symbolic links and the
+    files named like ZIP_EXCLUDED are left out."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        for folder in ZIP_FOLDERS:
+            root = workdir / folder
+            if not root.is_dir():
+                continue
+            for path in sorted(root.rglob("*")):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                if any(zip_excluded(part) for part in path.relative_to(workdir).parts):
+                    continue
+                z.write(path, path.relative_to(workdir).as_posix())
+    return buffer.getvalue()
+
+
 def _show_result(ctx) -> None:
     out = ctx.workdir / RUN_DIR
     ccf = pd.read_csv(out / "ccf.csv")
     run = json.loads((out / "run.json").read_text())
+    st.markdown(f'<div id="{RESULT_ANCHOR}"></div>', unsafe_allow_html=True)
+    if (ctx.data.get("run") or {}).pop("scroll", False):
+        st.html(SCROLL_SCRIPT, unsafe_allow_javascript=True)     # fixed text of the app: no value of the run in it
     if demo.run_seed(run) is not None:                  # from the provenance of the run: its temperature is the demo's
         st.warning(demo.RESULTS_BANNER.format(seed=demo.run_seed(run)), icon="🧪")
     elif demo_real.run_copy(run) is not None:           # from the provenance of the run: its environment is the copy of real data
@@ -510,6 +582,14 @@ def _show_result(ctx) -> None:
     st.markdown("**All the analyses of this tool**")
     st.caption(analyses_caption(states))
     st.dataframe(analyses_table(states), hide_index=True)
+    panels.show_technical_notes(table_notes(states))
+    run_record = ctx.data["run"]
+    if "zip" not in run_record:                           # built once per run, not at every rerun of the page
+        run_record["zip"] = results_zip(ctx.workdir)
+    st.download_button("Download all results (ZIP)", run_record["zip"], file_name="results.zip", mime="application/zip",
+                       key="s3_zip", help="Every file of this run (the results, run.json with the provenance, the dataset) and "
+                                          "of the study (study.yaml, your response file, the environmental series and their "
+                                          "manifests).")
     st.markdown("**What this result is, and is not**")
     for line in limits(run):
         st.markdown(f"- {line}")
@@ -519,24 +599,23 @@ def _show_result(ctx) -> None:
 def _follow(ctx) -> None:
     state = read_state(ctx)
     if state["status"] in ("starting", "running"):
-        label = step_label(state.get("step")) if state["status"] == "running" else "starting"
-        st.info(f"Running: {label} ({state['elapsed']} s).")
+        label = step_words(state["step"]) if state["status"] == "running" and state.get("step") else "starting"
+        st.info(f"Running: {label} ({state['elapsed']} s). {USUAL_TIME}")
         done = sum(1 for s in state.get("steps", []) if s["status"] == "done")
         if state.get("steps"):
-            st.progress(done / len(state["steps"]))
+            st.progress(done / len(state["steps"]), text=f"{done} of {len(state['steps'])} steps done")
+            st.markdown(steps_markdown(state["steps"]))
         if st.button("Interrupt the analysis", key="s3_interrupt"):
             stop(ctx)
             st.rerun()
     else:
+        if ctx.data.get("run"):
+            ctx.data["run"]["scroll"] = True          # the run just ended: the page goes to its result once
         st.rerun()
 
 
 def render(ctx) -> None:
     chrome.step_title(3)
-    if demo.is_demo(ctx):
-        st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
-    elif demo_real.is_real(ctx):
-        st.info(demo_real.reminder(), icon="🌊")
     if not (ctx.workdir / "study" / "study.yaml").is_file():
         st.info("Build the study in step 2 first: then the button that runs every analysis your data allow appears here.")
         return

@@ -15,7 +15,7 @@ from plotly.subplots import make_subplots
 
 from . import theme
 
-SECTION = "Regime shift"
+SECTION = "Heat dose"
 ROBUST, RANK_ONLY, OPPOSITE, NEITHER = "both tests", "rank test only", "significant, opposite direction", "neither"
 STATUS_COLORS = {ROBUST: theme.GOOD, RANK_ONLY: "#e9c46a", OPPOSITE: "#7b6fb0", NEITHER: theme.NEUTRAL}
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
