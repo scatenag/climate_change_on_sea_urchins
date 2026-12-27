@@ -53,6 +53,15 @@ def summary_sentence(pairs: pd.DataFrame, period: str) -> str:
                    "descriptive, without a correction for the many pairs.")
 
 
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the sentence of the whole record, as the panel opens; descriptive, no
+    count."""
+    pairs, summary = read(out)
+    names = {s: theme.series_name(s, summary["response_label"]) for s in summary["periods"]["all"]["series"]}
+    return {"headline": summary_sentence(pairs.assign(a=pairs["a"].map(names), b=pairs["b"].map(names)), "all"),
+            "passing": None, "note": "descriptive: no correction for many tests"}
+
+
 def heatmap(m: dict, names: dict) -> go.Figure:
     r = m["spearman_r"]
     labels = [names[s] for s in r.index]

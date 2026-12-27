@@ -541,9 +541,8 @@ def test_the_page_says_that_an_analysis_that_is_off_wrote_nothing_and_one_that_i
 def test_the_states_are_the_same_words_in_the_table_and_in_the_function():
     assert step_run.STATE_WORDS == {"runs": "ran", "pending": "possible, not run", "not_applicable": "off", "failed": "failed"}
     table = step_run.analyses_table([{"id": "x", "label": "L", "status": "not_applicable", "reasons": ["a", "b"], "note": "n", "outputs": []}])
-    assert table.iloc[0].to_dict() == {"analysis": "L", "state": step_run.STATE_WORDS["not_applicable"], "why": "a; b"}
-    assert step_run.table_notes([{"id": "x", "label": "L", "status": "runs", "reasons": [], "note": "n", "outputs": []}]) == [
-        f"**L**: {panels.FIXED_CHOICE.format('n')}"]      # the choice the code fixes: in the technical notes under the table
+    assert table.iloc[0].to_dict() == {"analysis": "L", "state": step_run.STATE_WORDS["not_applicable"], "why": "a; b", "note": "n"}
+    assert step_run.analyses_table([{"id": "x", "label": "L", "status": "runs", "reasons": [], "note": None, "outputs": []}]).iloc[0]["note"] == ""
 
 
 # --- the variables chosen in step 1, in the result (M1.8) ---------------------------------------------------------------

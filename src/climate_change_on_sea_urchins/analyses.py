@@ -76,6 +76,7 @@ class Analysis:
     module: str | None = None       # the module of the pipeline; None for the generic correlation and for the R script
     in_command: bool = False
     note: str | None = None
+    note_kind: str = "choice"       # "choice": a choice this version fixes (technical notes); "assumption": shown with the panel
 
 
 NOTE_ID = "it orders the individual determinations on their date and an ID column, which the study format has no field for yet"
@@ -121,7 +122,7 @@ ANALYSES: tuple[Analysis, ...] = (
              ("mixed_effects_predictions.csv", "mixed_effects_summary.json", "sea_results.csv"), module="mhw_lag_extra", in_command=True,
              note="its seasons are the meteorological seasons of the northern hemisphere (winter is December to February); in the "
                   "mixed-effects model they are a factor of four levels averaged over, so in the southern hemisphere only their names "
-                  "change (its \"Summer\" is the austral winter)"),
+                  "change (its \"Summer\" is the austral winter)", note_kind="assumption"),
     Analysis("mhw_robustness", "Robustness battery for the heatwave to response lag", Needs(variables=("temperature",), heatwaves=True),
              ("robustness_ccm.csv", "robustness_ml_cv_r2.json", "robustness_ml_importance.csv", "robustness_severe_ccf.csv",
               "robustness_severe_ccf_note.json", "robustness_summer_temp.csv", "robustness_wavelet.json", "mhw_robustness_summary.json"),
@@ -143,9 +144,11 @@ ANALYSES: tuple[Analysis, ...] = (
     Analysis("negative_control", "Stability of the negative controls", Needs(per_trial=True, controls=True),
              ("negative_control.json",), module="negative_control", in_command=True),
     Analysis("mhw_lag_annual", "Annual heatwave metrics against the response, by lag in years", Needs(heatwaves=True),
-             ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual", in_command=True, note=NOTE_YEAR),
+             ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual", in_command=True, note=NOTE_YEAR,
+             note_kind="assumption"),
     Analysis("mhw_annual_changepoint", "Change point of the annual heatwave series", Needs(heatwaves=True),
-             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint", in_command=True, note=NOTE_YEAR),
+             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint", in_command=True, note=NOTE_YEAR,
+             note_kind="assumption"),
     # The engine's forecast is a method of its own (ADR-0025, decision 2): the variables and scenarios the study declares, off
     # when it declares none. Livorno's files stay those of its pipeline; the engine writes the three forecast_projection / _exogenous / _summary.
     Analysis("forecast", "Projection of the response under declared scenarios", Needs(declared="forecast"),
@@ -214,7 +217,8 @@ def evaluate(*, listed, granularity, controls, split_date, contaminant, r_availa
             status, reasons = "runs", []
         else:
             status, reasons = "pending", [PENDING_REASON]
-        out.append({"id": a.id, "label": a.label, "status": status, "reasons": reasons, "note": a.note, "outputs": list(a.outputs)})
+        out.append({"id": a.id, "label": a.label, "status": status, "reasons": reasons, "note": a.note, "note_kind": a.note_kind,
+                    "outputs": list(a.outputs)})
     return out
 
 

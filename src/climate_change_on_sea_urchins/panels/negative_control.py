@@ -61,6 +61,12 @@ def summary(res: dict) -> str:
     return " ".join(parts)
 
 
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: its sentence; a check of the method, nothing counted."""
+    return {"headline": summary(json.loads((out / "negative_control.json").read_text())), "passing": None,
+            "note": "not counted: a check of the method (the negative controls), not of the response"}
+
+
 def figure(res: dict) -> go.Figure:
     s = res["series"]
     dates = pd.to_datetime(s["date"])

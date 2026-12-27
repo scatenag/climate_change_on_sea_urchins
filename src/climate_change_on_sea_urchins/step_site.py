@@ -407,7 +407,7 @@ def _on_submit(ctx) -> None:
     except Exception as e:                                                      # the catalogue is public: nothing secret in it
         ctx.data["step1_errors"] = [f"The Copernicus catalogue could not be read ({type(e).__name__}: {e})."]
         return
-    inputs, errors, _ = parse_inputs(st.session_state.get("s1_lat"), st.session_state.get("s1_lon"), st.session_state.get("s1_name"),
+    inputs, errors, base_warnings = parse_inputs(st.session_state.get("s1_lat"), st.session_state.get("s1_lon"), st.session_state.get("s1_name"),
                                      st.session_state.get("s1_bl_start"), st.session_state.get("s1_bl_end"),
                                      st.session_state.get("s1_first_year"), coverage)
     if inputs is not None:
@@ -420,6 +420,7 @@ def _on_submit(ctx) -> None:
     message = None
     try:
         done = download_sst(ctx, inputs, credentials, make_client(), coverage)
+        done["warnings"] = base_warnings                   # those of the baseline, said again on the folded step
         ctx.data["step1"] = done
         ctx.data["step1_view"] = build_view(done["csv"], done["baseline"])
     except Exception as e:
@@ -525,7 +526,7 @@ def _show_result(ctx, current_key) -> None:
             st.info(v["note"])
         st.line_chart(series.set_index("Datetime")[v["column"]], height=180)
     if view["error"]:
-        st.error(f"The heatwaves cannot be detected on this series: {view['error']}")
+        st.error(heatwave_error(view))
         return
     b0, b1 = done["baseline"]
     n = view["n_events"]
@@ -594,8 +595,35 @@ def real_lines(p: dict, step1: dict | None = None) -> list[str]:
     return lines
 
 
+def heatwave_error(view: dict) -> str:
+    return f"The heatwaves cannot be detected on this series: {view['error']}"
+
+
+def step_warnings(ctx) -> list[str]:
+    """What step 1 warns of, from its record: the errors, the warnings of the baseline (kept from the download), a later start of
+    a series, what the analyses assume at this point, the known issues of the copy of real data, and a heatwave detection that
+    failed. The folded step says how many and opens when there is one."""
+    out = list(ctx.data.get("step1_errors", []))
+    if ctx.data.get("step1_error"):
+        out.append(ctx.data["step1_error"])
+    done, view = ctx.data.get("step1") or {}, ctx.data.get("step1_view") or {}
+    out += list(done.get("warnings") or [])
+    if done.get("start_note"):
+        out.append(done["start_note"])
+    out += [v["note"] for v in done.get("variables", {}).values() if v.get("note")]
+    if done.get("site"):
+        out += assumption_notes(done["site"]["lat"], done["site"]["lon"])
+    if done.get("copy"):
+        p = demo_real.provenance()
+        out += [demo_real.issue_line(r, p["repository"]) for r in p["known_issues"]]
+    if view.get("error"):
+        out.append(heatwave_error(view))
+    return out
+
+
 def summary_line(ctx) -> str:
-    """Step 1 done, in one line from its record: the site, the years, the series and the heatwaves found."""
+    """Step 1 done, in one line from its record: the site, the years, the series and the heatwaves found (or that their detection
+    failed)."""
     done, view = ctx.data["step1"], ctx.data.get("step1_view") or {}
     n = len(done.get("variables", {}))
     parts = [done["site"]["name"], f"{done['start'][:4]}–{done['end'][:4]}",
@@ -604,7 +632,9 @@ def summary_line(ctx) -> str:
         parts[-1] += " (synthetic)"
     elif done.get("copy"):
         parts[-1] += " (copy of real data)"
-    if view.get("error") is None and "n_events" in view:
+    if view.get("error"):
+        parts.append("heatwave detection failed")
+    elif "n_events" in view:
         parts.append(f"{view['n_events']} marine heatwave{'s' if view['n_events'] != 1 else ''}")
     return " · ".join(parts)
 

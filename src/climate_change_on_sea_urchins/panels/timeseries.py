@@ -45,17 +45,33 @@ def trend_sentence(name: str, entry: dict, unit: str, alpha: float) -> str:
             f"p {theme.fmt_p(t['p_bh'])}, {verdict} {alpha:g}.")
 
 
+def trend_counts(summary: dict) -> tuple[int, int]:
+    """(series with a trend after Benjamini-Hochberg, series tested): what the overview and the card count."""
+    tests = summary["trend_tests"]
+    return int(tests.get("significant_bh") or 0), int(tests["performed"] or 0)
+
+
 def overview(summary: dict) -> str:
     """How many series have a trend: from the numbers of the tests."""
     tests = summary["trend_tests"]
+    passing, performed = trend_counts(summary)
     n_series = len(summary["series"])
     decomposed = sum(1 for e in summary["series"].values() if e.get("decomposed"))
     head = (f"{decomposed} of {n_series} series decomposed ({summary['model']} model, period 12 months, each on its longest run "
             f"of consecutive months).")
     if not tests["performed"]:
         return head + " No series had enough measured months for a trend test."
-    return head + (f" {tests['significant_bh']} of {tests['performed']} tested series have a trend with Benjamini-Hochberg "
+    return head + (f" {passing} of {performed} tested series have a trend with Benjamini-Hochberg "
                    f"p below {summary['alpha']:g}.")
+
+
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the overview, and the series with a trend (`trend_counts`)."""
+    summary = json.loads((out / "timeseries_summary.json").read_text())
+    passing, performed = trend_counts(summary)
+    if not performed:
+        return {"headline": overview(summary), "passing": None, "note": "no series tested for a trend"}
+    return {"headline": overview(summary), "passing": passing, "of": performed, "label": "series with a trend", "corrected": True}
 
 
 def pca_sentence(pca: dict) -> str:

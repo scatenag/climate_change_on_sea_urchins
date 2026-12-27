@@ -181,7 +181,8 @@ def run_in_study(run):
     """The generic engine (M1.9): Spearman correlations between the trend components of the study's series (and the raw
     monthly heatwave metrics), for the whole record and, when the study declares a split date, before and after it, with p
     values from the effective number of pairs. Writes CORRELATION_FILES into `run.out`. Descriptive: no correction."""
-    from .study_frames import MHW_SHOWN, AnalysisNotApplicable, AnalysisOutcome, RESPONSE, longest_contiguous_run, min_detectable_r
+    from .study_frames import (MHW_SHOWN, AnalysisNotApplicable, AnalysisOutcome, Note, RESPONSE, longest_contiguous_run,
+                               min_detectable_r)
     f, spec, response = run.frames, run.spec, run.response
     model, alpha = spec.analysis.decomposition, spec.analysis.alpha
     presmooth = spec.analysis.correlations.response_presmoothing_months
@@ -246,7 +247,7 @@ def run_in_study(run):
         notes.append("the study declares no split date: the matrix of the whole record only")
     for c, v in summary_periods["all"]["series"].items():
         if not v["included"]:
-            notes.append(f"{'the response' if c == RESPONSE else c}: left out, {v['reason']}")
+            notes.append(Note(f"{'the response' if c == RESPONSE else c}: left out, {v['reason']}", "data"))
     table.to_csv(run.out / "corr_pairs.csv", index=False)
     summary = {"model": model, "alpha": alpha, "min_months": MIN_MONTHS, "response_presmoothing_months": presmooth,
                "response_label": response.label, "split_date": response.split_date, "split_date_basis": response.split_date_basis,

@@ -48,6 +48,13 @@ def sentence(s: dict, label: str) -> str:
                  f"{s['response_decline_corrected_literature_pct']:.0f}%, is not explained by the chemistry of copper.")
 
 
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: its sentence; its p values are descriptive, nothing counted."""
+    s, _ = read(out)
+    label = json.loads((out / "run.json").read_text())["parameters"]["response_label"]
+    return {"headline": sentence(s, label), "passing": None, "note": "not counted: its p values are descriptive"}
+
+
 def attribution(s: dict) -> pd.DataFrame:
     """The decline in percentage points, split into the part the pH explains and the rest, for both methods."""
     nominal = s["response_decline_nominal_pct"]

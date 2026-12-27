@@ -36,6 +36,13 @@ def what(predictor: str, lag: int) -> str:
     return f"{PREDICTORS.get(predictor, predictor)}, {_years(lag)}"
 
 
+def survives(summary: dict) -> bool | None:
+    """Whether the strongest pair in the adverse direction survives the Benjamini-Hochberg correction over all the pairs; None
+    when there is no such pair. The sentence, the metric and the card read it here."""
+    best = summary["best_signal"]
+    return None if best is None else bool(best["p_detrended_fdr_bh"] < summary["alpha"])
+
+
 def sentence(summary: dict) -> str:
     """The verdict in words, from the values: how many pairs were tested, the strongest one in the adverse direction (or that
     there is none), whether it survives the correction, and how much a few pairs can show."""
@@ -55,7 +62,7 @@ def sentence(summary: dict) -> str:
     rho = best["rho_detrended_spearman"]
     base = (f"{head} The strongest in the adverse direction: {what(best['predictor'], best['lag_years'])} "
             f"(ρ = {rho:+.2f}, p = {best['p_detrended_spearman']:.3g}, {best['n']} years).")
-    if best["p_detrended_fdr_bh"] < alpha:
+    if survives(summary):
         verdict = (f" It survives the Benjamini-Hochberg correction over the {summary['tests']} tests (p = "
                    f"{best['p_detrended_fdr_bh']:.3g}). It was chosen among many on these same data: the checks below are not "
                    "an independent confirmation.")
@@ -65,6 +72,18 @@ def sentence(summary: dict) -> str:
     else:
         verdict = " Not even this one is below the threshold before the correction: no signal beyond the trend."
     return base + verdict + power
+
+
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this exploratory analysis: its sentence, and only what the sentence speaks of, the
+    strongest pair in the adverse direction and whether it survives the correction (`survives`)."""
+    summary = json.loads((out / "mhw_lag_annual_summary.json").read_text())
+    ok = survives(summary)
+    if ok is None:
+        return {"headline": sentence(summary), "passing": None, "exploratory": True,
+                "note": "no pair in the adverse direction" if summary["tests"] else "nothing tested"}
+    return {"headline": sentence(summary), "passing": int(ok), "of": 1, "exploratory": True, "corrected": True,
+            "label": f"strongest pair in the adverse direction (picked among {summary['tests']})"}
 
 
 def grid_figure(grid: pd.DataFrame, alpha: float) -> go.Figure:
@@ -125,7 +144,7 @@ def render(out: Path, state: dict) -> None:
                  help=f"Spearman ρ, p = {best['p_detrended_spearman']:.3g}")
         c.metric("Leave-one-year-out", f"{rob['jackknife_frac_below_alpha']:.0%}",
                  help=f"share of the refits without one year still below p = {alpha:g}")
-        d.metric("Survives the correction?", "yes" if best["p_detrended_fdr_bh"] < alpha else "no",
+        d.metric("Survives the correction?", "yes" if survives(summary) else "no",
                  help=f"Benjamini-Hochberg over {summary['tests']} tests: p = {best['p_detrended_fdr_bh']:.3g}")
         if summary["verdict"] == "exploratory_suggestive":
             st.warning("Exploratory: the strongest of many pairs, picked on the same data. A hypothesis to test, not a result.")

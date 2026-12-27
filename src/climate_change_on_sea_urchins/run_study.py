@@ -152,7 +152,8 @@ def _run_one(state: dict, study_run) -> None:
         if unknown:
             state.update(status="failed", reasons=[f"it wrote files the registry does not list: {', '.join(unknown)}"])
         else:
-            state.update(files=list(outcome.files), tests=outcome.tests, notes=list(outcome.notes))
+            state.update(files=list(outcome.files), tests=outcome.tests, notes=list(outcome.notes),
+                         note_kinds=[study_frames.note_kind(n) for n in outcome.notes])
             return
         for name in unknown:
             (study_run.out / name).unlink(missing_ok=True)
@@ -268,8 +269,10 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
         begin("write_results")
         ccf.to_csv(out / "ccf.csv", index=False)
         _write_json_atomic(out / "analyses.json", analyses.document(states, r_available=r_ok))
-        dataset_builder.write_dataset(ds, out / "dataset", now=now)
         manifest_path = inputs / SST_MANIFEST
+        sst_manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else None
+        # a copy of real data shipped with the app records the credit its licence asks for: the dataset carries it too
+        dataset_builder.write_dataset(ds, out / "dataset", now=now, credit=((sst_manifest or {}).get("copy") or {}).get("credit"))
         # a declaration next to the response file (the known-truth generator writes one), copied as it is
         response_manifest_path = response_file.with_name(response_file.stem + ".manifest.json")
         run_record = {
@@ -277,7 +280,7 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
             "study": {"id": spec.id, "sha256": _sha256(study_path)},
             "inputs": {response.source.file: {"sha256": _sha256(response_file)}, SST_FILE: {"sha256": _sha256(sst_file)},
                        **{f.name: {"sha256": _sha256(f)} for f in variable_files.values()}},
-            "download_manifest": json.loads(manifest_path.read_text()) if manifest_path.is_file() else None,
+            "download_manifest": sst_manifest,
             "variable_manifests": {i: (json.loads(m.read_text()) if (m := inputs / download.series_files(i)[1]).is_file() else None)
                                    for i in variable_files},
             "response_manifest": json.loads(response_manifest_path.read_text()) if response_manifest_path.is_file() else None,

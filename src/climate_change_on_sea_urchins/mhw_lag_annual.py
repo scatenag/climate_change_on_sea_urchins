@@ -218,7 +218,7 @@ def run_in_study(run):
     their linear trend, with Benjamini-Hochberg over the grid. The strongest cell is searched in the adverse direction of the
     study only (more exposure, worse response); when no cell goes that way it is said, not forced. Writes `mhw_lag_annual.csv`
     and `mhw_lag_annual_summary.json` (with the years used and left out, and the pairs of the strongest cell)."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, complete_years, min_detectable_r
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note, complete_years, min_detectable_r
     f, spec, alpha = run.frames, run.spec.analysis.annual, run.spec.analysis.alpha
     if f.events.empty:      # every metric would be 0 in every year: nothing to correlate
         raise AnalysisNotApplicable("it needs heatwave events, and the study has none")
@@ -269,15 +269,15 @@ def run_in_study(run):
                              "response": float(pairs.loc[y, "ec"]), "predictor_residual": float(res.loc[y, "m"]),
                              "response_residual": float(res.loc[y, "ec"])} for y in pairs.index]
         summary["verdict"] = verdict_of(float(best["p_detrended"]), float(best["p_detrended_fdr"]), alpha)
-        notes.append(f"the strongest cell is chosen among {len(grid)} on the same data: its checks (Pearson, leave-one-year-out, "
-                     "reverse direction) are descriptive, not an independent confirmation")
+        notes.append(Note(f"the strongest cell is chosen among {len(grid)} on the same data: its checks (Pearson, leave-one-year-out, "
+                          "reverse direction) are descriptive, not an independent confirmation", "exploratory"))
     elif len(grid):
         notes.append("no cell goes in the adverse direction (more heatwave exposure with a worse response): no strongest cell")
     if left:
-        notes.append(f"{len(left)} year{'s' if len(left) != 1 else ''} with measurements left out (incomplete temperature, "
-                     "too few measured months, or outside the declared years)")
+        notes.append(Note(f"{len(left)} year{'s' if len(left) != 1 else ''} with measurements left out (incomplete temperature, "
+                          "too few measured months, or outside the declared years)", "data"))
     if not_performed:
-        notes.append(f"{len(not_performed)} of {len(PREDICTORS) * len(lags)} cells not tested")
+        notes.append(Note(f"{len(not_performed)} of {len(PREDICTORS) * len(lags)} cells not tested", "data"))
     grid.to_csv(run.out / "mhw_lag_annual.csv", index=False)
     (run.out / "mhw_lag_annual_summary.json").write_text(json.dumps(summary, indent=2))
     return AnalysisOutcome(files=["mhw_lag_annual.csv", "mhw_lag_annual_summary.json"], tests=int(len(grid)), notes=notes)

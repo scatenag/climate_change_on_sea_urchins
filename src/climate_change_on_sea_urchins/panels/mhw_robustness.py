@@ -149,6 +149,19 @@ def _download(frame: pd.DataFrame, name: str, key: str) -> None:
     st.download_button(f"Download {name}", frame.to_csv(index=False).encode(), name, "text/csv", key=f"{KEY}_{key}")
 
 
+def coverage_sentence(s: dict) -> str:
+    """How many of the five checks could run, and the tests they perform together."""
+    ran = [k for k in METHODS if s["arms"][k]["status"] == "runs"]
+    return f"{len(ran)} of the {len(METHODS)} checks could run on this study; together they perform {s['tests']['performed']} tests."
+
+
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: how many checks ran; each check answers on its own (its table says
+    each result), so nothing is summed."""
+    return {"headline": coverage_sentence(_read_json(out, "mhw_robustness_summary.json")), "passing": None,
+            "note": "not counted: five checks, each answering on its own (the table of the panel says each result)"}
+
+
 def render(out: Path, state: dict) -> None:
     s = _read_json(out, "mhw_robustness_summary.json")
     params = json.loads((out / "run.json").read_text())["parameters"]
@@ -157,10 +170,8 @@ def render(out: Path, state: dict) -> None:
     files = {"severe": _read_csv(out, "robustness_severe_ccf.csv"), "summer": _read_csv(out, "robustness_summer_temp.csv"),
              "ml": _read_json(out, "robustness_ml_cv_r2.json"), "importance": _read_csv(out, "robustness_ml_importance.csv"),
              "ccm": _read_csv(out, "robustness_ccm.csv"), "wavelet": _read_json(out, "robustness_wavelet.json")}
-    ran = [k for k in METHODS if arms[k]["status"] == "runs"]
     st.write(f"**What this shows.** The same question — do heatwaves come before a change in {label}? — asked five "
-             f"different ways, so that a link (or its absence) does not rest on one method. {len(ran)} of the 5 checks could "
-             f"run on this study; together they perform {s['tests']['performed']} tests.")
+             f"different ways, so that a link (or its absence) does not rest on one method. {coverage_sentence(s)}")
     table = battery_table(arms, files, label, direction, alpha)
     st.dataframe(table, hide_index=True, use_container_width=True,
                  column_config={"result": st.column_config.TextColumn(width="large")})

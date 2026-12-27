@@ -4,7 +4,8 @@ in the module -- the study's context is passed in (docs/roadmap/MILESTONE-M1.md,
 
 Above the steps: the progress across them (from what the session has made), and, in the guided example started from the landing
 page, a hint that says what to do next. A step done when the page starts is folded into one line made from what it produced, with
-its whole content under "Show details"; the step to do is open, so the results come right after the steps that led to them. A demo
+its whole content under "Show details" (open when the step warns of something, and the line says how many); the step to do is
+open, so the results come right after the steps that led to them. A demo
 is said once, under the header (and again above its results)."""
 from __future__ import annotations
 
@@ -72,15 +73,22 @@ def _end_tour() -> None:
 DETAILS = "Show details"
 
 
-def _done_step(n: int, line: str, render_step, ctx) -> None:
-    """A step that is done, folded: its title and what it made in one line, its whole content under DETAILS (where its choices
-    can still be changed)."""
+def done_line(line: str, warnings: list[str]) -> str:
+    """The line of a step that is done: what it made, and how many warnings its details hold."""
+    n = len(warnings)
+    return f"✓ {line}" + (f" · ⚠ {n} warning{'s' if n != 1 else ''}, see details" if n else "")
+
+
+def _done_step(n: int, module, ctx) -> None:
+    """A step that is done, folded: its title and what it made in one line (with the count of its warnings), its whole content
+    under DETAILS (where its choices can still be changed), open when the step warns of something."""
     step, title, _ = chrome.STEPS[n - 1]
+    warnings = module.step_warnings(ctx)
     with st.container(border=True):
         st.markdown(f"**{chrome.STEP_ICONS[n - 1]} {step} — {title}**")
-        st.text(f"✓ {line}")                   # from the step's record: a site name or a label typed by the user, never Markdown
-        with st.expander(DETAILS):
-            render_step(ctx, title=False)
+        st.text(done_line(module.summary_line(ctx), warnings))    # a site name or a label typed by the user: never Markdown
+        with st.expander(DETAILS, expanded=bool(warnings)):
+            module.render(ctx, title=False)
 
 
 def badge(ctx) -> None:
@@ -102,7 +110,7 @@ def render(ctx) -> None:
     before = step_status(ctx)                  # a step done when the page starts is folded; the step to do is open
     for n, module in enumerate((step_site, step_response), start=1):
         if before[n - 1] == "done":
-            _done_step(n, module.summary_line(ctx), module.render, ctx)
+            _done_step(n, module, ctx)
         else:
             module.render(ctx)                 # step 1: site, period, credentials, download; step 2: the response series
     step_run.render(ctx)                       # step 3: run the study and read the result

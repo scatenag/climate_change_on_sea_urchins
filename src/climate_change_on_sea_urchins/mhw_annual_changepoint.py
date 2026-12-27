@@ -133,7 +133,7 @@ def run_in_study(run):
     reported next to each. In the composite a year without an event has no maximum intensity: its mean is over the three
     other descriptors. Bootstrap draws from `analysis.breaks.bootstrap`, seed from `analysis.seed`. With
     `analysis.annual.years` declared, only the complete years within it."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note
     alpha, declared = run.spec.analysis.alpha, run.spec.analysis.annual.years
     ann = annual_table(run.frames).set_index("year")
     if declared is not None:
@@ -160,7 +160,7 @@ def run_in_study(run):
                "note": ("The years the daily sea-surface temperature covers in full; a year without a heatwave counts 0. "
                         "Both metrics are reported side by side, none is primary; the Bonferroni p is over the two.")}
     (run.out / "mhw_annual_changepoint.json").write_text(json.dumps(summary, indent=2))
-    notes = [f"{len(missing)} year(s) inside {label} are not complete and are left out: {', '.join(map(str, missing))}"] if missing else []
+    notes = [Note(f"{len(missing)} year(s) inside {label} are not complete and are left out: {', '.join(map(str, missing))}", "data")] if missing else []
     return AnalysisOutcome(files=["mhw_annual_changepoint.json"], tests=len(variants), notes=notes)
 
 

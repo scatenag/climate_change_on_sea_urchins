@@ -362,7 +362,7 @@ def run_in_study(run):
     from statsmodels.stats.multitest import multipletests
 
     from .mhw_annual_changepoint import annual_table
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, longest_contiguous_run
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note, longest_contiguous_run
     f, label, alpha = run.frames, run.response.label, run.spec.analysis.alpha
     rows, not_performed = [], []
     real = f.real.sort_values("Datetime")
@@ -449,7 +449,7 @@ def run_in_study(run):
     (run.out / "regime_shift_summary.json").write_text(json.dumps(summary, indent=2))
     return AnalysisOutcome(files=["regime_shift_changepoints.csv", "regime_shift_stress_index.csv", "regime_shift_summary.json"],
                            tests=len(table) + (2 if ews is not None else 0),
-                           notes=[f"not performed: {x}" for x in not_performed])
+                           notes=[Note(f"not performed: {x}", "data") for x in not_performed])
 
 
 if __name__ == "__main__":

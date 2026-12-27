@@ -11,12 +11,12 @@ not analyses: their panels read the dataset folder the command writes.
 from __future__ import annotations
 
 import importlib
-import re
 from pathlib import Path
 
 import streamlit as st
 
 from .. import analyses
+from ..study_frames import SHOWN_NOTE_KINDS
 
 SECTIONS = ("Data", "Time series", "Marine heatwaves", "Heatwaves and response", "Heat dose", "Before / after", "Chemistry",
             "Correlations", "Stationarity", "Regime shift", "Forecast")
@@ -59,12 +59,31 @@ def user_reason(reason: str) -> str:
     return reason
 
 
-def technical_notes(state: dict) -> list[str]:
-    """The footnotes of an analysis that are about how it is made, in one place: what the analysis wrote (its notes), the choice
-    this version fixes for it, and the reasons of analyses.json the page says in other words."""
+def _notes(state: dict) -> list[tuple[str, str]]:
+    """(note, kind) for every note the analysis wrote (analyses.json `notes` and `note_kinds`; a note without a kind is
+    provenance), then the note of the registry with its kind."""
     notes = list(state.get("notes") or [])
+    kinds = list(state.get("note_kinds") or [])
+    out = [(n, kinds[i] if i < len(kinds) else "provenance") for i, n in enumerate(notes)]
     if state.get("note"):
-        notes.append(FIXED_CHOICE.format(state["note"]))
+        out.append((state["note"], state.get("note_kind") or "choice"))
+    return out
+
+
+def shown_notes(state: dict) -> list[tuple[str, str]]:
+    """The notes shown with the panel, by their declared kind: what the data did not allow or is approximate, what the analysis
+    assumes, what was picked among many (study_frames.SHOWN_NOTE_KINDS). Only for an analysis that ran."""
+    if state.get("status") != "runs":
+        return []
+    return [(n, k) for n, k in _notes(state) if k in SHOWN_NOTE_KINDS]
+
+
+def technical_notes(state: dict) -> list[str]:
+    """The footnotes about how the result is made, in one place: the provenance notes the analysis wrote, the choice this
+    version fixes for it, the reasons of analyses.json the page says in other words, and, for an analysis that did not run,
+    every note of the registry."""
+    shown = shown_notes(state)
+    notes = [FIXED_CHOICE.format(n) if k == "choice" else n for n, k in _notes(state) if (n, k) not in shown]
     notes += [f"Recorded reason: {r}." for r in state.get("reasons") or [] if user_reason(r) != r]
     return notes
 
@@ -75,8 +94,18 @@ def show_technical_notes(notes: list[str]) -> None:
             st.markdown("\n".join(f"- {n}" for n in notes))
 
 
+def show_notes(state: dict) -> None:
+    """The notes shown with the panel: an exploratory one as a warning, the others as a caption."""
+    for note, kind in shown_notes(state):
+        if kind == "exploratory":
+            st.warning(f"Exploratory: {note}.")
+        else:
+            st.caption(f"Note: {note}.")
+
+
 def render_state(out: Path, state: dict, *, title: bool = True) -> None:
-    """One analysis in its section: the panel when it ran, otherwise why not; its technical notes folded under it."""
+    """One analysis in its section: the panel when it ran, otherwise why not; the notes of its data and assumptions under it,
+    its technical notes folded."""
     if title:
         st.markdown(f"**{state['label']}**")
     if state["status"] == "failed":
@@ -89,24 +118,48 @@ def render_state(out: Path, state: dict, *, title: bool = True) -> None:
     if state.get("tests") is not None:
         st.caption(f"Tests performed: {state['tests']}.")
     panel(state["id"]).render(out, state)
+    show_notes(state)
     show_technical_notes(technical_notes(state))
 
 
-_SENTENCE_END = re.compile(r"(?<!\bal)(?<!\be\.g)\.\s+(?=[A-Z0-9])")
+CORRECTED = "significant after the correction for many tests"
+NOT_AVAILABLE = "headline not available: {}"
 
 
-def first_sentence(text: str) -> str:
-    """The first sentence of a headline (up to the first full stop followed by a capital or a digit)."""
-    parts = _SENTENCE_END.split(text, maxsplit=1)
-    return parts[0] if len(parts) == 1 or parts[0].endswith(".") else parts[0] + "."
+def glance_of(analysis_id: str, out: Path) -> dict:
+    """What the panel of an analysis gives the results at a glance (its `glance(out)`: the headline, and what it counts); an
+    error is kept, never dropped: {"error": "<type>: <message>"}."""
+    module = panel(analysis_id)
+    if module is None or not hasattr(module, "glance"):
+        return {}
+    try:
+        return module.glance(out)
+    except Exception as e:                       # shown on the card and on the label, never filtered out
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def count_line(g: dict) -> str:
+    """What the card and the label of an analysis say of it, from its panel's `glance`: exploratory or not, how many of what
+    it counts pass (and how), its note; or why its headline is not available."""
+    if g.get("error"):
+        return NOT_AVAILABLE.format(g["error"])
+    parts = ["exploratory"] if g.get("exploratory") else []
+    if g.get("passing") is not None:
+        parts.append(f"{g['passing']} of {g['of']} {g['label']} " + (CORRECTED if g.get("corrected") else "significant"))
+    if g.get("note"):
+        parts.append(g["note"])
+    return " · ".join(parts)
 
 
 def expander_label(state: dict, out: Path) -> str:
-    """The label of an analysis folded in its section: its name, and the first sentence of its panel when it ran."""
-    from . import glance
+    """The label of an analysis folded in its section: its name, and what its card says of it (exploratory, its count), or that
+    it is off or failed."""
     status = state.get("status")
-    head = glance.headline(state["id"], out) if status == "runs" else {"not_applicable": "off for this study"}.get(status, status)
-    return f"**{state['label']}**" + (f" — {first_sentence(head)}" if head else "")
+    if status == "runs":
+        tail = count_line(glance_of(state["id"], out))
+    else:
+        tail = {"not_applicable": "off for this study", "failed": "failed"}.get(status, status)
+    return f"**{state['label']}**" + (f" — {tail}" if tail else "")
 
 
 DATA_PANELS = ("data", "heatwaves")      # not analyses: the dataset itself, first in their sections
@@ -117,7 +170,8 @@ def _open_section(key: str, section: str) -> None:
 
 
 def glance_text(card: dict) -> str:
-    """What a card of the results at a glance says, from the counts of `glance.section_cards`."""
+    """What a card of the results at a glance says, from `glance.section_cards`: the analyses that ran, are off or failed, the
+    tests they performed, and one line per analysis that ran (`count_line`)."""
     if not card["ran"] and not card["off"] and not card["failed"]:
         return "The data the analyses start from: no test."
     parts = [f"**{card['ran']}** {'analysis' if card['ran'] == 1 else 'analyses'} ran"]
@@ -128,23 +182,19 @@ def glance_text(card: dict) -> str:
     text = " · ".join(parts)
     if card["tests"]:
         text += f"  \n**{card['tests']}** tests"
-        if card["counted"]:
-            text += f" · passing their correction: **{card['passing']}**"
-            if card["counted"] < card["ran"]:
-                text += f" (counted in {card['counted']} of the {card['ran']} analyses)"
-        else:
-            text += " · passing a correction: not counted here"
-    return text
+    lines = [f"- *{label}*: {line}" for label, line in card["lines"] if line]
+    return text + ("\n\n" + "\n".join(lines) if lines else "")
 
 
 def render_glance(out: Path, grouped: dict[str, list[dict]], key: str) -> None:
-    """The results at a glance: one card per section, from analyses.json and the files of the analyses; a card's button opens
+    """The results at a glance: one card per section, from analyses.json and the panels' own `glance`; a card's button opens
     its section below."""
     from . import glance
     st.markdown("#### Results at a glance")
-    st.caption("One card per section: how many analyses ran, the tests they performed, how many results pass the correction "
-               "each analysis applies (where it says which), and the first sentence of the section. No result is picked as "
-               "the main one: open a section for what each analysis found and its limits.")
+    st.caption("One card per section: how many analyses ran, the tests they performed and, for each analysis, how many of the "
+               "results it counts are significant after its correction for many tests (or why it counts none), then the first "
+               "sentence of the section, whole. No result is picked as the main one: open a section for what each analysis "
+               "found and its limits.")
     cards = glance.section_cards(out, grouped)
     columns = st.columns(3)
     for i, card in enumerate(cards):
@@ -152,13 +202,13 @@ def render_glance(out: Path, grouped: dict[str, list[dict]], key: str) -> None:
             st.markdown(f"**{SECTION_ICONS[card['section']]} {card['section']}**")
             st.markdown(glance_text(card))
             if card["headline"]:
-                st.caption(first_sentence(card["headline"]))
+                st.caption(card["headline"])
             st.button("Open this section", key=f"{key}_open_{card['section']}", on_click=_open_section, args=(key, card["section"]))
 
 
 def render_sections(out: Path, states: list[dict], *, key: str = "s3_section") -> None:
     """The results at a glance, a choice of section (like the tabs of the dashboard of the case) and what is under it. In a
-    section with more than one analysis each one is folded under its name and the first sentence of its panel, the first open."""
+    section with more than one analysis each one is folded under its name and what its card says of it, the first open."""
     grouped = by_section(states)
     for name in reversed(DATA_PANELS):
         grouped[panel(name).SECTION].insert(0, {"id": name})

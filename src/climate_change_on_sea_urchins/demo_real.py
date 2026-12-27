@@ -20,6 +20,7 @@ they read a download; every manifest carries a `copy` record, and the run copies
 from __future__ import annotations
 
 import json
+import re
 from importlib import resources
 from pathlib import Path
 
@@ -69,8 +70,15 @@ def datasets(catalog_id: str, prov: dict | None = None) -> dict:
     out = dict(prov["files"][_file_of(catalog_id)]["datasets"][catalog_id])
     for r in prov["analysis_forecast"]:
         if r["file"] == _file_of(catalog_id):
-            out.update(possibly_from=r["possibly_from"], known_months=r["known"].get(catalog_id, []), known_source=r["source"])
+            out.update(possibly_from=r["possibly_from"], known_months=r["known"].get(catalog_id, []),
+                       known_source=source_words(r["source"]))
     return out
+
+
+def source_words(source: str) -> str:
+    """Where a record of the copy was checked, as the page says it: a working document of the repository by what it is, not by
+    its path (the provenance file keeps the path)."""
+    return re.sub(r"docs/[\w./-]+\.md", "the project's working notes", source)
 
 
 def issue_line(record: dict, repository: str | None = None) -> str:

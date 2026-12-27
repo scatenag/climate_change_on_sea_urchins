@@ -395,7 +395,7 @@ def run_in_study(run):
     both clear Bonferroni with more dose going with a worse response (the study's adverse direction); a window that clears
     it the other way round is said as such. The thresholds around it (`sensitivity_offsets_degC`) at every window tested:
     descriptive."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note
     cfg = run.spec.analysis.thermal_dose
     sign = run.adverse_sign
     clim = run.spec.mhw_climatology
@@ -522,9 +522,9 @@ def run_in_study(run):
     else:
         how = "declared by the study"
     notes = [f"Threshold {thr:.2f} °C: {how}."]
-    notes += [f"Window of {w['window_months']} months not tested: {w['reason']}." for w in not_tested]
-    notes.append("Both p values allow for autocorrelation (effective number of pairs; AR(1) errors) on the measured months in "
-                 "date order: with months missing between them they are approximate.")
+    notes += [Note(f"Window of {w['window_months']} months not tested: {w['reason']}.", "data") for w in not_tested]
+    notes.append(Note("Both p values allow for autocorrelation (effective number of pairs; AR(1) errors) on the measured months in "
+                      "date order: with months missing between them they are approximate.", "data"))
     if opposite:
         notes.append("Significant in the opposite direction (more heat with a better response): "
                      + ", ".join(f"{w} months" for w in opposite) + ".")

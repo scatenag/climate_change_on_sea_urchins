@@ -65,11 +65,36 @@ class StudyRun:
         return self.spec.analysis.seed
 
 
+# The kind of a note an analysis writes, declared where the note is written (never read from its words): "data" (what the data
+# of this study did not allow, or a value that is approximate), "assumption" (what the analysis assumes that may not hold),
+# "exploratory" (a result picked among many on the same data) are shown with the panel; "provenance" (how the result was made)
+# goes under its technical notes.
+NOTE_KINDS = ("data", "assumption", "exploratory", "provenance")
+SHOWN_NOTE_KINDS = ("data", "assumption", "exploratory")
+
+
+class Note(str):
+    """A note of an analysis with its kind (one of NOTE_KINDS): a string, so that it is written to analyses.json as one."""
+    kind: str
+
+    def __new__(cls, text: str, kind: str):
+        if kind not in NOTE_KINDS:
+            raise ValueError(f"unknown kind of note {kind!r}; the kinds are {NOTE_KINDS}")
+        note = super().__new__(cls, text)
+        note.kind = kind
+        return note
+
+
+def note_kind(note: str) -> str:
+    """The kind of a note: the one it was written with, "provenance" for a plain string."""
+    return getattr(note, "kind", "provenance")
+
+
 @dataclass
 class AnalysisOutcome:
     files: list[str]
     tests: int | None = None    # tests performed (None: the analysis is descriptive and tests nothing)
-    notes: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)      # plain strings are of kind "provenance"; see Note
 
 
 def frames_from_dataset(ds, sst_daily: pd.DataFrame) -> StudyFrames:

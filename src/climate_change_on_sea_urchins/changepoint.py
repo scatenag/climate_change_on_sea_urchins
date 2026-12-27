@@ -330,7 +330,7 @@ def run_in_study(run):
     response), ordered on their date and then on the line of the file (`tie_order: file_order`); with `tie_order: none` and
     repeated dates the sequence has no order and is not tested. A sequence with fewer than MIN_N values is not tested.
     The bootstrap draws come from `analysis.breaks.bootstrap`, the seed from `analysis.seed`; the trim is 0.15."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note
     response, B, seed, sign = run.response, run.spec.analysis.breaks.bootstrap, run.seed, run.adverse_sign
     alpha = run.spec.analysis.alpha
     real = run.frames.real.sort_values("Datetime")
@@ -363,7 +363,7 @@ def run_in_study(run):
                "monthly_series": monthly or {"not_performed": reasons["monthly_series"]},
                "ordinal_sequence": ordinal or {"not_performed": reasons["ordinal_sequence"]}}
     (run.out / "changepoint_response.json").write_text(json.dumps(summary, indent=2))
-    notes = [f"{'monthly series' if k == 'monthly_series' else 'sequence of the determinations'}: not tested, {r}"
+    notes = [Note(f"{'monthly series' if k == 'monthly_series' else 'sequence of the determinations'}: not tested, {r}", "data")
              for k, r in reasons.items()]
     return AnalysisOutcome(files=["changepoint_response.json"], tests=(monthly is not None) + (ordinal is not None), notes=notes)
 

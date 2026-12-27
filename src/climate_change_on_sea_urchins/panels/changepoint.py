@@ -31,6 +31,17 @@ def summary(part: dict, label: str, unit: str | None, adverse_direction: str) ->
             f"(significance level {part['alpha']:g}). The best split the test tried is not a result and is not shown.")
 
 
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the sentence of the monthly series (the primary test); one primary and
+    one secondary test, not counted against a correction for many tests."""
+    res, run = json.loads((out / "changepoint_response.json").read_text()), json.loads((out / "run.json").read_text())["parameters"]
+    monthly = res["monthly_series"]
+    head = (f"Monthly series not tested: {monthly['not_performed']}." if "not_performed" in monthly
+            else summary(monthly, run["response_label"], run["response_unit"], run["adverse_direction"]))
+    return {"headline": head, "passing": None,
+            "note": "not counted: one primary test (the monthly series) and one secondary, no correction for many tests"}
+
+
 def ordinal_note(part: dict) -> str:
     """What the sequence of the individual determinations can say, from its counts."""
     if part.get("n_tied"):

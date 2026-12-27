@@ -48,13 +48,27 @@ def contrast_sentence(name: str, e: dict, unit: str, *, response: bool, adverse_
             f"Mann-Whitney p {theme.fmt_p(e['mannwhitney_p'])}{bh}.{seasons}{caveat}")
 
 
+def contrast_counts(tests: dict) -> tuple[int, int]:
+    """(series that differ after Benjamini-Hochberg, series compared): what the overview and the card count."""
+    done = [e for e in tests["series"].values() if e["tested"]]
+    return sum(1 for e in done if e["p_bh"] < tests["alpha"]), len(done)
+
+
 def overview(tests: dict) -> str:
     """How many series were compared and how many differ after the Benjamini-Hochberg correction the file declares."""
-    done = [e for e in tests["series"].values() if e["tested"]]
-    low = sum(1 for e in done if e["p_bh"] < tests["alpha"])
-    return (f"Split date {tests['split_date']}: {len(done)} of {len(tests['series'])} series compared, {low} with a Mann-Whitney "
+    low, done = contrast_counts(tests)
+    return (f"Split date {tests['split_date']}: {done} of {len(tests['series'])} series compared, {low} with a Mann-Whitney "
             f"p below {tests['alpha']:g} after Benjamini-Hochberg over the series. Descriptive, not a proof: {tests['basis_text']}; "
             "consecutive months are not independent draws.")
+
+
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the overview with its caveat, and the series that differ before and
+    after (`contrast_counts`); descriptive, as the overview says."""
+    tests = json.loads((out / "period_tests.json").read_text())
+    low, done = contrast_counts(tests)
+    return {"headline": overview(tests), "passing": low, "of": done, "label": "series that differ before and after",
+            "corrected": True, "note": "descriptive, not a proof"}
 
 
 def box_figure(part: pd.DataFrame, name: str, unit: str) -> go.Figure:

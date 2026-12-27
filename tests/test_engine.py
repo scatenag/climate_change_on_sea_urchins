@@ -184,8 +184,8 @@ def test_the_files_of_an_earlier_run_do_not_survive_a_run_where_the_analysis_is_
 
 def test_the_page_and_the_command_name_the_analysis_steps_the_same_way():
     assert step_run.ANALYSIS_STEP == run_study.ANALYSIS_STEP
-    assert step_run.step_label("analysis:stationarity") == "running: " + analyses.get("stationarity").label
-    assert step_run.step_label("correlate") == step_run.STEP_NAMES["correlate"]
+    assert step_run.step_words("analysis:stationarity") == analyses.get("stationarity").label
+    assert step_run.step_words("correlate") == step_run.STEP_NAMES["correlate"]
 
 
 # --- the panels ---------------------------------------------------------------------------------------------------------

@@ -273,7 +273,7 @@ def run_in_study(run):
     trial (3 SD of all readings) are looked for only with at least three columns, on the trials that have them all.
     A p value that cannot be computed (values that do not vary) is written as null, never as a number; with a control that
     has the same value in every trial the QLR test is not run. The contrast carries `split_date_basis` (R11)."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, min_detectable_r
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note, min_detectable_r
     alpha = run.spec.analysis.alpha
     response = run.response
     src = response.source
@@ -351,7 +351,7 @@ def run_in_study(run):
                    "replicates": {c: [None if pd.isna(x) else float(x) for x in ctrl[c]] for c in cols}},
     }
     (run.out / "negative_control.json").write_text(json.dumps(summary, indent=2))
-    return AnalysisOutcome(files=["negative_control.json"], tests=tests, notes=[f"not performed: {x}" for x in not_performed])
+    return AnalysisOutcome(files=["negative_control.json"], tests=tests, notes=[Note(f"not performed: {x}", "data") for x in not_performed])
 
 
 if __name__ == "__main__":

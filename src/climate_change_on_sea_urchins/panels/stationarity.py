@@ -34,6 +34,13 @@ def summary(results: list[dict]) -> str:
     return f"Of {len(tested)} series tested: " + "; ".join(parts) + "."
 
 
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: its sentence; each series is classified on its own, nothing counted."""
+    return {"headline": summary(json.loads((out / "stationarity_results.json").read_text())), "passing": None,
+            "note": "not counted: each series is classified on its own (stationary, non-stationary or uncertain), with no "
+                    "correction for many tests"}
+
+
 def render(out: Path, state: dict) -> None:
     results = json.loads((out / "stationarity_results.json").read_text())
     st.write("Does each series keep the same mean and spread over time, or does it drift? " + summary(results))
