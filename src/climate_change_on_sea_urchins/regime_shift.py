@@ -363,7 +363,7 @@ def run_in_study(run):
     from statsmodels.stats.multitest import multipletests
 
     from .mhw_annual_changepoint import annual_table
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, heatwave_year, longest_contiguous_run, year_label
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, heatwave_year, longest_contiguous_run, year_label, year_note
     f, label, alpha = run.frames, run.response.label, run.spec.analysis.alpha
     start, basis = run.year_start
     names = lambda years: [int(y) if start == 1 else year_label(int(y), start) for y in years]    # how the breaks are written
@@ -453,7 +453,7 @@ def run_in_study(run):
     (run.out / "regime_shift_summary.json").write_text(json.dumps(summary, indent=2))
     return AnalysisOutcome(files=["regime_shift_changepoints.csv", "regime_shift_stress_index.csv", "regime_shift_summary.json"],
                            tests=len(table) + (2 if ews is not None else 0),
-                           notes=[f"not performed: {x}" for x in not_performed])
+                           notes=year_note(run) + [f"not performed: {x}" for x in not_performed])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ daily SST covers its twelve months. The seasons of the engine are named by their
 annual table (`mhw_detection.to_annual`) and its season names stay; a northern study gets the same tables as before."""
 from __future__ import annotations
 
+import calendar
 import json
 
 import numpy as np
@@ -20,6 +21,7 @@ from test_engine_events_years import END, START, _response, _sst, _study
 from test_run_study import _write_study
 
 MONTH_SEASONS = ("Dec–Feb", "Mar–May", "Jun–Aug", "Sep–Nov")
+DERIVED = "derived from the warmest month"
 
 
 def _sst_south(seed=5):
@@ -53,8 +55,8 @@ def _daily(start, end):
     return pd.DataFrame({"Datetime": pd.date_range(start, end, freq="D"), "Temperature": 20.0})
 
 
-def _spec(tmp_path, annual=None, mhw_lags=None):
-    path = _write_study(tmp_path / "spec", imputation=False, baseline=(1995, 2004))
+def _spec(tmp_path, annual=None, mhw_lags=None, baseline=(1995, 2004)):
+    path = _write_study(tmp_path / "spec", imputation=False, baseline=baseline)
     d = yaml.safe_load(path.read_text())
     d["analysis"] = {k: v for k, v in (("annual", annual), ("mhw_lags", mhw_lags)) if v}
     path.write_text(yaml.safe_dump(d, sort_keys=False))
@@ -71,19 +73,26 @@ def _monthly_temperature(sst):
 
 def test_an_sst_six_months_later_starts_the_year_in_july(tmp_path):
     spec = _spec(tmp_path)
-    assert study_frames.heatwave_year_start(spec, _monthly_temperature(_sst_south())) == (7, "derived from the warmest months")
-    assert study_frames.heatwave_year_start(spec, _monthly_temperature(_sst())) == (1, "derived from the warmest months")
+    assert study_frames.heatwave_year_start(spec, _monthly_temperature(_sst_south())) == (7, DERIVED)
+    assert study_frames.heatwave_year_start(spec, _monthly_temperature(_sst())) == (1, DERIVED)
 
 
-def test_a_declared_warm_season_is_the_one_the_rule_reads(tmp_path):
-    northern = _monthly_temperature(_sst())
-    assert study_frames.heatwave_year_start(_spec(tmp_path / "a", mhw_lags={"warm_season_months": [12, 1, 2]}), northern)[0] == 7
-    assert study_frames.heatwave_year_start(_spec(tmp_path / "b", mhw_lags={"warm_season_months": [11, 12, 1]}), northern)[0] == 7
-    assert study_frames.heatwave_year_start(_spec(tmp_path / "c", mhw_lags={"warm_season_months": [10, 11, 12]}), northern)[0] == 7
-    assert study_frames.heatwave_year_start(_spec(tmp_path / "f", mhw_lags={"warm_season_months": [1, 2, 3]}), northern)[0] == 7
-    assert study_frames.heatwave_year_start(_spec(tmp_path / "d", mhw_lags={"warm_season_months": [2, 3, 4]}), northern)[0] == 1
-    south = _monthly_temperature(_sst_south())
-    assert study_frames.heatwave_year_start(_spec(tmp_path / "e", mhw_lags={"warm_season_months": [7, 8, 9]}), south)[0] == 1
+@pytest.mark.parametrize("peak_day, start", [(60, 7), (66, 7), (227, 1), (125, 1), (115, 7)])
+def test_the_year_starts_in_july_when_the_warmest_month_of_the_climatology_is_in_november_to_april(tmp_path, monkeypatch,
+                                                                                                  peak_day, start):
+    """The demo's SST with its seasonal peak moved: 1 and 7 March, mid-August, early May, late April (day of the year)."""
+    from climate_change_on_sea_urchins import demo
+    monkeypatch.setattr(demo, "SST_PEAK_DAY", peak_day)
+    sst = demo.environment()["sst_daily"].series
+    spec = _spec(tmp_path, baseline=demo.BASELINE)
+    assert study_frames.heatwave_year_start(spec, _monthly_temperature(sst)) == (start, DERIVED)
+
+
+def test_a_declared_warm_season_does_not_move_the_year_start(tmp_path):
+    northern, south = _monthly_temperature(_sst()), _monthly_temperature(_sst_south())
+    for i, months in enumerate(([12, 1, 2], [11, 12, 1], [1, 2, 3], [2, 3, 4])):
+        assert study_frames.heatwave_year_start(_spec(tmp_path / f"n{i}", mhw_lags={"warm_season_months": months}), northern)[0] == 1
+    assert study_frames.heatwave_year_start(_spec(tmp_path / "s", mhw_lags={"warm_season_months": [7, 8, 9]}), south)[0] == 7
 
 
 def test_a_declared_year_start_month_wins(tmp_path):
@@ -142,7 +151,7 @@ def test_with_a_january_start_the_table_is_the_one_of_the_dataset(tmp_path):
     before = study_frames.complete_years(ds.mhw_annual, frames.sst_daily)
     after = study_frames.complete_years(study_frames.annual_by_heatwave_year(frames.events, 1), frames.sst_daily, 1)
     pd.testing.assert_frame_equal(after, before)
-    assert study_frames.heatwave_year_start(spec, frames.full) == (1, "derived from the warmest months")
+    assert study_frames.heatwave_year_start(spec, frames.full) == (1, DERIVED)
 
 
 def test_mhw_detection_to_annual_still_counts_by_calendar_year():
@@ -183,16 +192,19 @@ def _independent_heatwave_years(out, start):
 def test_the_southern_study_runs_its_annual_analyses_on_years_from_july(south):
     expected = _independent_heatwave_years(south, 7)
     cp = json.loads((south / "mhw_annual_changepoint.json").read_text())
-    assert (cp["year_start_month"], cp["year_start_basis"]) == (7, "derived from the warmest months")
+    assert (cp["year_start_month"], cp["year_start_basis"]) == (7, DERIVED)
     days = next(v for v in cp["variants"] if v["metric"] == "total_mhw_days_only")
     assert dict(zip(days["years"], days["values"])) == {y: float(n) for y, n in expected.items()}
     lag = json.loads((south / "mhw_lag_annual_summary.json").read_text())
-    assert (lag["year_start_month"], lag["year_start_basis"]) == (7, "derived from the warmest months")
+    assert (lag["year_start_month"], lag["year_start_basis"]) == (7, DERIVED)
     rs = json.loads((south / "regime_shift_summary.json").read_text())
-    assert (rs["year_start_month"], rs["year_start_basis"]) == (7, "derived from the warmest months")
+    assert (rs["year_start_month"], rs["year_start_basis"]) == (7, DERIVED)
     assert dict(zip(*rs["annual_heatwaves"]["heatwave days per year"].values())) == {y: float(n) for y, n in expected.items()}
     run = json.loads((south / "run.json").read_text())
-    assert run["parameters"]["heatwave_year"] == {"year_start_month": 7, "year_start_basis": "derived from the warmest months"}
+    assert run["parameters"]["heatwave_year"] == {"year_start_month": 7, "year_start_basis": DERIVED}
+    assert json.loads((south / "mixed_effects_summary.json").read_text())["sea"]["year_start_month"] == 7
+    thermal = json.loads((south / "thermal_legacy_summary.json").read_text())["years_above_threshold"]
+    assert thermal and all(isinstance(y, str) and "–" in y for y in thermal)
 
 
 def test_the_southern_annual_response_is_the_mean_over_the_same_july_to_june_year(south):
@@ -221,7 +233,9 @@ def test_the_northern_study_keeps_the_calendar_year(north):
     expected = _independent_heatwave_years(north, 1)
     for name in ("mhw_annual_changepoint.json", "mhw_lag_annual_summary.json", "regime_shift_summary.json"):
         res = json.loads((north / name).read_text())
-        assert (res["year_start_month"], res["year_start_basis"]) == (1, "derived from the warmest months")
+        assert (res["year_start_month"], res["year_start_basis"]) == (1, DERIVED)
+    assert json.loads((north / "mixed_effects_summary.json").read_text())["sea"]["year_start_month"] == 1
+    assert all(isinstance(y, int) for y in json.loads((north / "thermal_legacy_summary.json").read_text())["years_above_threshold"])
     cp = json.loads((north / "mhw_annual_changepoint.json").read_text())
     days = next(v for v in cp["variants"] if v["metric"] == "total_mhw_days_only")
     assert dict(zip(days["years"], days["values"])) == {y: float(n) for y, n in expected.items()}
@@ -231,8 +245,54 @@ def test_the_northern_study_keeps_the_calendar_year(north):
 
 def test_a_southern_run_says_its_year_in_the_notes(south):
     notes = {s["id"]: s for s in json.loads((south / "analyses.json").read_text())["analyses"]}
-    for i in ("mhw_lag_annual", "mhw_annual_changepoint"):
-        assert any("July to June" in n for n in notes[i]["notes"]), notes[i]["notes"]
+    clim = _monthly_temperature(pd.read_csv(south / "dataset" / "daily.csv", parse_dates=["Datetime"]))
+    base = clim[clim["Datetime"].dt.year.between(1995, 2004)]
+    warmest = calendar.month_name[int(base.groupby(base["Datetime"].dt.month)["Temperature"].mean().idxmax())]
+    for i in ("mhw_lag_annual", "mhw_annual_changepoint", "regime_shift"):
+        said = [n for n in notes[i]["notes"] if "July to June" in n]
+        assert said and f"the warmest month of the 1995–2004 climatology is {warmest}" in said[0], notes[i]["notes"]
+
+
+def test_the_registry_says_the_rule_for_the_three_annual_analyses_and_the_southern_warning_names_them():
+    from climate_change_on_sea_urchins import analyses, step_site
+    by_id = {a.id: a for a in analyses.ANALYSES}
+    for i in ("mhw_lag_annual", "mhw_annual_changepoint", "regime_shift"):
+        note = by_id[i].note or ""
+        assert "heatwave year" in note and "warmest month" in note and "First month of the year" in note, i
+        assert "analysis.annual" not in note                       # the label of the app, not the path in the file
+    [_, south] = step_site.assumption_notes(-33.9, 18.4)
+    assert all(f"“{by_id[i].label}”" in south for i in ("mhw_lag_annual", "mhw_annual_changepoint", "regime_shift"))
+
+
+def test_a_quiet_year_stays_on_the_chart_of_days_by_category_of_a_july_start():
+    from climate_change_on_sea_urchins.panels import heatwaves as heat_panel
+    ev = _events(["2005-12-20", "2008-01-10"]).assign(category="Moderate")
+    ev = ev.assign(year=study_frames.heatwave_year(ev["start_date"], 7).to_numpy())
+    fig = heat_panel.days_figure(ev, [2005, 2006, 2007], 7)
+    [bar] = fig.data
+    assert list(bar.x) == ["2005–06", "2006–07", "2007–08"] and list(bar.y) == [10, 0, 10]
+
+
+def test_the_panels_of_a_run_without_the_heatwave_year_fall_back_to_the_calendar_year(tmp_path, north):
+    import shutil
+    from streamlit.testing.v1 import AppTest
+    out = tmp_path / "old"
+    shutil.copytree(north, out)
+    for name in ("mhw_annual_changepoint.json", "mhw_lag_annual_summary.json", "regime_shift_summary.json", "run.json",
+                 "mixed_effects_summary.json"):
+        d = json.loads((out / name).read_text())
+        for k in ("year_start_month", "year_start_basis"):
+            d.pop(k, None)
+            d.get("sea", {}).pop(k, None)
+        d.get("parameters", {}).pop("heatwave_year", None)
+        (out / name).write_text(json.dumps(d))
+    script = (f"from pathlib import Path\nimport json\nfrom climate_change_on_sea_urchins import panels\n"
+              f"out = Path({str(out)!r})\nstates = json.loads((out / 'analyses.json').read_text())['analyses']\n"
+              f"panels.render_sections(out, states)\n")
+    at = AppTest.from_string(script, default_timeout=120).run()
+    for section in at.radio[0].options:
+        at.radio[0].set_value(section).run()
+        assert not at.exception, (section, [e.value for e in at.exception])
 
 
 # --- the seasons ------------------------------------------------------------------------------------------------------------
@@ -293,13 +353,102 @@ def test_the_southern_run_has_no_failed_analysis_and_its_panels_name_the_years_f
               f"out = Path({str(south)!r})\nstates = json.loads((out / 'analyses.json').read_text())['analyses']\n"
               f"panels.render_sections(out, states)\n")
     at = AppTest.from_string(script, default_timeout=120).run()
-    shown = []
+    shown = {}
     for section in at.radio[0].options:
         at.radio[0].set_value(section).run()
         assert not at.exception, (section, [e.value for e in at.exception])
-        shown += [str(m.value) for m in (*at.markdown, *at.caption)]
-    text = " ".join(shown)
+        shown[section] = " ".join(str(m.value) for m in (*at.markdown, *at.caption))
+    text = " ".join(shown.values())
+    assert "A year runs from July to June" in shown["Regime shift"]
+    from climate_change_on_sea_urchins.panels import mhw_lag_annual as annual_panel
+    lag = json.loads((south / "mhw_lag_annual_summary.json").read_text())
+    years = lag["years_used"]
+    span = f"({study_frames.year_label(years[0], 7)} to {study_frames.year_label(years[-1], 7)})"
+    assert span in annual_panel.sentence(lag) and span in text
     first, last = (json.loads((south / "mhw_annual_changepoint.json").read_text())["years"])
     assert f"every year from {study_frames.year_label(first, 7)} to {study_frames.year_label(last, 7)}" in text
     assert "A year runs from July to June" in text
     assert f"Complete years only ({study_frames.year_label(first, 7)} to " in text
+
+
+# --- the seasonal null of the superposed epoch analysis, by heatwave year ---------------------------------------------------
+
+def _capture_shifts(monkeypatch):
+    calls = []
+    original = mhw_lag_extra._null_shifts
+
+    def spy(peak_years, first_year, last_year, n_boot, rng):
+        shifts, edge = original(peak_years, first_year, last_year, n_boot, rng)
+        calls.append({"years": np.asarray(peak_years).copy(), "first": first_year, "last": last_year, "shifts": shifts})
+        return shifts, edge
+    monkeypatch.setattr(mhw_lag_extra, "_null_shifts", spy)
+    return calls
+
+
+def _frames_of(out):
+    full = pd.read_csv(out / "dataset" / "monthly.csv", parse_dates=["Datetime"])
+    events = pd.read_csv(out / "dataset" / "mhw_events.csv", parse_dates=["start_date", "end_date", "peak_date"])
+    return full, events
+
+
+def test_with_a_january_start_the_null_groups_the_events_by_calendar_year(monkeypatch, north):
+    full, events = _frames_of(north)
+    calls = _capture_shifts(monkeypatch)
+    lags = np.arange(-3, 13)
+    a, info_a = mhw_lag_extra.sea_in_study(full, events, lags, 99, 0, 0.05, start_month=1)
+    [c] = calls
+    peaks = mhw_lag_extra._month_number(events["peak_date"])
+    assert set(c["years"]) <= set(peaks // 12) and c["first"] * 12 <= peaks.min()
+    assert info_a["year_start_month"] == 1
+    calls.clear()
+    b, info_b = mhw_lag_extra.sea_in_study(full, events, lags, 99, 0, 0.05)       # the default: the calendar year
+    pd.testing.assert_frame_equal(a, b)
+    assert info_a == info_b
+
+
+def test_one_austral_summer_whose_events_cross_the_new_year_gets_one_shift(monkeypatch, south):
+    full, events = _frames_of(south)
+    peaks = mhw_lag_extra._month_number(events["peak_date"])
+    hy = study_frames.heatwave_year(events["peak_date"], 7).to_numpy()
+    crossing = [y for y in set(hy) if len(set(events["peak_date"].dt.year[hy == y])) > 1]
+    if not crossing:                                       # make one: a second event of the same summer, in January
+        e = events[events["peak_date"].dt.month == 12].iloc[0]
+        extra = e.copy()
+        for c in ("start_date", "end_date", "peak_date"):
+            extra[c] = e[c] + pd.Timedelta(days=25)
+        events = pd.concat([events, extra.to_frame().T], ignore_index=True).astype(events.dtypes)
+        peaks = mhw_lag_extra._month_number(events["peak_date"])
+        hy = study_frames.heatwave_year(events["peak_date"], 7).to_numpy()
+        crossing = [y for y in set(hy) if len(set(events["peak_date"].dt.year[hy == y])) > 1]
+    calls = _capture_shifts(monkeypatch)
+    _, info = mhw_lag_extra.sea_in_study(full, events, np.arange(-3, 13), 99, 0, 0.05, start_month=7)
+    assert info["year_start_month"] == 7
+    [c] = calls
+    y = crossing[0]
+    used = [i for i, p in enumerate(peaks) if (p - 6) // 12 in set(c["years"])]
+    cols = [k for k, i in enumerate(used) if hy[i] == y]
+    assert len(cols) >= 2 and all((c["shifts"][:, cols[0]] == c["shifts"][:, k]).all() for k in cols)
+
+
+# --- the thermal dose counts heatwave years -------------------------------------------------------------------------------
+
+def test_one_summer_above_the_threshold_across_the_new_year_is_one_heatwave_year(tmp_path):
+    from climate_change_on_sea_urchins import dataset_builder, response_csv, thermal_legacy
+    path = _write_study(tmp_path / "spec", imputation=False, baseline=(1995, 2004))
+    d = yaml.safe_load(path.read_text())
+    d["analysis"] = {"thermal_dose": {"threshold": {"method": "declared", "value_degC": 27.0, "source": "test"}}}
+    path.write_text(yaml.safe_dump(d, sort_keys=False))
+    spec = load_study(path)
+    sst = _sst_south().assign(Datetime=lambda x: pd.to_datetime(x["Datetime"]))
+    sst["Temperature"] = sst["Temperature"].clip(upper=26.0)
+    summer = sst["Datetime"].between("2009-12-20", "2010-01-10")       # one austral summer, two calendar years
+    sst.loc[summer, "Temperature"] = 28.0
+    resp = tmp_path / "response.csv"
+    _response().to_csv(resp, index=False)
+    series = response_csv.read_response(resp, spec.responses[0])
+    ds = dataset_builder.build_dataset(sst=sst, response=series.series, imputation=None, baseline=(1995, 2004))
+    run = study_frames.StudyRun(spec=spec, frames=study_frames.frames_from_dataset(ds, sst), out=tmp_path)
+    assert run.year_start[0] == 7
+    assert thermal_legacy.years_above(sst, 27.0, pd.Timestamp("1990-01-01"), pd.Timestamp("2020-01-01")) == [2009, 2010]
+    with pytest.raises(study_frames.AnalysisNotApplicable, match="1 heatwave year"):
+        thermal_legacy.run_in_study(run)

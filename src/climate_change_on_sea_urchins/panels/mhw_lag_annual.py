@@ -41,12 +41,13 @@ def what(predictor: str, lag: int) -> str:
 def sentence(summary: dict) -> str:
     """The verdict in words, from the values: how many pairs were tested, the strongest one in the adverse direction (or that
     there is none), whether it survives the correction, and how much a few pairs can show."""
-    years = summary["years_used"]
-    head = (f"{len(years)} complete years ({years[0]}–{years[-1]}), {summary['tests']} pairs of a heatwave metric and a lag "
+    years, start = summary["years_used"], summary.get("year_start_month", 1)
+    span = (f"{years[0]}–{years[-1]}" if start == 1 else f"{year_label(years[0], start)} to {year_label(years[-1], start)}")
+    head = (f"{len(years)} complete years ({span}), {summary['tests']} pairs of a heatwave metric and a lag "
             f"tested on the series without their linear trend.")
     best = summary["best_signal"]
     if summary["tests"] == 0:
-        return (f"{len(years)} complete years ({years[0]}–{years[-1]}): no pair of a heatwave metric and a lag has at least "
+        return (f"{len(years)} complete years ({span}): no pair of a heatwave metric and a lag has at least "
                 f"{summary['min_pairs']} years with a value, so nothing was tested.")
     if best is None:
         return head + " No pair goes in the adverse direction (more heatwave exposure, a worse response): nothing to pick."
@@ -117,7 +118,7 @@ def render(out: Path, state: dict) -> None:
     grid = pd.read_csv(out / "mhw_lag_annual.csv")
     summary = json.loads((out / "mhw_lag_annual_summary.json").read_text())
     alpha, best, rob = summary["alpha"], summary["best_signal"], summary["robustness"]
-    start = summary["year_start_month"]
+    start = summary.get("year_start_month", 1)            # a run before ADR-0026: calendar years
     year = (f" A year runs from {calendar.month_name[start]} to {calendar.month_name[start - 1]} and is named by the year it starts "
             f"in ({year_label(2004, start)} is {calendar.month_name[start]} 2004 to {calendar.month_name[start - 1]} 2005)."
             if start != 1 else "")

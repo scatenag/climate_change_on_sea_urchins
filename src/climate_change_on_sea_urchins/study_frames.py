@@ -21,6 +21,7 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from . import analyses, catalog
@@ -125,24 +126,32 @@ def longest_contiguous_run(frame: pd.DataFrame, columns) -> pd.DataFrame:
 ANNUAL_COUNTS = ("event_count", "total_mhw_days", "cum_intensity_sum")
 
 # The heatwave year (methodologist, 26/12, PROVISIONAL; ADR-0026): the annual analyses of the engine count a year from January,
-# unless the three warmest months include December or January, so that a summer across the turn of the year is not split.
+# unless the single warmest month of the baseline's monthly climatology falls in November to April: then from July, so that a
+# summer across the turn of the year is not split. A declared warm season does not move it; `year_start_month` does.
 SUMMER_START_MONTH = 7
-YEAR_START_DECLARED, YEAR_START_DERIVED = "declared", "derived from the warmest months"
+JULY_START_WARMEST = (11, 12, 1, 2, 3, 4)
+YEAR_START_DECLARED, YEAR_START_DERIVED = "declared", "derived from the warmest month"
+
+
+def _baseline(spec) -> tuple[int, int]:
+    return spec.mhw_climatology.baseline_start_year, spec.mhw_climatology.baseline_end_year
+
+
+def warmest_month(spec, full: pd.DataFrame) -> int:
+    """The calendar month (1-12) with the highest mean monthly temperature over the baseline years (the climatology of
+    `mhw_robustness.warmest_months`); the first one on a tie."""
+    from .mhw_robustness import monthly_climatology
+    return int(np.nanargmax(monthly_climatology(full, _baseline(spec)).to_numpy(float))) + 1
 
 
 def heatwave_year_start(spec, full: pd.DataFrame) -> tuple[int, str]:
     """The first month of the heatwave year and its basis: `analysis.annual.year_start_month` when the study declares it;
-    otherwise July when the warm season (`analysis.mhw_lags.warm_season_months` if declared, else the three warmest months of
-    the baseline climatology, `mhw_robustness.warmest_months`) includes December or January, January when it does not."""
+    otherwise July when the warmest month of the baseline's monthly climatology (`warmest_month`) is November to April, January
+    when it is not. A declared warm season (`analysis.mhw_lags.warm_season_months`) does not enter the rule."""
     declared = spec.analysis.annual.year_start_month
     if declared is not None:
         return declared, YEAR_START_DECLARED
-    warm = spec.analysis.mhw_lags.warm_season_months
-    if warm is None:
-        from .mhw_robustness import warmest_months
-        baseline = (spec.mhw_climatology.baseline_start_year, spec.mhw_climatology.baseline_end_year)
-        warm = warmest_months(full, baseline)
-    return (SUMMER_START_MONTH if 12 in warm or 1 in warm else 1), YEAR_START_DERIVED
+    return (SUMMER_START_MONTH if warmest_month(spec, full) in JULY_START_WARMEST else 1), YEAR_START_DERIVED
 
 
 def heatwave_year(dates, start_month: int) -> pd.Series:
@@ -157,13 +166,20 @@ def year_label(year: int, start_month: int) -> str:
     return str(year) if start_month == 1 else f"{year}–{(year + 1) % 100:02d}"
 
 
-def year_note(start_month: int, basis: str) -> str:
-    """The note of an annual analysis whose year does not start in January: the months of its year and why."""
-    first, last = calendar.month_name[start_month], calendar.month_name[(start_month - 2) % 12 + 1]
-    why = ("as the study declares (analysis.annual.year_start_month)" if basis == YEAR_START_DECLARED else
-           "because the warm season includes December or January")
-    return (f"its years run from {first} to {last}, each named by the year it starts in ({year_label(2004, start_month)} is "
-            f"{first} 2004 to {last} 2005), {why}")
+def year_note(run) -> list[str]:
+    """The note of an annual analysis whose year does not start in January: the months of its year and why; none otherwise."""
+    start, basis = run.year_start
+    if start == 1:
+        return []
+    first, last = calendar.month_name[start], calendar.month_name[(start - 2) % 12 + 1]
+    if basis == YEAR_START_DECLARED:
+        why = "as the study declares (advanced option “First month of the year of the yearly analyses”)"
+    else:
+        b = _baseline(run.spec)
+        why = (f"because the warmest month of the {b[0]}–{b[1]} climatology is "
+               f"{calendar.month_name[warmest_month(run.spec, run.frames.full)]}")
+    return [f"its years run from {first} to {last}, each named by the year it starts in ({year_label(2004, start)} is "
+            f"{first} 2004 to {last} 2005), {why}"]
 
 
 def annual_by_heatwave_year(events: pd.DataFrame, start_month: int) -> pd.DataFrame:

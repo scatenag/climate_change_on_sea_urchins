@@ -70,7 +70,7 @@ def values_row(v: dict) -> dict:
 
 def years_caption(res: dict) -> str:
     """Which years the series has, from the file: every year the daily SST covers in full, and the ones left out."""
-    start = res["year_start_month"]
+    start = res.get("year_start_month", 1)                 # a run before ADR-0026: calendar years
     y = lambda year: year_label(year, start)
     lo, hi = res["years"]
     left = res["years_left_out"]
@@ -91,7 +91,7 @@ def years_caption(res: dict) -> str:
 def render(out: Path, state: dict) -> None:
     res = json.loads((out / "mhw_annual_changepoint.json").read_text())
     lo, hi = res["years"]
-    start = res["year_start_month"]
+    start = res.get("year_start_month", 1)
     span = f"{lo}–{hi}" if start == 1 else f"{year_label(lo, start)} to {year_label(hi, start)}"
     st.markdown("*What this shows:* whether the yearly amount of heatwaves jumped to a new level at some point, with a test "
                 "that knows that one year resembles the next.")

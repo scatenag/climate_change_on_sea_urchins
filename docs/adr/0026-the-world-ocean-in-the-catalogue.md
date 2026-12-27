@@ -87,16 +87,36 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
 - **PROVVISORIA (decisa dal metodologo il 26/12): l'anno delle ondate e i nomi delle stagioni**, solo nel motore generico; sostituisce
   il punto che restava aperto (le analisi per anno solare e le stagioni dell'emisfero nord, dette a un sito del sud).
   - Le analisi annuali del motore (`mhw_lag_annual`, `mhw_annual_changepoint`, le serie annuali delle ondate e le medie annuali delle
-    variabili di `regime_shift`, i grafici per anno del pannello delle ondate) usano un **anno delle ondate**: comincia a gennaio, a
-    meno che i tre mesi più caldi comprendano dicembre o gennaio; allora comincia a luglio. I tre mesi sono la stagione calda
-    dichiarata (`analysis.mhw_lags.warm_season_months`) o, se manca, i tre mesi consecutivi più caldi della climatologia della baseline
-    (`mhw_robustness.warmest_months`, che passa anche per dicembre–febbraio). Il campo facoltativo `analysis.annual.year_start_month`
-    (1–12) sostituisce la regola.
+    variabili di `regime_shift`, i grafici per anno del pannello delle ondate, la dose termica) usano un **anno delle ondate**: comincia
+    a luglio se il singolo mese più caldo della climatologia mensile della baseline (la stessa di `mhw_robustness.warmest_months`)
+    cade fra novembre e aprile, a gennaio altrimenti; a parità, il primo mese. Una stagione calda dichiarata
+    (`analysis.mhw_lags.warm_season_months`) non sposta l'inizio: lo spostano solo la climatologia o il campo facoltativo
+    `analysis.annual.year_start_month` (1–12), che sostituisce la regola (nell'app, l'opzione avanzata «First month of the year of
+    the yearly analyses»). In un sito tropicale poco stagionale il mese più caldo, e con esso l'inizio, può cambiare fra mesi vicini,
+    ma lì nessuna estate viene divisa. (Regola rivista dal metodologo il 26/12, dopo la rilettura della PR: la prima formulazione
+    guardava i tre mesi più caldi o la stagione dichiarata.)
   - Un evento appartiene all'anno del suo primo giorno, come fa `mhw_detection.to_annual` per anno solare; un anno è completo quando la
     SST giornaliera ne copre i dodici mesi; la media annuale della risposta è sullo stesso anno. Un anno si chiama con l'anno in cui
     comincia, scritto «2004–05» quando non comincia a gennaio; `analysis.annual.years` indica anni delle ondate.
-  - Le uscite scrivono `year_start_month` e `year_start_basis` («declared» o «derived from the warmest months»), anche in `run.json`
-    (`parameters.heatwave_year`); le note dell'analisi lo dicono quando l'anno non comincia a gennaio.
+  - Le uscite scrivono `year_start_month` e `year_start_basis` («declared» o «derived from the warmest month»), anche in `run.json`
+    (`parameters.heatwave_year`); le note dell'analisi lo dicono quando l'anno non comincia a gennaio, con il mese più caldo e la
+    baseline. Un pannello di un'esecuzione senza questi campi ripiega sull'anno solare.
+  - **Nullo dell'analisi SEA** (`mhw_lag_extra`, solo nel motore): gli spostamenti del nullo stagionale si raggruppano per anno delle
+    ondate (gli eventi di un'estate australe si spostano insieme), e così `null_draws_onto_event_years` e `null_edge_years`;
+    `sea` scrive `year_start_month`. Con l'inizio a gennaio il risultato è identico byte per byte. È una **ricontrollata** su
+    simulazione, non una ricalibrazione (`NULL_WINDOW_YEARS` resta 5): quota di p grezzi < 0.05 senza effetto,
+
+    | Caso | Raggruppamento per anno solare | Per anno delle ondate |
+    |---|---|---|
+    | Sud, con trend | 1.6% | 1.2% |
+    | Sud, senza trend | 1.4% | 1.1% |
+    | Nord (controllo) | 1.2–1.7% | 1.2–1.7% |
+
+    In nessuna replica un ritardo supera BH (misura del metodologo, 26/12).
+  - **Dose termica** (`thermal_legacy`, solo `run_in_study`): gli anni sopra la soglia (`MIN_YEARS_ABOVE` = 2) sono anni delle ondate
+    distinti, quindi un'estate sopra soglia a cavallo del capodanno conta una volta; `years_above_threshold` ne porta le etichette.
+  - Restano come sono: la media annuale dell'indice PC1 nel pannello di `regime_shift` (per anno solare, solo un'immagine), il
+    `mhw_annual.csv` del dataset per anno solare, le etichette fitte sull'asse degli anni.
   - Le stagioni del modello a effetti misti del motore si chiamano con i loro mesi (Dec–Feb, Mar–May, Jun–Aug, Sep–Nov), non
     Winter/Spring/Summer/Autumn; il modello si stima sugli stessi codici di prima e cambiano solo i nomi scritti.
   - Non cambiano `mhw_detection.to_annual`, il `mhw_annual.csv` del dataset, `_season_of` e `FORMULA` di Livorno. Uno studio del nord o

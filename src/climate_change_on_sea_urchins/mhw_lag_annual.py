@@ -253,7 +253,7 @@ def run_in_study(run):
                "not_performed": not_performed, "correction": "Benjamini-Hochberg over the cells tested",
                "adverse_direction": run.response.adverse_direction, "best_signal": None, "robustness": None, "pairs": [],
                "verdict": "no_association_in_the_adverse_direction" if len(grid) else "nothing_tested"}
-    notes = [year_note(start, basis)] if start != 1 else []
+    notes = year_note(run)
     if best is not None:
         lag = int(best["lag_years"])
         rob = robustness(response, annual, best["predictor"], lag, years)

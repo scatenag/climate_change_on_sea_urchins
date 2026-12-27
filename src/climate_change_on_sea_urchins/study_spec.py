@@ -552,8 +552,8 @@ class AnnualSpec(BaseModel):
                                           "every complete year (the daily SST covers it in full) with enough measured months.")
     year_start_month: int | None = Field(
         default=None, ge=1, le=12, description="First calendar month (1-12) of the heatwave year of the annual analyses. "
-        "Absent: January, or July when the warm season (warm_season_months, or the three warmest months of the climatology "
-        "baseline) includes December or January.")
+        "Absent: January, or July when the warmest month of the climatology baseline (monthly means) falls in November to "
+        "April; warm_season_months does not change it.")
     min_response_months: int = Field(default=6, ge=1, le=12, description="Measured months a year of the response needs.")
     max_lag_years: int = Field(default=3, ge=0, le=5, description="Lags 0..max_lag_years are tested.")
 

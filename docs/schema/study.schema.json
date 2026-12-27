@@ -116,7 +116,7 @@
             }
           ],
           "default": null,
-          "description": "First calendar month (1-12) of the heatwave year of the annual analyses. Absent: January, or July when the warm season (warm_season_months, or the three warmest months of the climatology baseline) includes December or January.",
+          "description": "First calendar month (1-12) of the heatwave year of the annual analyses. Absent: January, or July when the warmest month of the climatology baseline (monthly means) falls in November to April; warm_season_months does not change it.",
           "title": "Year Start Month"
         },
         "min_response_months": {

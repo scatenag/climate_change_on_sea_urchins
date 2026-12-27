@@ -60,7 +60,8 @@ def per_year(annual: pd.DataFrame) -> pd.DataFrame:
 
 def read_year_start(out: Path) -> int:
     """The first month of the heatwave year of the run (`run.json`; study_frames.heatwave_year_start)."""
-    return json.loads((out / "run.json").read_text())["parameters"]["heatwave_year"]["year_start_month"]
+    run = json.loads((out / "run.json").read_text()) if (out / "run.json").is_file() else {}
+    return run.get("parameters", {}).get("heatwave_year", {}).get("year_start_month", 1)     # a run before ADR-0026: calendar
 
 
 def read_annual(events: pd.DataFrame, daily: pd.DataFrame | None, start_month: int) -> pd.DataFrame | None:
@@ -127,16 +128,23 @@ def render(out: Path, state) -> None:
     else:
         st.caption(f"Complete years only ({x[0]} to {x[-1]}), each from {calendar.month_name[start]} to "
                    f"{calendar.month_name[start - 1]}, as in the annual analyses; an event is counted in the year it starts.")
-    _rest(events[events["year"].isin(yearly["year"])], start)
+    _rest(events[events["year"].isin(yearly["year"])], start, list(yearly["year"]))
 
 
-def _rest(events: pd.DataFrame, start_month: int) -> None:
+def days_figure(events: pd.DataFrame, years, start_month: int) -> go.Figure:
+    """Heatwave days per year by category, stacked; with `years` (the complete years) a year without a heatwave is a 0 bar."""
     table = days_by_year_and_category(events)
+    if years is not None:
+        table = table.reindex(years, fill_value=0)
     x = year_axis(table.index, start_month)
     fig = go.Figure([go.Bar(x=x, y=table[c], name=c, marker_color=theme.CATEGORY_COLORS[c]) for c in table.columns])
     fig.update_layout(barmode="stack")
     fig.update_yaxes(title_text="heatwave days")
-    theme.show(fig, height=300, title="Heatwave days per year, by category", key="mhw_days_year")
+    return fig
+
+
+def _rest(events: pd.DataFrame, start_month: int, years=None) -> None:
+    theme.show(days_figure(events, years, start_month), height=300, title="Heatwave days per year, by category", key="mhw_days_year")
     fig = go.Figure()
     for cat in CATEGORIES:
         e = events[events["category"] == cat]

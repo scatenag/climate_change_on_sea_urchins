@@ -206,7 +206,8 @@ def _predicted(params, lag, inten, duration, time_index, season_effect) -> float
 #
 # Same composite, null p and model as above, with three changes for any study: a measurement is matched to the calendar
 # month (lag 0 = the month of the peak, never the next one), the null draws the same calendar months of a nearby year, one
-# shift per peak year (a seasonal response and summer heatwaves cannot pass for an effect; see _null_shifts), and the lags are
+# shift per peak year, the heatwave year of the study (ADR-0026: one austral summer moves together; see _null_shifts), so that a
+# seasonal response and summer heatwaves cannot pass for an effect, and the lags are
 # corrected (Benjamini-Hochberg). The model is fitted with the intensity centred at the events' median and the lag at the
 # first month after the event, so its tested terms are the quantities the panel shows. Its predicted curves are for the 10th,
 # 50th and 90th percentile of the events' intensity, averaged over the seasons as often as they occur in the measurements; a
@@ -264,10 +265,11 @@ def _at(axis: np.ndarray, base: int, months) -> np.ndarray:
 
 
 def sea_in_study(full: pd.DataFrame, events: pd.DataFrame, lags: np.ndarray, n_boot: int, seed: int,
-                 alpha: float) -> tuple[pd.DataFrame, dict]:
+                 alpha: float, start_month: int = 1) -> tuple[pd.DataFrame, dict]:
     """The superposed epoch analysis of one study: the composite of the real measurements at the calendar month of each
     peak + lag, against a seasonal null. Only the events with at least one measurement in their window enter (composite and
-    null alike). A lag with fewer than MIN_EVENTS_PER_LAG events is not tested."""
+    null alike). A lag with fewer than MIN_EVENTS_PER_LAG events is not tested. The null moves the events of one heatwave year
+    (from `start_month`; study_frames.heatwave_year_start) together; with 1 it is the calendar year."""
     axis, base = _response_axis(full)
     real = base + np.flatnonzero(~np.isnan(axis))
     first, last = int(real.min()), int(real.max())
@@ -282,7 +284,8 @@ def sea_in_study(full: pd.DataFrame, events: pd.DataFrame, lags: np.ndarray, n_b
     composite = _composite(pd.DataFrame({"lag": np.tile(lags, len(peaks)), RESPONSE_COL: values.ravel()}))
 
     rng = np.random.default_rng(seed)
-    shifts, edge_years = _null_shifts(peaks // 12, first // 12, last // 12, n_boot, rng)
+    hy = lambda month_number: (month_number - (start_month - 1)) // 12      # the heatwave year of a month number
+    shifts, edge_years = _null_shifts(hy(peaks), hy(first), hy(last), n_boot, rng)
     draws = peaks[None, :] + 12 * shifts                       # the same calendar month, another year, the year's events together
     null = _at(axis, base, draws[:, :, None] + lags[None, None, :])
     with np.errstate(all="ignore"), warnings.catch_warnings():
@@ -299,14 +302,14 @@ def sea_in_study(full: pd.DataFrame, events: pd.DataFrame, lags: np.ndarray, n_b
     composite["significant"] = composite["p_bh"] < alpha
     matched = (peaks[:, None] + lags[None, :])[~np.isnan(values)]
     months, counts = np.unique(matched, return_counts=True)
-    peak_years = set((peaks // 12).tolist())
-    onto_events = float(np.isin(draws // 12, list(peak_years)).mean())
+    peak_years = set(hy(peaks).tolist())
+    onto_events = float(np.isin(hy(draws), list(peak_years)).mean())
     info = {"events": int(len(events)), "events_used": int(len(peaks)), "lags": [int(x) for x in lags], "bootstrap": int(n_boot),
             "seed": int(seed), "min_events_per_lag": MIN_EVENTS_PER_LAG, "matching": "calendar month of the peak + lag",
             "null": (f"the same calendar months shifted to another year, up to {NULL_WINDOW_YEARS} years away, the same shift for "
                      "every event of a peak year, the shifts balanced around the year where the record allows it"),
             "null_window_years": NULL_WINDOW_YEARS, "null_edge_years": edge_years,
-            "null_draws_onto_event_years": onto_events,
+            "null_draws_onto_event_years": onto_events, "year_start_month": int(start_month),
             "correction": "Benjamini-Hochberg over the lags tested", "shared_measurements": int((counts > 1).sum()),
             "lags_tested": int(composite["tested"].sum())}
     return composite, info
@@ -440,7 +443,7 @@ def run_in_study(run):
         raise AnalysisNotApplicable(f"it needs at least {MIN_REAL_MONTHS} months with a measurement of the response, and the "
                                     f"study has {len(f.real)}")
     lags = np.arange(-a.sea.lags_before_months, a.max_lag_months + 1)
-    sea, info = sea_in_study(f.full, f.events, lags, a.sea.bootstrap, run.seed, a.alpha)
+    sea, info = sea_in_study(f.full, f.events, lags, a.sea.bootstrap, run.seed, a.alpha, run.year_start[0])
     sea["response_label"] = run.response.label
     predictions, summary = mixed_in_study(post_event_in_study(f.full, f.events, a.max_lag_months), a.max_lag_months, a.alpha)
     summary["sea"] = info

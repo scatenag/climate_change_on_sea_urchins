@@ -50,7 +50,7 @@ PREFIX = "adv_"
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
           "December")
 FROM_CLIMATOLOGY = "From the climatology (the three warmest months of the baseline)"
-FROM_WARM_SEASON = "From the warm season (January, or July when it includes December or January)"
+FROM_WARM_SEASON = "From the climatology (January, or July when the warmest month is November to April)"
 _CAS = re.compile(r"\d{2,7}-\d{2}-\d")
 _FLOAT = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")      # a number as people write it: no "_", no nan or inf
 _INT = re.compile(r"[+-]?\d+")
@@ -133,9 +133,10 @@ OPTIONS: tuple[Option, ...] = (
            "year)", "Give both years or neither.", "int_text", AnnualSpec, "years", index=1, block="mhw_lag_annual"),
     Option(("analysis", "annual", "year_start_month"), "Heatwaves and response", "First month of the year of the yearly analyses",
            "Every yearly analysis counts a year from this month; a heatwave counts in the year it starts, and a year is named "
-           "by the year it starts in (2004–05 when it starts in July). By default the year starts in January, or in July when the warm "
-           "season (the one above, or the three warmest months of the baseline) includes December or January, so that a summer "
-           "across the turn of the year is not split.", "start_month", AnnualSpec, "year_start_month", block="mhw_lag_annual"),
+           "by the year it starts in (2004–05 when it starts in July). By default the year starts in January, or in July when the "
+           "warmest month of the baseline climatology falls in November to April, so that a summer across the turn of the year is "
+           "not split; the warm season above does not change it. At a weakly seasonal tropical site the warmest month, and so "
+           "the start, can flip between neighbouring months, but no summer is split there.", "start_month", AnnualSpec, "year_start_month", block="mhw_lag_annual"),
     Option(("analysis", "annual", "min_response_months"), "Heatwaves and response", "Measured months that make a year of the "
            "response", "A year with fewer measured months is left out, with the reason.", "int", AnnualSpec,
            "min_response_months", block="mhw_lag_annual"),

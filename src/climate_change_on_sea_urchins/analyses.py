@@ -88,9 +88,10 @@ CU_ALKALINITY_NOTE = ("alkalinity estimated from salinity with a Mediterranean r
                       "20 °C and salinity 38, under 0.5 over the range of the carbonate constants); copper bound to organic matter, "
                       "larger near coasts and estuaries, is not modelled")
 # PROVISIONAL (methodologist, 26/12; ADR-0026): the heatwave year of the annual analyses (study_frames.heatwave_year_start).
-NOTE_YEAR = ("it adds up the heatwaves by heatwave year, counting an event in the year it starts: from January, or from July when "
-             "the warm season (declared, or the three warmest months of the baseline) includes December or January; "
-             "analysis.annual.year_start_month overrides it")
+YEAR_RULE = ("from January, or from July when the warmest month of the baseline climatology falls in November to April; the "
+             "advanced option “First month of the year of the yearly analyses” overrides it")
+NOTE_YEAR = "it adds up the heatwaves by heatwave year, counting an event in the year it starts: " + YEAR_RULE
+NOTE_YEAR_SERIES = "its yearly series (heatwaves, means of the variables) are by heatwave year: " + YEAR_RULE
 
 ANALYSES: tuple[Analysis, ...] = (
     Analysis("ccf_sst_anomaly", "Lagged correlation of the SST anomaly with the response (first differences)",
@@ -138,7 +139,7 @@ ANALYSES: tuple[Analysis, ...] = (
              in_command=True),
     Analysis("regime_shift", "Environmental index, breaks of each series and early-warning signals", Needs(heatwaves=True),
              ("regime_shift_changepoints.csv", "regime_shift_stress_index.csv", "regime_shift_summary.json"), module="regime_shift",
-             in_command=True),
+             in_command=True, note=NOTE_YEAR_SERIES),
     Analysis("changepoint", "Change point of the response (autocorrelation-aware QLR)", Needs(),
              ("changepoint_response.json",), module="changepoint", in_command=True),
     Analysis("negative_control", "Stability of the negative controls", Needs(per_trial=True, controls=True),

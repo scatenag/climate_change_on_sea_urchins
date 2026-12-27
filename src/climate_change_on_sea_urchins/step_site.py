@@ -303,8 +303,8 @@ def assumption_notes(lat: float, lon: float) -> list[str]:
         notes.append("This point is outside the Mediterranean products. "
                      + " ".join(f"“{a.label}”: {a.note}." for a in mediterranean))
     if lat < 0 and (named := which("heatwave year")):
-        notes.append(f"This point is in the southern hemisphere: {named} years from July to June when the warmest months "
-                     "include December or January (the results page says which).")
+        notes.append(f"This point is in the southern hemisphere: {named} years from July to June when the warmest month "
+                     "of the baseline falls in November to April (the results page says which).")
     return notes
 
 

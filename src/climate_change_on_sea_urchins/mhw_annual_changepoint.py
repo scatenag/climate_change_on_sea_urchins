@@ -166,7 +166,7 @@ def run_in_study(run):
                "note": ("The years the daily sea-surface temperature covers in full; a year without a heatwave counts 0. "
                         "Both metrics are reported side by side, none is primary; the Bonferroni p is over the two.")}
     (run.out / "mhw_annual_changepoint.json").write_text(json.dumps(summary, indent=2))
-    notes = [year_note(start, basis)] if start != 1 else []
+    notes = year_note(run)
     if missing:
         notes.append(f"{len(missing)} year(s) inside {label} are not complete and are left out: "
                      f"{', '.join(year_label(y, start) for y in missing)}")

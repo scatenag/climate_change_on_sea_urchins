@@ -5,6 +5,7 @@ the case, section 3. The breaks drawn and the distance between them come from th
 (`changepoint_response.json`, `mhw_annual_changepoint.json`), when they ran and are significant."""
 from __future__ import annotations
 
+import calendar
 import json
 from pathlib import Path
 
@@ -82,6 +83,14 @@ def breaks_sentence(table: pd.DataFrame) -> str:
             "independent, which they are not, so these p values are too small.")
 
 
+def year_sentence(start_month: int) -> str:
+    """What a year is on these charts, when it does not start in January."""
+    if start_month == 1:
+        return ""
+    return (f" A year runs from {calendar.month_name[start_month]} to {calendar.month_name[start_month - 1]} and is named by the "
+            "year it starts in.")
+
+
 def _month_x(date: str, start_month: int = 1) -> float:
     """A month on the yearly axis, where (heatwave) year Y spans Y - 0.5 to Y + 0.5: the start of the month."""
     return int(heatwave_year([date], start_month).iloc[0]) - 0.5 + (int(date[5:7]) - start_month) % 12 / 12
@@ -92,7 +101,7 @@ def exposure_figure(summary: dict, response: dict | None = None, heat: dict | No
     autocorrelation when significant, each at the start of the first year or month of the new level."""
     days = summary["annual_heatwaves"].get("heatwave days per year")
     resp = pd.DataFrame(summary["response_monthly"])
-    start = summary["year_start_month"]
+    start = summary.get("year_start_month", 1)             # a run before ADR-0026: calendar years
     if days is None and resp.empty:
         return None
     fig = make_subplots(specs=[[{"secondary_y": True}]])
@@ -166,7 +175,7 @@ def render(out: Path, state: dict) -> None:
     st.markdown(f"*What this shows:* whether the {label} and its environment changed state, and when; an index that sums up "
                 "how the environment moved; and whether the response showed the signs that often come before a tipping point.")
     response, heat = qlr_breaks(out)
-    start = summary["year_start_month"]
+    start = summary.get("year_start_month", 1)             # a run before ADR-0026: calendar years
     metrics = headline_metrics(summary, break_distance(response, heat, start))
     if metrics:
         for c, (name, value) in zip(st.columns(len(metrics)), metrics):
@@ -184,7 +193,7 @@ def render(out: Path, state: dict) -> None:
                    "test that allows for autocorrelation finds it significant (heatwaves in dark red, response in blue), at the "
                    "start of the first year or month of the new level. Two breaks close in time do not show that one caused the "
                    "other; and with a fixed climatology a warming sea produces more heatwave days, so a break here can be a trend "
-                   "read as a step.")
+                   "read as a step." + year_sentence(start))
 
     if summary["multifactorial_stress_index"] is not None:
         ix = summary["multifactorial_stress_index"]
