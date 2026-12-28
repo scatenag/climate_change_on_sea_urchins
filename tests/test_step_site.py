@@ -120,6 +120,13 @@ def _ctx(at):
     return at.session_state[app_entry.CONTEXT_KEY]
 
 
+def _preview_series(at):
+    """How many series the step-1 preview draws: one Plotly chart of small multiples, one trace each."""
+    charts = at.get("plotly_chart")
+    assert len(charts) == 1 and not at.get("arrow_vega_lite_chart")
+    return len(json.loads(charts[0].proto.spec)["data"])
+
+
 def _regional_only(monkeypatch, *ids):
     """The entries with their own (Mediterranean) product only: since ADR-0026 a point outside it takes the global one
     (tests/test_step_site_world.py), and the refusals of a point no product covers are shown this way."""
@@ -636,13 +643,13 @@ def test_a_chosen_variable_is_downloaded_with_the_temperature_in_the_same_submit
     done = _ctx(at).data["step1"]["variables"]["ph_monthly"]
     assert done["n_months"] == len(ph) and done["start"] == "2003-01-01" and done["missing_months"] == 0
     assert f"{len(ph)} months of {PH_LABEL}" in " ".join(e.value for e in at.success)
-    assert len(at.get("vega_lite_chart")) == 2                                                # the temperature and the pH
+    assert _preview_series(at) == 2                                                          # the temperature and the pH
 
 
 def test_without_a_choice_nothing_but_the_temperature_is_downloaded(two_kinds):
     at = _submit(_fill(_open()))
     assert sorted(p.name for p in (_ctx(at).workdir / "inputs").iterdir()) == ["sst_daily.csv", "sst_daily.manifest.json"]
-    assert _ctx(at).data["step1"]["variables"] == {} and len(at.get("vega_lite_chart")) == 1
+    assert _ctx(at).data["step1"]["variables"] == {} and _preview_series(at) == 1
 
 
 def test_the_credentials_reach_every_download_of_the_submit_and_are_nowhere_after_it(two_kinds, capsys, caplog):
@@ -715,7 +722,7 @@ def test_two_chosen_variables_are_downloaded_in_the_same_submit_in_the_catalogue
     inputs = _ctx(at).workdir / "inputs"
     assert sorted(p.name for p in inputs.iterdir()) == ["ph_monthly.csv", "ph_monthly.manifest.json", "salinity_monthly.csv",
                                                         "salinity_monthly.manifest.json", "sst_daily.csv", "sst_daily.manifest.json"]
-    assert list(_ctx(at).data["step1"]["variables"]) == ["ph_monthly", "salinity_monthly"] and len(at.get("vega_lite_chart")) == 3
+    assert list(_ctx(at).data["step1"]["variables"]) == ["ph_monthly", "salinity_monthly"] and _preview_series(at) == 3
     assert set(two_kinds.credentials_seen) == {(USER, PASSWORD)}
 
 

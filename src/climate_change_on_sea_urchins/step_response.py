@@ -28,6 +28,7 @@ import streamlit as st
 import yaml
 
 from . import RERUN_LOCK, chrome, dataset_builder, demo, demo_real, known_truth, response_csv, step_advanced, step_run, step_site
+from .panels import theme
 from .study_spec import StudySpec, StudySpecError, load_study
 
 SOURCE_UPLOAD = "Upload a CSV file"
@@ -384,7 +385,7 @@ def _render_upload(ctx, step1: dict):
     except (StudySpecError, ValueError) as e:
         _problem(str(e), "The answers do not make a valid study:")
         return key
-    ctx.data["step2"] = {"kind": "csv", "answers_key": key, "label": a["label"].strip(), "truth": None,
+    ctx.data["step2"] = {"kind": "csv", "answers_key": key, "label": a["label"].strip(), "unit": a["unit"].strip(), "truth": None,
                          "series": result.series, "text": None, "notes": result.notes}
     ctx.label = a["label"].strip()
     return key
@@ -421,8 +422,15 @@ def _show_study(ctx, step1: dict, current_key) -> None:
         else:
             st.success(f"The study is ready: {head} {pairs} pairs of consecutive months inside the temperature period. "
                        "Next: step 3 (run the study).")
-        st.line_chart(s.set_index("Datetime")["value"], height=200)
+        preview = s.set_index("Datetime")["value"].rename("response")
+        theme.show(theme.small_multiples([preview], [theme.with_unit(done["label"], done.get("unit"))]), height=240,
+                   key="s2_preview")
     st.download_button("Download study.yaml", (folder / "study.yaml").read_bytes(), file_name="study.yaml", mime="text/yaml")
+
+
+def source_index(sources: list[str]) -> int | None:
+    """The choice of source selected at first: the only one when there is one, none of two (the user picks)."""
+    return 0 if len(sources) == 1 else None
 
 
 def render(ctx) -> None:
@@ -442,7 +450,7 @@ def render(ctx) -> None:
         sources = [SOURCE_TEST]
     elif demo_real.is_real(ctx):                  # real data: the user's own file makes sense here, and the test series too
         st.info(demo_real.reminder(), icon="🌊")
-    source = st.radio("Where does the response series come from?", sources, index=None, key="s2_source")
+    source = st.radio("Where does the response series come from?", sources, index=source_index(sources), key="s2_source")
     key = None
     if source == SOURCE_UPLOAD:
         if demo_real.is_real(ctx):                # the environment is that site's: measurements of another site would not fit

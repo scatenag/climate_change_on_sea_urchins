@@ -236,7 +236,7 @@ def step_label(step: str | None) -> str:
     if step and step.startswith(ANALYSIS_STEP):
         analysis_id = step[len(ANALYSIS_STEP):]
         known = {a.id: a.label for a in analyses.ANALYSES}
-        return "running: " + known.get(analysis_id, analysis_id)
+        return known.get(analysis_id, analysis_id)
     return STEP_NAMES.get(step, step or "start")
 
 
@@ -351,7 +351,7 @@ def describe_result(ccf: pd.DataFrame, run: dict) -> str:
     for r in sig[lag_panel.echo_state(sig) == "kept"].itertuples():
         way = "toward the adverse direction" if r.r_toward_adverse > 0 else "away from the adverse direction"
         parts.append(f"lag {int(r.lag)} (r = {r.spearman_r:+.2f}, after a rise of the anomaly the response moves {way}, "
-                     f"p corrected = {r.p_bh:.3g}, {int(r.n)} pairs)")
+                     f"p corrected {theme.fmt_p(r.p_bh)}, {int(r.n)} pairs)")
     text = head + f" Passing the Benjamini-Hochberg correction (p corrected < {alpha:g}): " + "; ".join(parts) + "."
     echoes = echo_sentence(sig, alpha)
     return text + (" " + echoes if echoes else "")
@@ -363,8 +363,8 @@ def describe_verdict(verdict: dict) -> str:
     others = [lag for lag in verdict["lags_significant_after_bh"] if lag != k]
     echo_of = {e["lag"]: e["echo_of"] for e in verdict.get("probable_echoes", []) if e["lag"] in others}
     if verdict["recovered"]:
-        text = (f"The known lag was FOUND: the largest |r| is at lag {verdict['top_lag']} = {k}, with the expected sign "
-                f"(r toward adverse = {verdict['r_toward_adverse_at_lag']:+.2f}) and corrected p = {verdict['p_bh_at_lag']:.2g}.")
+        text = (f"The known lag was FOUND: the largest |r| is at lag {k}, the known lag, with the expected sign "
+                f"(r toward adverse = {verdict['r_toward_adverse_at_lag']:+.2f}) and corrected p {theme.fmt_p(verdict['p_bh_at_lag'])}.")
     else:
         top, r_adv, p = verdict["top_lag"], verdict["r_toward_adverse_at_lag"], verdict["p_bh_at_lag"]
         if top is None or p is None:
@@ -399,10 +399,11 @@ def describe_verdict(verdict: dict) -> str:
 
 def ccf_figure(ccf: pd.DataFrame, alpha: float = 0.05, *, adverse_direction: str | None = None,
                known_lag: int | None = None) -> go.Figure:
-    """Spearman r by lag: the lags that pass the Benjamini-Hochberg correction in the app's colour and marked with a tick (not by
-    colour alone), those that pass and are marked as a probable echo of a stronger lag apart, lighter and marked "≈", with the lag
-    they echo in the hover, and those whose partial could not be computed marked "?"; the others in grey; a lag not tested has no bar (the table says why). The y axis says which side of 0
-    goes toward the declared adverse direction; for a test series, a dashed line marks the lag it was generated with."""
+    """Spearman r by lag, with the key of the theme (`theme.key_caption`): the lags that pass the Benjamini-Hochberg correction
+    saturated and marked ★ (not by colour alone), those that pass and are marked as a probable echo of a stronger lag lighter and
+    marked ≈, with the lag they echo in the hover, those whose partial could not be computed lighter and marked ?; the others in
+    grey; a lag not tested has no bar (the table says why). The y axis says which side of 0 goes toward the declared adverse
+    direction; for a test series, a dashed line marks the lag it was generated with."""
     tested = ccf[ccf["p_value"].notna()].copy()
     state = lag_panel.echo_state(tested)
     tested["echo_lag"] = tested["echo_of"] if "echo_of" in tested.columns else pd.NA
@@ -410,12 +411,13 @@ def ccf_figure(ccf: pd.DataFrame, alpha: float = 0.05, *, adverse_direction: str
     hover = "lag %{x}: r = %{y:+.2f}, p corrected = %{customdata[0]:.3g}, %{customdata[1]} pairs"
     fig = go.Figure()
     for name, color, mark, rows, extra in (
-            (f"✓ passes the Benjamini-Hochberg correction (p corrected < {alpha:g})", theme.OCEAN, "✓", tested[up & (state == "kept")], ""),
-            ("passes, probable echo of a stronger lag", theme.OCEAN_LIGHT, lag_panel.ECHO, tested[up & (state == "echo")],
+            (f"{theme.STAR} passes the Benjamini-Hochberg correction (p corrected < {alpha:g})", theme.PASS, theme.STAR,
+             tested[up & (state == "kept")], ""),
+            (f"{theme.ECHO} passes, probable echo of a stronger lag", theme.PASS_LIGHT, theme.ECHO, tested[up & (state == "echo")],
              "<br>probable echo of lag %{customdata[2]}"),
-            ("passes, partial correlation could not be computed", theme.OCEAN_LIGHT, lag_panel.UNCHECKED,
+            (f"{theme.UNCHECKED} passes, partial correlation could not be computed", theme.PASS_LIGHT, theme.UNCHECKED,
              tested[up & (state == "not checked")], "<br>partial correlation could not be computed"),
-            ("does not pass it", theme.MUTED, None, tested[~up], "")):
+            ("does not pass it", theme.NOT_PASS, None, tested[~up], "")):
         if len(rows):
             fig.add_bar(x=rows["lag"], y=rows["spearman_r"], name=name, marker_color=color,
                         text=[mark] * len(rows) if mark else None, textposition="outside",
@@ -451,14 +453,20 @@ RESULT_HELP = {
 }
 
 
+NOT_TESTED = "— (too few pairs)"
+
+
 def result_table(ccf: pd.DataFrame) -> pd.DataFrame:
-    """The table of step 3: one row per lag, with the echo mark in words."""
+    """The table of step 3: one row per lag, with the echo mark in words and the p values as text (`theme.p_text`); a lag that was
+    not tested says why."""
     state = lag_panel.echo_state(ccf)
     echo_of = ccf["echo_of"] if "echo_of" in ccf.columns else pd.Series(pd.NA, index=ccf.index)
     words = [f"probable echo of lag {int(e)}" if st_ == "echo" else
              "not checked: partial correlation could not be computed" if st_ == "not checked" else "" for e, st_ in zip(echo_of, state)]
     table = ccf.rename(columns={"n": "pairs", "spearman_r": "r", "r_toward_adverse": "r toward adverse", "p_value": "p",
                                 "p_bh": "p corrected"}).assign(**{"echo of": words})
+    for c in ("p", "p corrected"):
+        table[c] = [theme.p_text(v) if pd.notna(v) else NOT_TESTED for v in table[c]]
     return table[["lag", "pairs", "r", "r toward adverse", "p", "p corrected", "echo of"]]
 
 
@@ -482,13 +490,12 @@ def _show_result(ctx) -> None:
         st.info(describe_verdict(verdict) + " (The response of this study was generated with that lag.)")
     p = run["parameters"]
     st.caption("Spearman r between the first difference of the temperature anomaly k months earlier and of the response, by lag.")
-    fig = theme.style(ccf_figure(ccf, run_alpha(run), adverse_direction=p.get("adverse_direction"), known_lag=known_lag),
-                      height=320)
-    fig.update_layout(margin=dict(t=80))                  # room for the legend and the known lag's label above the bars
-    st.plotly_chart(fig, use_container_width=True, key="s3_ccf",
-                    config={"displaylogo": False, "toImageButtonOptions": {"format": "png", "scale": 2}})
+    theme.show(ccf_figure(ccf, run_alpha(run), adverse_direction=p.get("adverse_direction"), known_lag=known_lag), height=340,
+               key="s3_ccf")
+    st.caption(theme.key_caption())
     st.dataframe(result_table(ccf), hide_index=True,
-                 column_config={c: st.column_config.Column(help=h) for c, h in RESULT_HELP.items()})
+                 column_config={c: (st.column_config.NumberColumn(help=h, format="%+.2f") if c.startswith("r") else
+                                    st.column_config.Column(help=h)) for c, h in RESULT_HELP.items()})
     st.caption(f"Driver: {p['driver']} against the climatology {p['climatology_baseline'][0]}–{p['climatology_baseline'][1]}; "
                f"response: `{p['response_label']}` (adverse direction: {p['adverse_direction']}); lags 0 to {p['max_lag_months']}; "
                f"transform: {p['transform']}; pairs: {p['pairs']}; correction: {p['correction']}.")
@@ -509,7 +516,7 @@ def _show_result(ctx) -> None:
     st.divider()
     st.markdown("**All the analyses of this tool**")
     st.caption(analyses_caption(states))
-    st.dataframe(analyses_table(states), hide_index=True)
+    st.table(analyses_table(states).set_index("analysis"))
     st.markdown("**What this result is, and is not**")
     for line in limits(run):
         st.markdown(f"- {line}")

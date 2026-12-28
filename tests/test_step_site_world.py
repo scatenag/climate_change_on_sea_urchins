@@ -158,8 +158,8 @@ def test_a_monthly_variable_of_a_pacific_site_is_read_and_started_on_its_global_
 
 
 def _table(at):
-    [table] = [d.value for d in at.dataframe if "Source" in d.value.columns]
-    return table.set_index("Variable")
+    [table] = [t.value for t in at.table if "Source" in t.value.columns]           # a table that wraps its text (UX review)
+    return table
 
 
 def test_the_sources_of_a_point_are_a_table_in_words_with_the_period_and_the_ids_in_an_expander(world):

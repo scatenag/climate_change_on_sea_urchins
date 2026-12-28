@@ -43,6 +43,7 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 from . import RERUN_LOCK, analyses, baseline, catalog, chrome, dataset_builder, demo, demo_real, download, step_run
+from .panels import theme
 from .study_spec import AnalysisSpec, SiteSpec
 
 CATALOG_ID = "sst_daily"
@@ -389,6 +390,17 @@ def build_view(csv_path, baseline_years: tuple[int, int]) -> dict:
             "excluded": ds.coverage["temperature"]["incomplete_months"]}
 
 
+def events_table(events: pd.DataFrame) -> pd.DataFrame:
+    """The heatwaves of step 1 as a reader sees them: dates without a time, plain names, the unit of the temperature from the
+    catalogue."""
+    unit = theme.unit_text(catalog.get(CATALOG_ID).unit_analysis)
+    return pd.DataFrame({"start": pd.to_datetime(events["start_date"]).dt.strftime("%Y-%m-%d").to_numpy(),
+                         "end": pd.to_datetime(events["end_date"]).dt.strftime("%Y-%m-%d").to_numpy(),
+                         "duration (days)": events["duration_days"].astype(int).to_numpy(),
+                         f"peak ({unit} above the threshold)": events["intensity_max"].round(2).to_numpy(),
+                         "category": events["category"].to_numpy()})
+
+
 def _safe_message(error: Exception, credentials: download.Credentials) -> str:
     text = str(error) if isinstance(error, download.DownloadError) else f"Unexpected error ({type(error).__name__}): {error}"
     return download._mask(text, credentials)
@@ -519,14 +531,18 @@ def _show_result(ctx, current_key) -> None:
                f"({done['missing_days']} days without a value){where(done)}.")
     if done["start_note"]:
         st.info(done["start_note"])
-    st.line_chart(view["sst"].set_index("Datetime")["Temperature"], height=220)
-    for v in done.get("variables", {}).values():
-        series = pd.read_csv(v["csv"], parse_dates=["Datetime"])
+    sst = catalog.get(CATALOG_ID)
+    series = [view["sst"].set_index("Datetime")["Temperature"]]
+    titles = [theme.with_unit(sst.label, sst.unit_analysis)]
+    for catalog_id, v in done.get("variables", {}).items():
+        frame = pd.read_csv(v["csv"], parse_dates=["Datetime"])
         st.success(f"{v['n_months']} months of {v['label']}, {v['start']} to {v['end']}, {how(v['seconds'])} "
                    f"({v['missing_months']} months without a value){where(v)}.")
         if v.get("note"):
             st.info(v["note"])
-        st.line_chart(series.set_index("Datetime")[v["column"]], height=180)
+        series.append(frame.set_index("Datetime")[v["column"]])
+        titles.append(theme.with_unit(v["label"], catalog.get(catalog_id).unit_analysis))
+    theme.show(theme.small_multiples(series, titles), height=60 + 160 * len(series), key="s1_preview")
     if view["error"]:
         st.error(f"The heatwaves cannot be detected on this series: {view['error']}")
         return
@@ -540,7 +556,7 @@ def _show_result(ctx, current_key) -> None:
              "(ADR-0014).")
     if view["top"] is not None:
         st.caption("The ten most intense events.")
-        st.dataframe(view["top"], hide_index=True)
+        st.dataframe(events_table(view["top"]), hide_index=True)
     excluded = view["excluded"]
     if excluded:
         st.caption(f"{len(excluded)} month(s) with a missing day have no monthly temperature: "
@@ -638,7 +654,7 @@ def render(ctx) -> None:
         return
     if table is not None:
         st.markdown("**Where the data of this point come from**")
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        st.table(table.set_index("Variable"))
         st.caption(NRT_NOTE)
         with st.expander("Products, datasets and what each value is"):
             st.markdown("\n".join(f"- {line}" for line in details))
