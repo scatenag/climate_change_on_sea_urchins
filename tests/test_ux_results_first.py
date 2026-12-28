@@ -390,8 +390,10 @@ def test_a_section_of_several_analyses_folds_each_under_what_its_card_says_the_f
     folded = [e for e in at.expander if e.label in labels]
     assert [e.label for e in folded] == labels and len(labels) > 1
     assert folded[0].proto.expanded and not any(e.proto.expanded for e in folded[1:])
-    for label, state in zip(labels, entries):
-        assert label == f"**{state['label']}** — " + panels.count_line(panels.glance_of(state["id"], out))
+    for label, state in zip(labels, entries):     # an analysis that is off (the DLNM without R, as on CI) says so instead
+        tail = panels.count_line(panels.glance_of(state["id"], out)) if state["status"] == "runs" else "off for this study"
+        assert label == f"**{state['label']}** — " + tail
+    assert any(state["status"] == "runs" for state in entries[1:])
 
 
 # --- B5: the notes, by the kind each one is written with ------------------------------------------------------------------
