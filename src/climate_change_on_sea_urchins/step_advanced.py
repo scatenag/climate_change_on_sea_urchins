@@ -50,6 +50,7 @@ PREFIX = "adv_"
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
           "December")
 FROM_CLIMATOLOGY = "From the climatology (the three warmest months of the baseline)"
+FROM_WARM_SEASON = "From the climatology (January, or July when the warmest month is November to April)"
 _CAS = re.compile(r"\d{2,7}-\d{2}-\d")
 _FLOAT = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")      # a number as people write it: no "_", no nan or inf
 _INT = re.compile(r"[+-]?\d+")
@@ -64,7 +65,7 @@ class Option:
     section: str               # GENERAL or a section of the results page (panels.SECTIONS)
     label: str
     help: str
-    kind: str                  # int float choice text number_text int_text numbers ints multiselect season checkbox
+    kind: str                  # int float choice text number_text int_text numbers ints multiselect season start_month checkbox
     model: type | None = None  # the pydantic model whose field gives the default and the range
     field: str | None = None
     index: int | None = None   # one element of a list field
@@ -130,6 +131,12 @@ OPTIONS: tuple[Option, ...] = (
            "both years or neither.", "int_text", AnnualSpec, "years", index=0, block="mhw_lag_annual"),
     Option(("analysis", "annual", "years", 1), "Heatwaves and response", "Last year of the yearly analyses (empty: every complete "
            "year)", "Give both years or neither.", "int_text", AnnualSpec, "years", index=1, block="mhw_lag_annual"),
+    Option(("analysis", "annual", "year_start_month"), "Heatwaves and response", "First month of the year of the yearly analyses",
+           "Every yearly analysis counts a year from this month; a heatwave counts in the year it starts, and a year is named "
+           "by the year it starts in (2004–05 when it starts in July). By default the year starts in January, or in July when the "
+           "warmest month of the baseline climatology falls in November to April, so that a summer across the turn of the year is "
+           "not split; the warm season above does not change it. At a weakly seasonal tropical site the warmest month, and so "
+           "the start, can flip between neighbouring months, but no summer is split there.", "start_month", AnnualSpec, "year_start_month", block="mhw_lag_annual"),
     Option(("analysis", "annual", "min_response_months"), "Heatwaves and response", "Measured months that make a year of the "
            "response", "A year with fewer measured months is left out, with the reason.", "int", AnnualSpec,
            "min_response_months", block="mhw_lag_annual"),
@@ -297,7 +304,7 @@ def accepted(opt: Option) -> str:
 
 
 def _words(opt: Option, value) -> str:
-    if opt.kind in ("choice", "season", "presmooth"):
+    if opt.kind in ("choice", "season", "start_month", "presmooth"):
         return _to_widget(opt, value)
     if opt.kind == "checkbox":
         return "on" if value else "off"
@@ -342,6 +349,8 @@ def _options_words(opt: Option) -> list[str]:
         return list(opt.choices.values())
     if opt.kind == "season":
         return [FROM_CLIMATOLOGY] + [", ".join(MONTHS[(m - 1 + k) % 12] for k in range(3)) for m in range(1, 13)]
+    if opt.kind == "start_month":
+        return [FROM_WARM_SEASON, *MONTHS]
     if opt.kind == "presmooth":
         return ["None" if v is None else f"{v} months" for v in _presmooth_choices()]
     raise ValueError(opt.kind)
@@ -354,6 +363,8 @@ def _to_widget(opt: Option, value):
         return opt.choices[value]
     if k == "season":
         return _options_words(opt)[0 if value is None else value[0]]
+    if k == "start_month":
+        return _options_words(opt)[0 if value is None else value]
     if k == "presmooth":
         return _options_words(opt)[_presmooth_choices().index(value)]
     if k in ("text", "number_text", "int_text"):
@@ -375,6 +386,9 @@ def _from_widget(opt: Option, w):
     if k == "season":
         i = _options_words(opt).index(w)
         return None if i == 0 else [(i - 1 + j) % 12 + 1 for j in range(3)]
+    if k == "start_month":
+        i = _options_words(opt).index(w)
+        return None if i == 0 else i
     if k == "presmooth":
         return _presmooth_choices()[_options_words(opt).index(w)]
     if k == "text":
@@ -592,7 +606,7 @@ def _widget(opt: Option, stored: dict, disabled: bool, choices=None, starting: d
         return st.number_input(label, step=1, key=key, help=helptext, disabled=disabled)
     if k == "float":
         return st.number_input(label, step=0.01, format="%.3f", key=key, help=helptext, disabled=disabled)
-    if k in ("choice", "season", "presmooth"):
+    if k in ("choice", "season", "start_month", "presmooth"):
         return st.selectbox(label, _options_words(opt), key=key, help=helptext, disabled=disabled)
     if k == "multiselect":
         options = list(choices or [])

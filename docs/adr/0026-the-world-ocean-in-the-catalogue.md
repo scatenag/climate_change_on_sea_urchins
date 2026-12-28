@@ -81,16 +81,47 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   prodotto comincia dopo il primo anno della baseline (il globale nel 1993) lo dice nella sua frase: i mesi prima resteranno senza
   valore, come già diceva la nota del download; nulla si accorcia in silenzio.
 - **PROVVISORIA: cosa le analisi assumono e un sito del mondo può non rispettare** si dice al passo 1, dalle note del registro
-  (`analyses.py`, ADR-0020): fuori dal Mediterraneo la nota della speciazione del rame (sotto); nell'emisfero sud:
-  - l'analisi SEA ed effetti misti chiama le stagioni come nell'emisfero nord; nel motore generico la stagione è un fattore di quattro
-    livelli su cui la previsione fa la media, quindi a sud cambiano solo i **nomi** (il suo «Summer» è l'inverno australe);
-  - le metriche annuali delle ondate contro la risposta (`mhw_lag_annual`) e il cambiamento d'anno della serie annuale delle ondate
-    (`mhw_annual_changepoint`) sommano le ondate per **anno solare** (gennaio–dicembre), che nell'emisfero sud divide l'estate fra due
-    anni;
-  - la batteria di robustezza, dopo F1, prende i tre mesi più caldi della climatologia della baseline: non dipende dall'emisfero.
+  (`analyses.py`, ADR-0020): fuori dal Mediterraneo la nota della speciazione del rame (sotto); nell'emisfero sud, le analisi annuali,
+  il cui anno può cominciare a luglio (sotto). La frase si costruisce dalle note del registro, e segue i loro cambiamenti. La batteria
+  di robustezza, dopo F1, prende i tre mesi più caldi della climatologia della baseline: non dipende dall'emisfero.
+- **PROVVISORIA (decisa dal metodologo il 26/12): l'anno delle ondate e i nomi delle stagioni**, solo nel motore generico; sostituisce
+  il punto che restava aperto (le analisi per anno solare e le stagioni dell'emisfero nord, dette a un sito del sud).
+  - Le analisi annuali del motore (`mhw_lag_annual`, `mhw_annual_changepoint`, le serie annuali delle ondate e le medie annuali delle
+    variabili di `regime_shift`, i grafici per anno del pannello delle ondate, la dose termica) usano un **anno delle ondate**: comincia
+    a luglio se il singolo mese più caldo della climatologia mensile della baseline (la stessa di `mhw_robustness.warmest_months`)
+    cade fra novembre e aprile, a gennaio altrimenti; a parità, il primo mese. Una stagione calda dichiarata
+    (`analysis.mhw_lags.warm_season_months`) non sposta l'inizio: lo spostano solo la climatologia o il campo facoltativo
+    `analysis.annual.year_start_month` (1–12), che sostituisce la regola (nell'app, l'opzione avanzata «First month of the year of
+    the yearly analyses»). In un sito tropicale poco stagionale il mese più caldo, e con esso l'inizio, può cambiare fra mesi vicini,
+    ma lì nessuna estate viene divisa. (Regola rivista dal metodologo il 26/12, dopo la rilettura della PR: la prima formulazione
+    guardava i tre mesi più caldi o la stagione dichiarata.)
+  - Un evento appartiene all'anno del suo primo giorno, come fa `mhw_detection.to_annual` per anno solare; un anno è completo quando la
+    SST giornaliera ne copre i dodici mesi; la media annuale della risposta è sullo stesso anno. Un anno si chiama con l'anno in cui
+    comincia, scritto «2004–05» quando non comincia a gennaio; `analysis.annual.years` indica anni delle ondate.
+  - Le uscite scrivono `year_start_month` e `year_start_basis` («declared» o «derived from the warmest month»), anche in `run.json`
+    (`parameters.heatwave_year`); le note dell'analisi lo dicono quando l'anno non comincia a gennaio, con il mese più caldo e la
+    baseline. Un pannello di un'esecuzione senza questi campi ripiega sull'anno solare.
+  - **Nullo dell'analisi SEA** (`mhw_lag_extra`, solo nel motore): gli spostamenti del nullo stagionale si raggruppano per anno delle
+    ondate (gli eventi di un'estate australe si spostano insieme), e così `null_draws_onto_event_years` e `null_edge_years`;
+    `sea` scrive `year_start_month`. Con l'inizio a gennaio il risultato è identico byte per byte. È una **ricontrollata** su
+    simulazione, non una ricalibrazione (`NULL_WINDOW_YEARS` resta 5): quota di p grezzi < 0.05 senza effetto,
 
-  La frase si costruisce dalle note del registro, e segue i loro cambiamenti. **Aperto per il proprietario:** le analisi non
-  cambiano; se spegnerle, adattarle (per esempio un anno da luglio a giugno a sud) o lasciarle così lo decide lui.
+    | Caso | Raggruppamento per anno solare | Per anno delle ondate |
+    |---|---|---|
+    | Sud, con trend | 1.6% | 1.2% |
+    | Sud, senza trend | 1.4% | 1.1% |
+    | Nord (controllo) | 1.2–1.7% | 1.2–1.7% |
+
+    In nessuna replica un ritardo supera BH (misura del metodologo, 26/12).
+  - **Dose termica** (`thermal_legacy`, solo `run_in_study`): gli anni sopra la soglia (`MIN_YEARS_ABOVE` = 2) sono anni delle ondate
+    distinti, quindi un'estate sopra soglia a cavallo del capodanno conta una volta; `years_above_threshold` ne porta le etichette.
+  - Restano come sono: la media annuale dell'indice PC1 nel pannello di `regime_shift` (per anno solare, solo un'immagine), il
+    `mhw_annual.csv` del dataset per anno solare, le etichette fitte sull'asse degli anni.
+  - Le stagioni del modello a effetti misti del motore si chiamano con i loro mesi (Dec–Feb, Mar–May, Jun–Aug, Sep–Nov), non
+    Winter/Spring/Summer/Autumn; il modello si stima sugli stessi codici di prima e cambiano solo i nomi scritti.
+  - Non cambiano `mhw_detection.to_annual`, il `mhw_annual.csv` del dataset, `_season_of` e `FORMULA` di Livorno. Uno studio del nord o
+    del Mediterraneo ha gli stessi numeri di prima (verificato su quattro studi sintetici: ogni CSV identico byte per byte, ogni JSON
+    identico tolti i campi aggiunti e i nomi delle stagioni). Nessun numero di Livorno cambia (golden master).
 - **PROVVISORIA (metodologo, 26/12): la speciazione del rame è ammessa ovunque**, alle condizioni di MILESTONE-M1 §6, che non
   cambiano (costanti di Lueker per salinità 19–43 e temperatura 2–35 °C, prove in acqua naturale del sito, …); l'alcalinità non la
   blocca. La nota del registro, l'avviso del passo 1 e i limiti del pannello dicono: alcalinità stimata dalla salinità con il
@@ -122,7 +153,8 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   Mediterraneo: un sito può avere variabili da prodotti diversi (per esempio a ovest di −5.54° la fisica mediterranea e la
   biogeochimica globale), e la pagina lo dice variabile per variabile.
 - Le scelte del codice fatte per il Mediterraneo restano finché il proprietario non decide (rapporto mediterraneo dell'alcalinità
-  della speciazione, stagioni e anni solari dell'emisfero nord, il cui adattamento sarà una PR a sé): sono dette all'utente.
+  della speciazione): sono dette all'utente. Stagioni e anni dell'emisfero nord sono sostituiti dall'anno delle ondate e dai nomi
+  per mesi (sopra, PROVVISORIA).
 - Per i prodotti globali **non c'è ancora una verifica sul servizio vero**: la danno i casi nuovi di `verify_download.yml`.
 - Il dataset analysis-forecast OSTIA e quelli globali non sono usati (come per il Mediterraneo); il ritiro di versioni (#88) li
   riguarderà allo stesso modo.

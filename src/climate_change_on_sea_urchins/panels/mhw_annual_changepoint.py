@@ -2,6 +2,7 @@
 `mhw_annual_changepoint.json`."""
 from __future__ import annotations
 
+import calendar
 import json
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from ..study_frames import year_label
 from . import theme
 
 SECTION = "Marine heatwaves"
@@ -17,19 +19,22 @@ NAMES = {"total_mhw_days_only": "heatwave days per year",
 BAND = "rgba(231, 111, 81, 0.15)"
 
 
-def summary(v: dict) -> str:
-    """The sentence of one metric, from its values. A break that is not significant is not given as a result."""
-    name = NAMES[v["metric"]]
+def summary(v: dict, start_month: int = 1) -> str:
+    """The sentence of one metric, from its values. A break that is not significant is not given as a result. Years are
+    heatwave years, written as `study_frames.year_label` does."""
+    name, y = NAMES[v["metric"]], lambda year: year_label(year, start_month)
     if v["significant"]:
         before = v["years"][v["years"].index(v["break_year"]) - 1]
-        return (f"{name.capitalize()}: a change of level after {before}, first year of the new level {v['break_year']} "
-                f"(90% interval {v['ci90_lo_year']}–{v['ci90_hi_year']}); p {theme.fmt_p(v['bootstrap_p'])} with {v['B']} bootstrap draws, "
+        span = (f"{v['ci90_lo_year']}–{v['ci90_hi_year']}" if start_month == 1 else
+                f"{y(v['ci90_lo_year'])} to {y(v['ci90_hi_year'])}")
+        return (f"{name.capitalize()}: a change of level after {y(before)}, first year of the new level {y(v['break_year'])} "
+                f"(90% interval {span}); p {theme.fmt_p(v['bootstrap_p'])} with {v['B']} bootstrap draws, "
                 f"{theme.p_text(v['p_bonferroni'])} after Bonferroni over the two metrics.")
     return (f"{name.capitalize()}: no significant change of level (p {theme.fmt_p(v['bootstrap_p'])} with {v['B']} bootstrap draws, "
             f"significance level {v['alpha']:g}).")
 
 
-def figure(v: dict) -> go.Figure:
+def figure(v: dict, start_month: int = 1) -> go.Figure:
     days = v["metric"] == "total_mhw_days_only"
     trace = (go.Bar(x=v["years"], y=v["values"], marker_color=theme.HEAT, name=NAMES[v["metric"]]) if days else
              go.Scatter(x=v["years"], y=v["values"], mode="lines+markers", line=dict(color=theme.HEAT_DARK, width=2), name=NAMES[v["metric"]]))
@@ -47,6 +52,8 @@ def figure(v: dict) -> go.Figure:
             fig.add_trace(go.Scatter(x=[ys[0] - 0.4, ys[-1] + 0.4], y=[m, m], mode="lines", showlegend=False,
                                      line=dict(color=theme.DEEP, width=2.5)))
     fig.update_yaxes(title_text="days" if days else "z-score")
+    if start_month != 1:
+        fig.update_xaxes(tickvals=v["years"], ticktext=[year_label(y, start_month) for y in v["years"]])
     return fig
 
 
@@ -63,14 +70,20 @@ def values_row(v: dict) -> dict:
 
 def years_caption(res: dict) -> str:
     """Which years the series has, from the file: every year the daily SST covers in full, and the ones left out."""
+    start = res.get("year_start_month", 1)                 # a run before ADR-0026: calendar years
+    y = lambda year: year_label(year, start)
     lo, hi = res["years"]
     left = res["years_left_out"]
     declared = res.get("declared_years")
-    within = f", within the years the study declares ({declared[0]}–{declared[1]})" if declared else ""
-    text = (f"How to read it: every year from {lo} to {hi} that the daily sea-surface temperature covers in full{within}; a year "
+    to = "–" if start == 1 else " to "
+    within = f", within the years the study declares ({y(declared[0])}{to}{y(declared[1])})" if declared else ""
+    text = (f"How to read it: every year from {y(lo)} to {y(hi)} that the daily sea-surface temperature covers in full{within}; a year "
             "without a heatwave counts 0.")
+    if start != 1:
+        text += (f" A year runs from {calendar.month_name[start]} to {calendar.month_name[start - 1]} and is named by the year "
+                 "it starts in.")
     if left:
-        text += (f" Left out, because the temperature does not cover them in full: {', '.join(map(str, left))} "
+        text += (f" Left out, because the temperature does not cover them in full: {', '.join(y(x) for x in left)} "
                  f"({len(left)} year{'s' if len(left) > 1 else ''}).")
     return text
 
@@ -78,11 +91,13 @@ def years_caption(res: dict) -> str:
 def render(out: Path, state: dict) -> None:
     res = json.loads((out / "mhw_annual_changepoint.json").read_text())
     lo, hi = res["years"]
+    start = res.get("year_start_month", 1)
+    span = f"{lo}–{hi}" if start == 1 else f"{year_label(lo, start)} to {year_label(hi, start)}"
     st.markdown("*What this shows:* whether the yearly amount of heatwaves jumped to a new level at some point, with a test "
                 "that knows that one year resembles the next.")
     for v in res["variants"]:
-        st.write(summary(v))
-        theme.show(figure(v), height=290, title=f"{NAMES[v['metric']].capitalize()}, {lo}–{hi}", key=f"mhw_annual_changepoint_{v['metric']}")
+        st.write(summary(v, start))
+        theme.show(figure(v, start), height=290, title=f"{NAMES[v['metric']].capitalize()}, {span}", key=f"mhw_annual_changepoint_{v['metric']}")
     st.caption(years_caption(res) + " When a break is significant, the dashed line marks the start of the first year of the new level, the band the 90% interval and the thick lines the "
                "means on each side. The composite averages the yearly z-scores of the number of events, the days, the highest "
                "intensity and the cumulative intensity (a year without an event has no intensity: its mean is over the other "
