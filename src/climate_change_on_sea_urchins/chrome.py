@@ -36,6 +36,7 @@ CSS = f"""<style>
 .ccsu-progress .ccsu-done {{border-color: {theme.RESPONSE_DARK}; color: {theme.RESPONSE_DARK};}}
 .ccsu-progress .ccsu-current {{border-color: {theme.OCEAN}; color: {theme.DEEP}; font-weight: 600; background: #eaf4fb;}}
 .ccsu-progress b {{display: block; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em;}}
+[data-testid="stCaptionContainer"] {{color: {theme.CAPTION} !important; opacity: 1 !important;}}
 </style>"""
 
 
