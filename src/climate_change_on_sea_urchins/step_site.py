@@ -291,15 +291,16 @@ def source_table(lat: float, lon: float, coverage_of, baseline_start: int | None
 
 def assumption_notes(lat: float, lon: float) -> list[str]:
     """What the analyses assume that does not hold at the point (from the registry's own notes): in the southern hemisphere, the
-    analyses whose note names a hemisphere. What the copper speciation assumes outside the Mediterranean (its alkalinity) is not
-    said here: it runs only for a study that declares copper, and its panel says it with the results."""
+    analyses that count heatwave years (their year may start in July). What the copper speciation assumes outside the
+    Mediterranean (its alkalinity) is not said here: it runs only for a study that declares copper, and its panel says it with the
+    results."""
     def which(word):
         named = [f"“{a.label}”" for a in analyses.ANALYSES if word in (a.note or "")]
         return None if not named else (f"the analysis {named[0]} uses" if len(named) == 1 else f"the analyses {', '.join(named)} use")
     notes = []
-    if lat < 0 and (named := which("hemisphere")):
-        notes.append(f"This point is in the southern hemisphere: {named} the seasons or the calendar years of the northern "
-                     "hemisphere (their notes on the results page say how).")
+    if lat < 0 and (named := which("heatwave year")):
+        notes.append(f"This point is in the southern hemisphere: {named} years from July to June when the warmest month "
+                     "of the baseline falls in November to April (the results page says which).")
     return notes
 
 
@@ -601,8 +602,8 @@ def heatwave_error(view: dict) -> str:
 
 def step_warnings(ctx) -> list[str]:
     """What step 1 warns of, from its record: the errors, the warnings of the baseline (kept from the download), a later start of
-    a series, what the analyses assume at this point, the known issues of the copy of real data, and a heatwave detection that
-    failed. The folded step says how many and opens when there is one."""
+    a series, what the analyses assume at this point, and a heatwave detection that failed. The folded step says how many and
+    opens when there is one. The known issues of the copy of real data are properties of the data, not warnings: `step_notices`."""
     out = list(ctx.data.get("step1_errors", []))
     if ctx.data.get("step1_error"):
         out.append(ctx.data["step1_error"])
@@ -613,12 +614,18 @@ def step_warnings(ctx) -> list[str]:
     out += [v["note"] for v in done.get("variables", {}).values() if v.get("note")]
     if done.get("site"):
         out += assumption_notes(done["site"]["lat"], done["site"]["lon"])
-    if done.get("copy"):
-        p = demo_real.provenance()
-        out += [demo_real.issue_line(r, p["repository"]) for r in p["known_issues"]]
     if view.get("error"):
         out.append(heatwave_error(view))
     return out
+
+
+def step_notices(ctx) -> list[str]:
+    """The known issues of the copy of real data: the folded step marks how many and stays folded (the Data section of the
+    results says them too)."""
+    if not (ctx.data.get("step1") or {}).get("copy"):
+        return []
+    p = demo_real.provenance()
+    return [demo_real.issue_line(r, p["repository"]) for r in p["known_issues"]]
 
 
 def summary_line(ctx) -> str:

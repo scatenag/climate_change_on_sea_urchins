@@ -182,7 +182,7 @@ def render(out: Path, state: dict) -> None:
     st.caption("Predicted response after a weak, a typical and a strong event (10th, 50th and 90th percentile of the peak "
                "intensity of the events, °C above the 90th-percentile threshold, not above the climatology), for an event of "
                f"median duration ({summary['duration_days_median']:.0f} days), averaged over the seasons as often as they occur "
-               f"in the measurements ({weights}; northern-hemisphere meteorological seasons). Three terms are tested (months "
+               f"in the measurements ({weights}). Three terms are tested (months "
                "after, intensity, their interaction), with Bonferroni over three; the others adjust the model and are not tested. "
                "In the model the intensity is measured from the events' median and the months from the first month after the "
                "event, so its coefficients are the slope for a typical event and the effect of intensity in that first month."

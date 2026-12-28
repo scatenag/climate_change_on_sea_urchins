@@ -370,12 +370,17 @@ MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "
                "December")
 
 
+def monthly_climatology(full: pd.DataFrame, baseline: tuple[int, int]) -> pd.Series:
+    """The mean monthly temperature of each calendar month (1-12) over the baseline years."""
+    years = full["Datetime"].dt.year
+    clim = full[(years >= baseline[0]) & (years <= baseline[1])].groupby(full["Datetime"].dt.month)["Temperature"].mean()
+    return clim.reindex(range(1, 13))
+
+
 def warmest_months(full: pd.DataFrame, baseline: tuple[int, int]) -> list[int]:
     """The three consecutive calendar months (December to February counts) with the highest mean monthly temperature over
     the baseline years; the earliest window when two are equal."""
-    years = full["Datetime"].dt.year
-    clim = full[(years >= baseline[0]) & (years <= baseline[1])].groupby(full["Datetime"].dt.month)["Temperature"].mean()
-    clim = clim.reindex(range(1, 13))
+    clim = monthly_climatology(full, baseline)
     windows = [[(start - 1 + k) % 12 + 1 for k in range(3)] for start in range(1, 13)]
     means = [clim.loc[w].mean() for w in windows]
     return windows[int(np.nanargmax(means))]

@@ -353,7 +353,8 @@ def run_in_study(run):
 
     Pettitt (descriptive: it does not allow for autocorrelation; Benjamini-Hochberg over the tests performed is reported) on
     the response (real months), on three annual heatwave series (complete years, a quiet year counts 0; the highest
-    intensity only in years with an event) and on the annual mean of each variable of the study (years with all 12 months).
+    intensity only in years with an event) and on the annual mean of each variable of the study (years with all 12 months);
+    the years are heatwave years (`study_frames.heatwave_year_start`), each named by the year it starts in.
     The index is PC1 of the deseasonalised anomalies of the study's variables (at least two), with its sign set by its
     correlation with time: no variable is given a "stress" sign. The early-warning indicators are computed on the longest run
     of consecutive real months (EWS_MIN_MONTHS at least) with surrogates seeded by `analysis.seed`. No distance between
@@ -362,8 +363,10 @@ def run_in_study(run):
     from statsmodels.stats.multitest import multipletests
 
     from .mhw_annual_changepoint import annual_table
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note, longest_contiguous_run
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note, heatwave_year, longest_contiguous_run, year_label, year_note
     f, label, alpha = run.frames, run.response.label, run.spec.analysis.alpha
+    start, basis = run.year_start
+    names = lambda years: [int(y) if start == 1 else year_label(int(y), start) for y in years]    # how the breaks are written
     rows, not_performed = [], []
     real = f.real.sort_values("Datetime")
     response = heat = None
@@ -373,7 +376,7 @@ def run_in_study(run):
     else:
         not_performed.append(f"break of the response: {len(real)} months with a measurement, fewer than {MIN_RESPONSE_MONTHS}")
 
-    ann = annual_table(f)
+    ann = annual_table(f, start)
     annual_heat = {}
     if len(ann) < MIN_YEARS:
         not_performed.append(f"breaks of the heatwave series: {len(ann)} complete years, fewer than {MIN_YEARS}")
@@ -384,13 +387,13 @@ def run_in_study(run):
                 why = "the same value in every year" if len(s) >= MIN_YEARS else f"{len(s)} years with a value"
                 not_performed.append(f"break of {name}: {why}")
                 continue
-            row = _pettitt_row("heatwaves", name, [int(y) for y in s.index], s.values)
+            row = _pettitt_row("heatwaves", name, names(s.index), s.values)
             rows.append(row)
             annual_heat[name] = {"years": [int(y) for y in s.index], "values": [float(v) for v in s.values]}
             if col == "total_mhw_days":
                 heat = row
 
-    months = f.full.assign(year=f.full["Datetime"].dt.year)
+    months = f.full.assign(year=heatwave_year(f.full["Datetime"], start))
     annual_env = {}
     for c in f.variables:
         g = months.groupby("year")[c]
@@ -398,7 +401,7 @@ def run_in_study(run):
         if len(means) < MIN_YEARS:
             not_performed.append(f"break of {c}: {len(means)} years with all 12 months, fewer than {MIN_YEARS}")
             continue
-        rows.append(_pettitt_row("environment", c, [int(y) for y in means.index], means.values))
+        rows.append(_pettitt_row("environment", c, names(means.index), means.values))
         annual_env[c] = {"years": [int(y) for y in means.index], "values": [float(v) for v in means.values]}
 
     index = None
@@ -443,13 +446,14 @@ def run_in_study(run):
         "critical_slowing_down_detected": None if ews is None else ews["critical_slowing_down_detected"],
         "response_monthly": {"dates": [d.date().isoformat() for d in real["Datetime"]], "values": [float(v) for v in real[RESPONSE_COL]]},
         "annual_heatwaves": annual_heat, "annual_environment": annual_env,
+        "year_start_month": start, "year_start_basis": basis,
         "not_performed": not_performed,
         "verdict": _verdict(label, response, heat, index, ews, alpha),
     }
     (run.out / "regime_shift_summary.json").write_text(json.dumps(summary, indent=2))
     return AnalysisOutcome(files=["regime_shift_changepoints.csv", "regime_shift_stress_index.csv", "regime_shift_summary.json"],
                            tests=len(table) + (2 if ews is not None else 0),
-                           notes=[Note(f"not performed: {x}", "data") for x in not_performed])
+                           notes=year_note(run) + [Note(f"not performed: {x}", "data") for x in not_performed])
 
 
 if __name__ == "__main__":

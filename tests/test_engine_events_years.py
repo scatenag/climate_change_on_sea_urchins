@@ -282,8 +282,10 @@ def test_the_model_is_fitted_on_the_measurements_after_each_event_and_its_predic
     assert shared > 0 and s["shared_measurements"] == shared
     assert any(n.startswith(f"mixed-effects model: {shared} measurements enter after more than one event")
                for n in _states(plain)["mhw_lag_extra"]["notes"])
+    months = {"Winter": "Dec–Feb", "Spring": "Mar–May", "Summer": "Jun–Aug", "Autumn": "Sep–Nov"}     # the engine's names (ADR-0026)
     for k, v in fit.params.items():
-        assert s["params"][k] == pytest.approx(v, rel=1e-6, abs=1e-8), k
+        named = next((k.replace(a, b) for a, b in months.items() if f"[T.{a}]" in k), k)
+        assert s["params"][named] == pytest.approx(v, rel=1e-6, abs=1e-8), k
     for t in s["tests"]:
         assert t["p_bonferroni"] == pytest.approx(min(1.0, 3 * fit.pvalues[t["term"]]))
     pred = pd.read_csv(plain / "mixed_effects_predictions.csv")
@@ -312,7 +314,7 @@ def test_the_model_is_fitted_on_the_measurements_after_each_event_and_its_predic
 def test_a_model_without_measurements_in_a_season_is_not_fitted_and_says_why(tmp_path):
     out = _study(tmp_path, response=_response(months=(5, 6, 7, 8, 9, 10, 11), missing=0.0))
     s = json.loads((out / "mixed_effects_summary.json").read_text())
-    assert s["status"] == "not_fitted" and "winter has 0" in s["reason"]
+    assert s["status"] == "not_fitted" and "Dec–Feb has 0" in s["reason"]
     assert not (out / "mixed_effects_predictions.csv").exists() and (out / "sea_results.csv").is_file()
     state = _states(out)["mhw_lag_extra"]
     assert state["status"] == "runs" and state["files"] == ["sea_results.csv", "mixed_effects_summary.json"]

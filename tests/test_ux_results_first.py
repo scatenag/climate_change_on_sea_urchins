@@ -457,18 +457,27 @@ def _folded(at):
     return [t.value for t in at.text if t.value.startswith("✓ ")], [e for e in at.expander if e.label == own_data.DETAILS]
 
 
-def test_the_real_demo_step_1_says_its_known_issues_and_opens_with_them_folded_once():
+def test_the_real_demo_step_1_marks_its_known_data_issues_and_stays_folded():
+    # Decision of the owner (28/12): the known issues of the copy are properties of the data, not warnings about what the user did.
     at = _real_from_landing()
     ctx = _ctx(at)
     issues = demo_real.provenance()["known_issues"]
-    warnings = step_site.step_warnings(ctx)
-    assert len(warnings) == len(issues)
+    assert step_site.step_warnings(ctx) == [] and len(step_site.step_notices(ctx)) == len(issues) > 1
     lines, details = _folded(at)
-    assert lines == [own_data.done_line(step_site.summary_line(ctx), warnings)]
-    assert f"⚠ {len(issues)} warnings, see details" in lines[0]
-    assert details[0].proto.expanded                                                      # open: the issues one fold down only
-    [box] = [e for e in details[0].expander if e.label == step_site.KNOWN_ISSUES_LABEL.format(n=len(issues))]
-    assert not box.proto.expanded
+    assert lines == [own_data.done_line(step_site.summary_line(ctx), [], step_site.step_notices(ctx))]
+    assert lines[0].endswith(f" · ⚠ {len(issues)} known data issues, see details") and "warning" not in lines[0]
+    assert not details[0].proto.expanded
+    assert len([e for e in details[0].expander if e.label == step_site.KNOWN_ISSUES_LABEL.format(n=len(issues))]) == 1
+
+
+def test_a_short_baseline_still_opens_the_real_demo_step_1_with_its_issues_marked():
+    at = _real_from_landing()
+    ctx = _ctx(at)
+    ctx.data["step1"]["warnings"] = ["The baseline is shorter than 30 years."]
+    at.run()
+    lines, details = _folded(at)
+    assert "⚠ 1 warning, see details" in lines[0] and "known data issues" in lines[0]
+    assert details[0].proto.expanded
 
 
 def test_a_step_1_whose_heatwaves_cannot_be_detected_says_so_and_opens():

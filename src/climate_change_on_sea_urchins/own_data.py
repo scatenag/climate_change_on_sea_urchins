@@ -73,20 +73,23 @@ def _end_tour() -> None:
 DETAILS = "Show details"
 
 
-def done_line(line: str, warnings: list[str]) -> str:
-    """The line of a step that is done: what it made, and how many warnings its details hold."""
-    n = len(warnings)
-    return f"✓ {line}" + (f" · ⚠ {n} warning{'s' if n != 1 else ''}, see details" if n else "")
+def done_line(line: str, warnings: list[str], notices: list[str] = ()) -> str:
+    """The line of a step that is done: what it made, how many warnings its details hold and how many known issues of its data."""
+    n, k = len(warnings), len(notices)
+    return (f"✓ {line}" + (f" · ⚠ {n} warning{'s' if n != 1 else ''}, see details" if n else "")
+            + (f" · ⚠ {k} known data issue{'s' if k != 1 else ''}, see details" if k else ""))
 
 
 def _done_step(n: int, module, ctx) -> None:
     """A step that is done, folded: its title and what it made in one line (with the count of its warnings), its whole content
-    under DETAILS (where its choices can still be changed), open when the step warns of something."""
+    under DETAILS (where its choices can still be changed), open when the step warns of something; the known issues of its data
+    are marked on the line and do not open it."""
     step, title, _ = chrome.STEPS[n - 1]
     warnings = module.step_warnings(ctx)
+    notices = module.step_notices(ctx) if hasattr(module, "step_notices") else []
     with st.container(border=True):
         st.markdown(f"**{chrome.STEP_ICONS[n - 1]} {step} — {title}**")
-        st.text(done_line(module.summary_line(ctx), warnings))    # a site name or a label typed by the user: never Markdown
+        st.text(done_line(module.summary_line(ctx), warnings, notices))    # a site name or a label typed by the user: never Markdown
         with st.expander(DETAILS, expanded=bool(warnings)):
             module.render(ctx, title=False)
 
