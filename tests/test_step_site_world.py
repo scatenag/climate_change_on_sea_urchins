@@ -91,7 +91,7 @@ def test_what_the_analyses_assume_is_said_where_it_does_not_hold():
     [med] = step_site.assumption_notes(36.6, -122.2)
     assert "outside the Mediterranean" in med and "Copper speciation" in med
     notes = step_site.assumption_notes(-33.9, 18.4)
-    assert len(notes) == 2 and "southern hemisphere" in notes[1] and "northern hemisphere" in notes[1]
+    assert len(notes) == 2 and "southern hemisphere" in notes[1] and "July to June" in notes[1]
 
 
 # --- the page --------------------------------------------------------------------------------------------------------
@@ -245,13 +245,14 @@ def test_a_session_describes_each_dataset_of_the_catalogue_once(monkeypatch):
     assert sorted(described) == sorted(set(described)) and GLO_BGC in described and OSTIA in described
 
 
-def test_in_the_southern_hemisphere_the_analyses_by_season_and_by_calendar_year_are_named():
+def test_in_the_southern_hemisphere_the_analyses_by_heatwave_year_are_named():
     from climate_change_on_sea_urchins import analyses
     by_id = {a.id: a for a in analyses.ANALYSES}
     for analysis_id in ("mhw_lag_annual", "mhw_annual_changepoint"):
-        assert "calendar year" in by_id[analysis_id].note and "southern hemisphere" in by_id[analysis_id].note
+        assert "heatwave year" in by_id[analysis_id].note and "from July" in by_id[analysis_id].note
     season = by_id["mhw_lag_extra"].note
-    assert "averaged over" in season and "only their names" in season and "northern hemisphere" in season
+    assert "averaged over" in season and "Dec–Feb" in season and "hemisphere" not in season
     [_, south] = step_site.assumption_notes(-33.9, 18.4)
-    assert all(f"“{by_id[i].label}”" in south for i in ("mhw_lag_extra", "mhw_lag_annual", "mhw_annual_changepoint"))
+    assert all(f"“{by_id[i].label}”" in south for i in ("mhw_lag_annual", "mhw_annual_changepoint"))
+    assert f"“{by_id['mhw_lag_extra'].label}”" not in south          # its seasons are named by their months: nothing to warn
     assert step_site.assumption_notes(36.6, -122.2)[-1].startswith("This point is outside the Mediterranean")

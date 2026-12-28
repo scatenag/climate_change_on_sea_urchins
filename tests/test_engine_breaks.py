@@ -594,8 +594,8 @@ def test_the_values_tables_leave_the_place_of_a_break_that_is_not_significant_em
 
 
 def test_the_annual_caption_says_the_years_left_out():
-    assert "Left out" not in annual_panel.years_caption({"years": [2001, 2020], "years_left_out": []})
-    text = annual_panel.years_caption({"years": [2001, 2020], "years_left_out": [2007, 2011]})
+    assert "Left out" not in annual_panel.years_caption({"years": [2001, 2020], "year_start_month": 1, "years_left_out": []})
+    text = annual_panel.years_caption({"years": [2001, 2020], "year_start_month": 1, "years_left_out": [2007, 2011]})
     assert "every year from 2001 to 2020" in text and "Left out, because the temperature does not cover them in full: 2007, 2011 (2 years)." in text
 
 

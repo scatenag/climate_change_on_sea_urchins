@@ -58,6 +58,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The heatwave year of the engine** (decided by the methodologist on 26/12, PROVISIONAL; ADR-0026). The annual analyses of the
+  generic engine (`mhw_lag_annual`, `mhw_annual_changepoint`, the annual heatwave series and the yearly means of the variables in
+  `regime_shift`, the yearly charts of the heatwave panel, the distinct years above the threshold of the thermal dose) count a year
+  from January, unless the single warmest month of the baseline's monthly climatology falls in November to April: then from July,
+  so that a summer across the turn of the year is not split; a declared warm season does not move it. The seasonal null of the
+  superposed epoch analysis moves the events of one heatwave year together (re-checked on simulation by the methodologist, not
+  re-calibrated). An event counts in the year of its start
+  day; a year is complete when the daily SST covers its twelve months; a year is named by the year it starts in, written
+  "2004–05" when it does not start in January. The new optional field `analysis.annual.year_start_month` (1–12; in the app, the
+  advanced option "First month of the year of the yearly analyses") overrides the rule; `analysis.annual.years` names heatwave years (schema regenerated). The outputs write `year_start_month` and
+  `year_start_basis` (`run.json` under `parameters.heatwave_year`), and a run whose year does not start in January says it in its
+  notes. The seasons of the engine's mixed-effects model are named by their months (Dec–Feb, Mar–May, Jun–Aug, Sep–Nov): the
+  model is fitted on the same codes as before and only the names written change. The registry notes say the rule; the step-1
+  warning for the southern hemisphere names only the annual analyses. `mhw_detection.to_annual`, the dataset's `mhw_annual.csv`,
+  Livorno's season names and formula do not change; a northern or Mediterranean study gets the same numbers as before (every CSV
+  byte for byte, every JSON but the added fields and the season names, on four synthetic studies). No Livorno number changes.
 - M1.9, family F1 (ADR-0025, PROVISIONAL, the methodologist's decision of 26/12): the reading mark "probable echo of lag k" on the
   first-difference lagged correlation of the generic engine. A first difference spreads one real lag onto its neighbours with the
   opposite sign; among the lags that pass the correction at the study's α, ordered by decreasing |r|, a lag whose partial Spearman

@@ -3,6 +3,7 @@
 (the four numbers, the verdict, the grid of detrended correlations and the scatter of the strongest pair), drawn from the files."""
 from __future__ import annotations
 
+import calendar
 import json
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from ..study_frames import year_label
 from . import theme
 
 SECTION = "Heatwaves and response"
@@ -39,12 +41,13 @@ def what(predictor: str, lag: int) -> str:
 def sentence(summary: dict) -> str:
     """The verdict in words, from the values: how many pairs were tested, the strongest one in the adverse direction (or that
     there is none), whether it survives the correction, and how much a few pairs can show."""
-    years = summary["years_used"]
-    head = (f"{len(years)} complete years ({years[0]}–{years[-1]}), {summary['tests']} pairs of a heatwave metric and a lag "
+    years, start = summary["years_used"], summary.get("year_start_month", 1)
+    span = (f"{years[0]}–{years[-1]}" if start == 1 else f"{year_label(years[0], start)} to {year_label(years[-1], start)}")
+    head = (f"{len(years)} complete years ({span}), {summary['tests']} pairs of a heatwave metric and a lag "
             f"tested on the series without their linear trend.")
     best = summary["best_signal"]
     if summary["tests"] == 0:
-        return (f"{len(years)} complete years ({years[0]}–{years[-1]}): no pair of a heatwave metric and a lag has at least "
+        return (f"{len(years)} complete years ({span}): no pair of a heatwave metric and a lag has at least "
                 f"{summary['min_pairs']} years with a value, so nothing was tested.")
     if best is None:
         return head + " No pair goes in the adverse direction (more heatwave exposure, a worse response): nothing to pick."
@@ -82,7 +85,7 @@ def grid_figure(grid: pd.DataFrame, alpha: float) -> go.Figure:
     return fig
 
 
-def scatter_figure(pairs: pd.DataFrame, best: dict, label: str, unit: str) -> go.Figure:
+def scatter_figure(pairs: pd.DataFrame, best: dict, label: str, unit: str, start_month: int = 1) -> go.Figure:
     fig = make_subplots(rows=1, cols=2, subplot_titles=("Year by year", "Without the trend of either series"),
                         specs=[[{"secondary_y": True}, {}]])
     fig.add_trace(go.Scatter(x=pairs["year"], y=pairs["response"], mode="lines+markers", name=f"annual {label}",
@@ -90,7 +93,8 @@ def scatter_figure(pairs: pd.DataFrame, best: dict, label: str, unit: str) -> go
     fig.add_trace(go.Bar(x=pairs["year"], y=pairs["predictor"], name=what(best["predictor"], best["lag_years"]),
                          marker_color=theme.HEAT, opacity=0.45), row=1, col=1, secondary_y=True)
     x, y = pairs["predictor_residual"].to_numpy(float), pairs["response_residual"].to_numpy(float)
-    fig.add_trace(go.Scatter(x=x, y=y, mode="markers+text", text=pairs["year"].astype(str), textposition="top center",
+    names = [year_label(int(v), start_month) for v in pairs["year"]]
+    fig.add_trace(go.Scatter(x=x, y=y, mode="markers+text", text=names, textposition="top center",
                              textfont=dict(size=9, color="#6c757d"), marker=dict(color=theme.HEAT, size=10, line=dict(color="white", width=1)),
                              showlegend=False), row=1, col=2)
     if len(x) > 1 and np.ptp(x) > 0:
@@ -103,6 +107,8 @@ def scatter_figure(pairs: pd.DataFrame, best: dict, label: str, unit: str) -> go
     fig.update_xaxes(title_text=f"{PREDICTORS.get(best['predictor'], best['predictor'])}, residual", row=1, col=2)
     fig.update_yaxes(title_text=f"{label}, residual", row=1, col=2)
     fig.update_layout(hovermode="closest")
+    if start_month != 1:
+        fig.update_xaxes(tickvals=list(pairs["year"]), ticktext=names, row=1, col=1)
     return fig
 
 
@@ -112,11 +118,15 @@ def render(out: Path, state: dict) -> None:
     grid = pd.read_csv(out / "mhw_lag_annual.csv")
     summary = json.loads((out / "mhw_lag_annual_summary.json").read_text())
     alpha, best, rob = summary["alpha"], summary["best_signal"], summary["robustness"]
+    start = summary.get("year_start_month", 1)            # a run before ADR-0026: calendar years
+    year = (f" A year runs from {calendar.month_name[start]} to {calendar.month_name[start - 1]} and is named by the year it starts "
+            f"in ({year_label(2004, start)} is {calendar.month_name[start]} 2004 to {calendar.month_name[start - 1]} 2005)."
+            if start != 1 else "")
     st.markdown("##### Do heatwave years leave a mark on the response of the following years?")
     st.write("Each complete year gets one value of the response (the mean of its measured months) and four heatwave numbers. "
              "Each number is compared with the response of the same year and of up to "
              f"{summary['max_lag_years']} years later, after removing the long-term trend of both (a shared trend alone would "
-             "make any two series look related). " + sentence(summary))
+             "make any two series look related)." + year + " " + sentence(summary))
     if best is not None:
         a, b, c, d = st.columns(4)
         a.metric("Strongest pair", PREDICTORS.get(best["predictor"], best["predictor"]).split(" (")[0], _years(best["lag_years"]),
@@ -137,7 +147,7 @@ def render(out: Path, state: dict) -> None:
                "heatwaves counts as 0 events and 0 days; it has no peak, so the strongest-peak row uses fewer years.")
     if best is not None:
         pairs = pd.DataFrame(summary["pairs"])
-        theme.show(scatter_figure(pairs, best, label, unit), height=360, key="mhw_lag_annual_pairs")
+        theme.show(scatter_figure(pairs, best, label, unit, start), height=360, key="mhw_lag_annual_pairs")
         st.caption(f"The strongest pair in the adverse direction. Left: the annual response and the heatwave metric it is paired "
                    f"with ({_years(best['lag_years'])}). Right: the same years without the linear trend of each series, the line "
                    f"is the least-squares fit. Checks on this pair (not independent: it was chosen on these data): Pearson r = "
@@ -145,7 +155,7 @@ def render(out: Path, state: dict) -> None:
                    f"ρ = {rob['reverse_direction_rho']:+.2f} (p = {rob['reverse_direction_p']:.3g}).")
     left = summary["years_left_out"]
     if left:
-        st.caption("Years left out: " + "; ".join(f"{y['year']} ({y['reason']})" for y in left) + ".")
+        st.caption("Years left out: " + "; ".join(f"{year_label(y['year'], start)} ({y['reason']})" for y in left) + ".")
     with st.expander("All pairs tested"):
         t = grid.assign(metric=grid["predictor"].map(PREDICTORS))
         st.dataframe(t, hide_index=True, use_container_width=True)

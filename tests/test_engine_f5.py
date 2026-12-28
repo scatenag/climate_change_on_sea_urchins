@@ -231,7 +231,7 @@ def test_a_threshold_the_sst_never_reaches_turns_the_dose_off_with_the_reason_an
     out = _run(_write(tmp_path, thermal={"threshold": {"method": "declared", "value_degC": 35.0, "source": "x"}}))
     state = _states(out)["thermal_legacy"]
     assert state["status"] == "not_applicable"
-    assert state["reasons"] == ["the daily SST goes above the threshold (35.00 °C) in 0 year(s) of the period the windows cover, "
+    assert state["reasons"] == ["the daily SST goes above the threshold (35.00 °C) in 0 heatwave year(s) of the period the windows cover, "
                                 "fewer than 2: the dose would be 0 almost everywhere"]
     assert not any((out / f).exists() for f in ("thermal_legacy.csv", "thermal_legacy_summary.json", "thermal_threshold_sensitivity.csv"))
 

@@ -206,7 +206,8 @@ def _predicted(params, lag, inten, duration, time_index, season_effect) -> float
 #
 # Same composite, null p and model as above, with three changes for any study: a measurement is matched to the calendar
 # month (lag 0 = the month of the peak, never the next one), the null draws the same calendar months of a nearby year, one
-# shift per peak year (a seasonal response and summer heatwaves cannot pass for an effect; see _null_shifts), and the lags are
+# shift per peak year, the heatwave year of the study (ADR-0026: one austral summer moves together; see _null_shifts), so that a
+# seasonal response and summer heatwaves cannot pass for an effect, and the lags are
 # corrected (Benjamini-Hochberg). The model is fitted with the intensity centred at the events' median and the lag at the
 # first month after the event, so its tested terms are the quantities the panel shows. Its predicted curves are for the 10th,
 # 50th and 90th percentile of the events' intensity, averaged over the seasons as often as they occur in the measurements; a
@@ -217,7 +218,20 @@ MIN_REAL_MONTHS = 30
 MIN_EVENTS_PER_LAG = 5
 MIN_POST_EVENT_OBS = 60       # about 10 per fixed parameter of the model (Harrell 2015)
 MIN_PER_SEASON = 5
-SEASONS = ("Winter", "Spring", "Summer", "Autumn")
+SEASONS = ("Winter", "Spring", "Summer", "Autumn")       # `_season_of`, the codes of the model's season factor
+# The engine names a season by its months, in every file and text it writes (methodologist, 26/12, PROVISIONAL; ADR-0026): the
+# model is fitted on the same codes as before, so its numbers do not change, and the names are put in on the way out.
+SEASON_NAMES = {"Winter": "Dec–Feb", "Spring": "Mar–May", "Summer": "Jun–Aug", "Autumn": "Sep–Nov"}
+
+
+def _named(terms: dict) -> dict:
+    """The model's coefficients (or p values, standard errors) with each season level named by its months."""
+    out = {}
+    for k, v in terms.items():
+        for code, name in SEASON_NAMES.items():
+            k = k.replace(f"C(season)[T.{code}]", f"C(season)[T.{name}]")
+        out[k] = v
+    return out
 INTENSITY_PERCENTILES = (10, 50, 90)
 TESTED_TERMS = ("lag_post_end", "intensity_max", "lag_post_end:intensity_max")
 NULL_WINDOW_YEARS = 5         # measured on simulations (PR #97): ±3 too liberal without a trend, ±5 near the nominal size
@@ -251,10 +265,11 @@ def _at(axis: np.ndarray, base: int, months) -> np.ndarray:
 
 
 def sea_in_study(full: pd.DataFrame, events: pd.DataFrame, lags: np.ndarray, n_boot: int, seed: int,
-                 alpha: float) -> tuple[pd.DataFrame, dict]:
+                 alpha: float, start_month: int = 1) -> tuple[pd.DataFrame, dict]:
     """The superposed epoch analysis of one study: the composite of the real measurements at the calendar month of each
     peak + lag, against a seasonal null. Only the events with at least one measurement in their window enter (composite and
-    null alike). A lag with fewer than MIN_EVENTS_PER_LAG events is not tested."""
+    null alike). A lag with fewer than MIN_EVENTS_PER_LAG events is not tested. The null moves the events of one heatwave year
+    (from `start_month`; study_frames.heatwave_year_start) together; with 1 it is the calendar year."""
     axis, base = _response_axis(full)
     real = base + np.flatnonzero(~np.isnan(axis))
     first, last = int(real.min()), int(real.max())
@@ -269,7 +284,8 @@ def sea_in_study(full: pd.DataFrame, events: pd.DataFrame, lags: np.ndarray, n_b
     composite = _composite(pd.DataFrame({"lag": np.tile(lags, len(peaks)), RESPONSE_COL: values.ravel()}))
 
     rng = np.random.default_rng(seed)
-    shifts, edge_years = _null_shifts(peaks // 12, first // 12, last // 12, n_boot, rng)
+    hy = lambda month_number: (month_number - (start_month - 1)) // 12      # the heatwave year of a month number
+    shifts, edge_years = _null_shifts(hy(peaks), hy(first), hy(last), n_boot, rng)
     draws = peaks[None, :] + 12 * shifts                       # the same calendar month, another year, the year's events together
     null = _at(axis, base, draws[:, :, None] + lags[None, None, :])
     with np.errstate(all="ignore"), warnings.catch_warnings():
@@ -286,14 +302,14 @@ def sea_in_study(full: pd.DataFrame, events: pd.DataFrame, lags: np.ndarray, n_b
     composite["significant"] = composite["p_bh"] < alpha
     matched = (peaks[:, None] + lags[None, :])[~np.isnan(values)]
     months, counts = np.unique(matched, return_counts=True)
-    peak_years = set((peaks // 12).tolist())
-    onto_events = float(np.isin(draws // 12, list(peak_years)).mean())
+    peak_years = set(hy(peaks).tolist())
+    onto_events = float(np.isin(hy(draws), list(peak_years)).mean())
     info = {"events": int(len(events)), "events_used": int(len(peaks)), "lags": [int(x) for x in lags], "bootstrap": int(n_boot),
             "seed": int(seed), "min_events_per_lag": MIN_EVENTS_PER_LAG, "matching": "calendar month of the peak + lag",
             "null": (f"the same calendar months shifted to another year, up to {NULL_WINDOW_YEARS} years away, the same shift for "
                      "every event of a peak year, the shifts balanced around the year where the record allows it"),
             "null_window_years": NULL_WINDOW_YEARS, "null_edge_years": edge_years,
-            "null_draws_onto_event_years": onto_events,
+            "null_draws_onto_event_years": onto_events, "year_start_month": int(start_month),
             "correction": "Benjamini-Hochberg over the lags tested", "shared_measurements": int((counts > 1).sum()),
             "lags_tested": int(composite["tested"].sum())}
     return composite, info
@@ -357,7 +373,8 @@ def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.D
     """The mixed-effects model of one study, or the reason it is not fitted (too few data, no convergence)."""
     seasons = {s: int((post["season"] == s).sum()) for s in SEASONS}
     out = {"status": "not_fitted", "reason": None, "n_obs": int(len(post)), "n_events": int(post["event_id"].nunique()),
-           "max_lag_months": int(max_lag), "seasons": seasons, "alpha": alpha, "formula": FORMULA.replace(RESPONSE_COL, "response"),
+           "max_lag_months": int(max_lag), "seasons": {SEASON_NAMES[s]: n for s, n in seasons.items()}, "alpha": alpha,
+           "formula": FORMULA.replace(RESPONSE_COL, "response"),
            "shared_measurements": int((post["month"].value_counts() > 1).sum()) if len(post) else 0}
     short = [s for s, n in seasons.items() if n < MIN_PER_SEASON]
     if out["n_events"] < MIN_EVENTS:
@@ -366,7 +383,7 @@ def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.D
         out["reason"] = f"it needs at least {MIN_POST_EVENT_OBS} measurements after the events, and the study has {len(post)}"
     elif short:
         out["reason"] = (f"it needs at least {MIN_PER_SEASON} measurements after the events in every season, and "
-                         + ", ".join(f"{s.lower()} has {seasons[s]}" for s in short))
+                         + ", ".join(f"{SEASON_NAMES[s]} has {seasons[s]}" for s in short))
     if out["reason"]:
         return None, out
     intensities = post.drop_duplicates("event_id")["intensity_max"].to_numpy(float)
@@ -406,9 +423,10 @@ def mixed_in_study(post: pd.DataFrame, max_lag: int, alpha: float) -> tuple[pd.D
     rows = [{"lag_post_end": lag, "intensity_percentile": pct, "intensity_max": inten,
              "predicted_response": _predicted(params, lag - 1, inten - median, duration, time_index, season_effect)}
             for pct, inten in grid for lag in range(1, max_lag + 1)]
-    out.update(status="fitted", converged=True, params=params, pvalues=pvalues,
-               bse={k: float(v) for k, v in fit.bse.items()}, tests=tests, variance_ratio=ratio,
-               intensity_grid=[{"percentile": p, "intensity_max": v} for p, v in grid], season_weights=weights,
+    out.update(status="fitted", converged=True, params=_named(params), pvalues=_named(pvalues),
+               bse=_named({k: float(v) for k, v in fit.bse.items()}), tests=tests, variance_ratio=ratio,
+               intensity_grid=[{"percentile": p, "intensity_max": v} for p, v in grid],
+               season_weights={SEASON_NAMES[s]: w for s, w in weights.items()},
                duration_days_median=duration, time_index_median=time_index)
     return pd.DataFrame(rows), out
 
@@ -425,7 +443,7 @@ def run_in_study(run):
         raise AnalysisNotApplicable(f"it needs at least {MIN_REAL_MONTHS} months with a measurement of the response, and the "
                                     f"study has {len(f.real)}")
     lags = np.arange(-a.sea.lags_before_months, a.max_lag_months + 1)
-    sea, info = sea_in_study(f.full, f.events, lags, a.sea.bootstrap, run.seed, a.alpha)
+    sea, info = sea_in_study(f.full, f.events, lags, a.sea.bootstrap, run.seed, a.alpha, run.year_start[0])
     sea["response_label"] = run.response.label
     predictions, summary = mixed_in_study(post_event_in_study(f.full, f.events, a.max_lag_months), a.max_lag_months, a.alpha)
     summary["sea"] = info

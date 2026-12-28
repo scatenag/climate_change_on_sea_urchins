@@ -349,10 +349,12 @@ def climatology_mmm(sst, baseline):
     return float(clim.max()), int(clim.idxmax()), {int(m): float(v) for m, v in clim.items()}
 
 
-def years_above(sst, thr, start, end):
-    """The calendar years with at least one day above `thr` in (start, end]."""
+def years_above(sst, thr, start, end, start_month: int = 1):
+    """The heatwave years (from `start_month`, study_frames.heatwave_year; with 1 the calendar years) with at least one day
+    above `thr` in (start, end]."""
+    from .study_frames import heatwave_year
     s = sst[(sst["Datetime"] > start) & (sst["Datetime"] <= end)]
-    return sorted(int(y) for y in s.loc[s["Temperature"] > thr, "Datetime"].dt.year.unique())
+    return sorted(int(y) for y in heatwave_year(s.loc[s["Temperature"] > thr, "Datetime"], start_month).unique())
 
 
 def engine_tests(dose, y, t):
@@ -394,8 +396,9 @@ def run_in_study(run):
     MIN_ASSAYS of them. Two tests per window (`engine_tests`), Bonferroni and BH over the windows tested; robust only when
     both clear Bonferroni with more dose going with a worse response (the study's adverse direction); a window that clears
     it the other way round is said as such. The thresholds around it (`sensitivity_offsets_degC`) at every window tested:
-    descriptive."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    descriptive. It needs the SST above the threshold in MIN_YEARS_ABOVE distinct heatwave years (study_frames.heatwave_year_start:
+    one summer across the new year counts once); `years_above_threshold` holds their labels."""
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, year_label
     cfg = run.spec.analysis.thermal_dose
     sign = run.adverse_sign
     clim = run.spec.mhw_climatology
@@ -419,10 +422,13 @@ def run_in_study(run):
         threshold_doc = {"method": "declared", "value_degC": threshold.value_degC, "source": threshold.source}
 
     longest = max(cfg.windows_months)
-    above = years_above(sst, thr, real["Datetime"].min() - pd.DateOffset(months=longest), real["Datetime"].max())
+    start = run.year_start[0]                   # distinct heatwave years: one summer across the new year is one
+    above = years_above(sst, thr, real["Datetime"].min() - pd.DateOffset(months=longest), real["Datetime"].max(), start)
     if len(above) < MIN_YEARS_ABOVE:
-        raise AnalysisNotApplicable(f"the daily SST goes above the threshold ({thr:.2f} °C) in {len(above)} year(s) of the "
-                                    f"period the windows cover, fewer than {MIN_YEARS_ABOVE}: the dose would be 0 almost everywhere")
+        raise AnalysisNotApplicable(f"the daily SST goes above the threshold ({thr:.2f} °C) in {len(above)} heatwave year(s) of "
+                                    f"the period the windows cover, fewer than {MIN_YEARS_ABOVE}: the dose would be 0 almost everywhere")
+    if start != 1:
+        above = [year_label(y, start) for y in above]
 
     t = (real["Datetime"] - real["Datetime"].min()).dt.days.values.astype(float)
     y = real["response"].values

@@ -240,7 +240,7 @@ def test_a_note_about_a_fixed_choice_travels_with_the_state():
     assert _state(evaluate(**EVERYTHING), "thermal_legacy")["note"] is None          # its threshold is declared in the study now
     assert "fixed" in (_state(evaluate(**EVERYTHING), "forecast")["note"] or "")
     assert _state(evaluate(**EVERYTHING), "changepoint")["note"] is None
-    assert "calendar year" in (_state(evaluate(**EVERYTHING), "mhw_lag_annual")["note"] or "")       # said to a southern site (ADR-0026)
+    assert "heatwave year" in (_state(evaluate(**EVERYTHING), "mhw_lag_annual")["note"] or "")       # the rule of its year (ADR-0026)
 
 
 def test_the_document_is_plain_data_with_the_outputs_and_no_path():
@@ -427,8 +427,9 @@ def test_the_notes_say_the_fixed_choices_the_review_found():
     assert "alkalinity estimated from salinity with a Mediterranean ratio" in notes["cu_speciation"]      # ADR-0026
     assert "ID column" in notes["period_split"]
     assert "needs no order" in notes["period_split"]         # the generic contrast per determination (M1.9)
-    for analysis_id in ("changepoint", "negative_control", "regime_shift"):     # their generic version declares what Livorno's fixed in code
+    for analysis_id in ("changepoint", "negative_control"):     # their generic version declares what Livorno's fixed in code
         assert not notes[analysis_id], analysis_id
+    assert "heatwave year" in notes["regime_shift"]            # its yearly series: the rule of the heatwave year (ADR-0026)
 
 
 def test_a_study_of_another_format_is_refused_not_guessed():

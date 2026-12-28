@@ -543,11 +543,17 @@ class SeaSpec(BaseModel):
 
 
 class AnnualSpec(BaseModel):
-    """The annual analyses of the generic engine (`mhw_lag_annual`, M1.9, PROVISIONAL): which years, how many measured
-    months make a year of the response, and the lags in years."""
+    """The annual analyses of the generic engine (`mhw_lag_annual`, `mhw_annual_changepoint`, the annual series of
+    `regime_shift`; M1.9, PROVISIONAL): which years, when a year starts, how many measured months make a year of the response,
+    and the lags in years."""
     model_config = ConfigDict(extra="forbid")
-    years: tuple[int, int] | None = Field(default=None, description="[first, last] year of the response; absent: every "
-                                          "complete year (the daily SST covers it in full) with enough measured months.")
+    years: tuple[int, int] | None = Field(default=None, description="[first, last] heatwave year, each named by the year it "
+                                          "starts in (2004 is July 2004 to June 2005 when the year starts in July); absent: "
+                                          "every complete year (the daily SST covers it in full) with enough measured months.")
+    year_start_month: int | None = Field(
+        default=None, ge=1, le=12, description="First calendar month (1-12) of the heatwave year of the annual analyses. "
+        "Absent: January, or July when the warmest month of the climatology baseline (monthly means) falls in November to "
+        "April; warm_season_months does not change it.")
     min_response_months: int = Field(default=6, ge=1, le=12, description="Measured months a year of the response needs.")
     max_lag_years: int = Field(default=3, ge=0, le=5, description="Lags 0..max_lag_years are tested.")
 

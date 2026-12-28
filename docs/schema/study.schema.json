@@ -79,7 +79,7 @@
     },
     "AnnualSpec": {
       "additionalProperties": false,
-      "description": "The annual analyses of the generic engine (`mhw_lag_annual`, M1.9, PROVISIONAL): which years, how many measured\nmonths make a year of the response, and the lags in years.",
+      "description": "The annual analyses of the generic engine (`mhw_lag_annual`, `mhw_annual_changepoint`, the annual series of\n`regime_shift`; M1.9, PROVISIONAL): which years, when a year starts, how many measured months make a year of the response,\nand the lags in years.",
       "properties": {
         "years": {
           "anyOf": [
@@ -101,8 +101,23 @@
             }
           ],
           "default": null,
-          "description": "[first, last] year of the response; absent: every complete year (the daily SST covers it in full) with enough measured months.",
+          "description": "[first, last] heatwave year, each named by the year it starts in (2004 is July 2004 to June 2005 when the year starts in July); absent: every complete year (the daily SST covers it in full) with enough measured months.",
           "title": "Years"
+        },
+        "year_start_month": {
+          "anyOf": [
+            {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "First calendar month (1-12) of the heatwave year of the annual analyses. Absent: January, or July when the warmest month of the climatology baseline (monthly means) falls in November to April; warm_season_months does not change it.",
+          "title": "Year Start Month"
         },
         "min_response_months": {
           "default": 6,
