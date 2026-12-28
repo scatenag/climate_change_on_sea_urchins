@@ -54,13 +54,13 @@ def sentence(summary: dict) -> str:
              if mdr is not None else "")
     rho = best["rho_detrended_spearman"]
     base = (f"{head} The strongest in the adverse direction: {what(best['predictor'], best['lag_years'])} "
-            f"(ρ = {rho:+.2f}, p = {best['p_detrended_spearman']:.3g}, {best['n']} years).")
+            f"(ρ = {rho:+.2f}, p {theme.fmt_p(best['p_detrended_spearman'])}, {best['n']} years).")
     if best["p_detrended_fdr_bh"] < alpha:
         verdict = (f" It survives the Benjamini-Hochberg correction over the {summary['tests']} tests (p = "
                    f"{best['p_detrended_fdr_bh']:.3g}). It was chosen among many on these same data: the checks below are not "
                    "an independent confirmation.")
     elif best["p_detrended_spearman"] < alpha:
-        verdict = (f" It does not survive the correction over the {summary['tests']} tests (p = {best['p_detrended_fdr_bh']:.3g}): "
+        verdict = (f" It does not survive the correction over the {summary['tests']} tests (p {theme.fmt_p(best['p_detrended_fdr_bh'])}): "
                    "exploratory, a hypothesis to test on other data, not a finding.")
     else:
         verdict = " Not even this one is below the threshold before the correction: no signal beyond the trend."
@@ -122,11 +122,11 @@ def render(out: Path, state: dict) -> None:
         a.metric("Strongest pair", PREDICTORS.get(best["predictor"], best["predictor"]).split(" (")[0], _years(best["lag_years"]),
                  delta_color="off")
         b.metric("Correlation without trend", f"{best['rho_detrended_spearman']:+.2f}",
-                 help=f"Spearman ρ, p = {best['p_detrended_spearman']:.3g}")
+                 help=f"Spearman ρ, p {theme.fmt_p(best['p_detrended_spearman'])}")
         c.metric("Leave-one-year-out", f"{rob['jackknife_frac_below_alpha']:.0%}",
                  help=f"share of the refits without one year still below p = {alpha:g}")
         d.metric("Survives the correction?", "yes" if best["p_detrended_fdr_bh"] < alpha else "no",
-                 help=f"Benjamini-Hochberg over {summary['tests']} tests: p = {best['p_detrended_fdr_bh']:.3g}")
+                 help=f"Benjamini-Hochberg over {summary['tests']} tests: p {theme.fmt_p(best['p_detrended_fdr_bh'])}")
         if summary["verdict"] == "exploratory_suggestive":
             st.warning("Exploratory: the strongest of many pairs, picked on the same data. A hypothesis to test, not a result.")
     if grid.empty:
@@ -141,12 +141,12 @@ def render(out: Path, state: dict) -> None:
         st.caption(f"The strongest pair in the adverse direction. Left: the annual response and the heatwave metric it is paired "
                    f"with ({_years(best['lag_years'])}). Right: the same years without the linear trend of each series, the line "
                    f"is the least-squares fit. Checks on this pair (not independent: it was chosen on these data): Pearson r = "
-                   f"{rob['pearson_r']:+.2f} (p = {rob['pearson_p']:.3g}); the response leading the heatwaves instead, "
-                   f"ρ = {rob['reverse_direction_rho']:+.2f} (p = {rob['reverse_direction_p']:.3g}).")
+                   f"{rob['pearson_r']:+.2f} (p {theme.fmt_p(rob['pearson_p'])}); the response leading the heatwaves instead, "
+                   f"ρ = {rob['reverse_direction_rho']:+.2f} (p {theme.fmt_p(rob['reverse_direction_p'])}).")
     left = summary["years_left_out"]
     if left:
         st.caption("Years left out: " + "; ".join(f"{y['year']} ({y['reason']})" for y in left) + ".")
     with st.expander("All pairs tested"):
         t = grid.assign(metric=grid["predictor"].map(PREDICTORS))
-        st.dataframe(t, hide_index=True, use_container_width=True)
+        theme.dataframe(t)
         st.download_button("Download CSV", grid.to_csv(index=False), "mhw_lag_annual.csv", "text/csv", key="mhw_lag_annual_csv")

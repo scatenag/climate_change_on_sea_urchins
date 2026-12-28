@@ -123,7 +123,7 @@ def render(out: Path, state: dict) -> None:
                  "Mann-Whitney p": e.get("mannwhitney_p"), "p after BH": e.get("p_bh"), "why not": e.get("reason", "")}
                 for s, e in tests["series"].items()]
         table = pd.DataFrame(rows)
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        theme.dataframe(table)
         st.download_button("Before/after tests (CSV)", table.to_csv(index=False).encode(), "before_after_tests.csv", "text/csv",
                            key=f"{KEY}_dl_tests")
         st.download_button("Values of each side (CSV)", dist.assign(series=dist["series"].map(names.get)).to_csv(index=False).encode(),

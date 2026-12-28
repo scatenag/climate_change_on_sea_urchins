@@ -75,7 +75,7 @@ def breaks_sentence(table: pd.DataFrame) -> str:
     env = table[table["kind"] == "environment"]
     if env.empty:
         return "No variable could be split."
-    splits = ", ".join(f"{series} after {str(brk)[:7]} (p = {p:.2g})" for series, brk, p in zip(env["series"], env["break"], env["p_value"]))
+    splits = ", ".join(f"{series} after {str(brk)[:7]} (p {theme.fmt_p(p)})" for series, brk, p in zip(env["series"], env["break"], env["p_value"]))
     return (f"Largest rank split of each variable: {splits}. Descriptive: the Pettitt test treats consecutive years as "
             "independent, which they are not, so these p values are too small.")
 
@@ -143,8 +143,8 @@ def environment_figure(annual: dict) -> go.Figure:
 def ews_figure(ews: dict) -> go.Figure:
     dates = pd.to_datetime(ews["dates"])
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.12,
-                        subplot_titles=(f"variance (Kendall τ = {ews['variance_kendall_tau']:+.2f}, p = {ews['variance_p']:.2g})",
-                                        f"lag-1 autocorrelation (Kendall τ = {ews['ar1_kendall_tau']:+.2f}, p = {ews['ar1_p']:.2g})"))
+                        subplot_titles=(f"variance (Kendall τ = {ews['variance_kendall_tau']:+.2f}, p {theme.fmt_p(ews['variance_p'])})",
+                                        f"lag-1 autocorrelation (Kendall τ = {ews['ar1_kendall_tau']:+.2f}, p {theme.fmt_p(ews['ar1_p'])})"))
     fig.add_trace(go.Scatter(x=dates, y=ews["variance"], mode="lines", line=dict(color=theme.OCEAN, width=2), showlegend=False), row=1, col=1)
     fig.add_trace(go.Scatter(x=dates, y=ews["ar1"], mode="lines", line=dict(color=theme.DEEP, width=2), showlegend=False), row=2, col=1)
     return fig
@@ -214,7 +214,7 @@ def render(out: Path, state: dict) -> None:
 
     with st.expander("All the rank splits (Pettitt, descriptive)"):
         shown = table.rename(columns={"break": "last value before the split", "first_after": "first value after"})
-        st.dataframe(shown.style.format({"p_value": "{:.3g}", "p_bh": "{:.3g}", "mean_before": "{:.3g}", "mean_after": "{:.3g}"}, na_rep="—"),
+        st.dataframe(theme.readable(shown).style.format({"mean_before": "{:.3g}", "mean_after": "{:.3g}"}, na_rep="—"),
                      hide_index=True, use_container_width=True)
         st.download_button("Download (CSV)", table.to_csv(index=False).encode(), "regime_shift_changepoints.csv", "text/csv",
                            key="regime_shift_download")

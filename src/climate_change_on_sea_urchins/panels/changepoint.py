@@ -24,10 +24,10 @@ def summary(part: dict, label: str, unit: str | None, adverse_direction: str) ->
         worse = "lower" if adverse_direction == "decrease" else "higher"
         toward = "worse" if part["toward_adverse"] else "better"
         return (f"The {label} changed level between {part['last_before_date']} and {part['break_date']} (90% interval of the "
-                f"position: {part['ci90_lo_date']} to {part['ci90_hi_date']}), p = {part['p_value']:.3g} with {part['B']} bootstrap "
+                f"position: {part['ci90_lo_date']} to {part['ci90_hi_date']}), p {theme.fmt_p(part['p_value'])} with {part['B']} bootstrap "
                 f"draws. Mean before {part['mean_before']:.3g}{_unit(unit)}, after {part['mean_after']:.3g}{_unit(unit)}: a change "
                 f"toward {toward} values, since a {worse} {label} is worse.")
-    return (f"No significant change of level in the {label}: p = {part['p_value']:.3g} with {part['B']} bootstrap draws "
+    return (f"No significant change of level in the {label}: p {theme.fmt_p(part['p_value'])} with {part['B']} bootstrap draws "
             f"(significance level {part['alpha']:g}). The best split the test tried is not a result and is not shown.")
 
 
@@ -78,7 +78,7 @@ def render(out: Path, state: dict) -> None:
         if monthly["significant"]:
             c1, c2, c3 = st.columns(3)
             c1.metric("Break", f"{monthly['last_before_date'][:7]} → {monthly['break_date'][:7]}")
-            c2.metric("Bootstrap p", f"{monthly['p_value']:.3g}")
+            c2.metric("Bootstrap p", theme.p_text(monthly['p_value']))
             c3.metric("Mean before → after", f"{monthly['mean_before']:.3g} → {monthly['mean_after']:.3g}{_unit(unit)}")
         st.write(summary(monthly, label, unit, direction))
         theme.show(figure(monthly, label, unit), height=330, title=f"{label}, months with a measurement", key="changepoint_monthly")
@@ -101,5 +101,5 @@ def render(out: Path, state: dict) -> None:
     if rows:
         with st.expander("Test values"):
             t = pd.DataFrame(rows)
-            st.dataframe(t, hide_index=True, use_container_width=True)
+            theme.dataframe(t)
             st.download_button("Download (CSV)", t.to_csv(index=False).encode(), "changepoint.csv", "text/csv", key="changepoint_download")

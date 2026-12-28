@@ -15,9 +15,9 @@ from . import theme
 
 SECTION = "Heatwaves and response"
 KEY = "mhw_analysis"
-STAR = "★"
-ECHO = "≈"                     # a lag that passes and is marked as a probable echo of a stronger one (mhw_analysis.echo_marks)
-UNCHECKED = "?"                # a lag that passes and whose partial correlation could not be computed
+STAR = theme.STAR
+ECHO = theme.ECHO              # a lag that passes and is marked as a probable echo of a stronger one (mhw_analysis.echo_marks)
+UNCHECKED = theme.UNCHECKED    # a lag that passes and whose partial correlation could not be computed
 RESPONSE = "response"          # the id of the response in the files of the engine
 DRIVER_WORDS = "the heatwave intensity"
 ECHO_LIMIT = ("A first difference spreads one real lag onto its neighbours with the opposite sign ({acf1}). A lag that passes "
@@ -202,7 +202,7 @@ def ardl_sentence(ardl: pd.DataFrame, label: str, unit: str, direction: str) -> 
     last = ardl.dropna(subset=["cumul"]).iloc[-1]
     lo, hi = last["cumul_ci_low"], last["cumul_ci_high"]
     text = (f"Summed over lags 0–{int(last['lag'])}, 1 °C more of monthly peak heatwave intensity goes with a change of "
-            f"{last['cumul']:+.3g} {unit} in {label} ({int(last['n_obs'])} months)")
+            f"{last['cumul']:+.3g}{theme.unit_after(unit)} in {label} ({int(last['n_obs'])} months)")
     if not (np.isfinite(lo) and np.isfinite(hi)):
         return text + "; the 95% interval is not available (a coefficient of the sum has no standard error)."
     text = text[:-1] + f", 95% interval {lo:+.3g} to {hi:+.3g})"
@@ -220,7 +220,7 @@ def profile_figure(diff_rows: pd.DataFrame, level_rows: pd.DataFrame, alpha: flo
                      for e, a, u in zip(echo_of, echo, unchecked)], dtype=object)
     fig = go.Figure()
     fig.add_trace(go.Bar(x=diff_rows["lag"], y=diff_rows["spearman_r"], name="month-to-month changes",
-                         marker_color=np.where(echo | unchecked, theme.HEAT_LIGHT, np.where(sig, theme.HEAT, theme.SEA)),
+                         marker_color=np.where(echo | unchecked, theme.PASS_LIGHT, np.where(sig, theme.PASS, theme.NOT_PASS)),
                          text=np.where(echo, ECHO, np.where(unchecked, UNCHECKED, np.where(sig, STAR, ""))), textposition="outside",
                          customdata=np.c_[diff_rows["n"], diff_rows["p_value"], diff_rows["p_bh"], said],
                          hovertemplate="lag %{x}: r = %{y:+.2f}<br>%{customdata[0]} pairs, p = %{customdata[1]:.3g}, "
@@ -248,7 +248,7 @@ def heatmap_figure(diff: pd.DataFrame, label: str, alpha: float, value: str = "s
     text = np.where(p.to_numpy() < alpha, STAR, "")
     lim = float(np.nanmax(np.abs(z.to_numpy()))) if np.isfinite(z.to_numpy()).any() else 1.0
     fig = go.Figure(go.Heatmap(z=z.to_numpy(), x=[str(c) for c in z.columns], y=[theme.series_name(v, label) for v in z.index],
-                               text=text, texttemplate="%{text}", textfont=dict(size=16, color="black"), colorscale="RdBu_r",
+                               text=text, texttemplate="%{text}", textfont=dict(size=16, color="black"), colorscale=theme.DIVERGING,
                                zmid=0, zmin=-lim, zmax=lim, colorbar=dict(title="r"), hoverongaps=False,
                                hovertemplate="%{y}, lag %{x}: r = %{z:+.2f}<extra></extra>"))
     fig.update_xaxes(title_text="lag (months)")
@@ -309,9 +309,7 @@ def render(out: Path, state: dict) -> None:
     st.write(variable_sentence(rows_d, choice, label, direction, alpha))
     st.caption("How to read it: each bar is the rank correlation between the month-to-month change of the heatwave intensity "
                "and the change of the variable k months later (for the response, only between two consecutive measured "
-               f"months). {STAR} and the warm colour mark the lags that pass the correction for the {len(rows_d)} lags tested, "
-               f"{ECHO} and a lighter warm colour those that pass but are marked as a probable echo of a stronger lag "
-               f"({UNCHECKED}: the partial correlation could not be computed); the "
+               f"months), {len(rows_d)} lags tested. {theme.key_caption()} The "
                "dashed grey lines are the smallest correlation the pairs available could detect. The diamonds are the same "
                "correlation on the raw values: trend and season are shared, so it describes and does not test."
                + (" The dark dashed line is the correlation of the month-to-month change of the sea-surface temperature "
@@ -335,7 +333,7 @@ def render(out: Path, state: dict) -> None:
     st.markdown(f"**Distributed-lag model (ARDL)**: the effect of heatwaves on {label}, lag by lag and summed.")
     a = s["ardl"]
     if d["ardl"] is not None:
-        theme.show(ardl_figure(d["ardl"]), height=340, title=f"Change in {label} ({unit}) per 1 °C of peak heatwave intensity",
+        theme.show(ardl_figure(d["ardl"]), height=340, title=f"{theme.with_unit(f'Change in {label}', unit)} per 1 °C of peak heatwave intensity",
                    key=f"{KEY}_ardl")
         st.write(ardl_sentence(d["ardl"], label, unit, direction))
         st.caption(f"Fitted on {a['run_start']} to {a['run_end']} ({a['months']} consecutive measured months), with "
@@ -349,10 +347,10 @@ def render(out: Path, state: dict) -> None:
     limits += [f"the {x['variable'].lower()} is {x['reason']}" for x in s.get("excluded", [])]
     st.caption("Limits: " + "; ".join(limits) + ". " + echo_limit(s.get("driver_diff_acf1"), DRIVER_WORDS))
     with st.expander("Tables"):
-        st.dataframe(d["diff"], hide_index=True, use_container_width=True,
-                     column_config={c: st.column_config.Column(help=h) for c, h in TABLE_HELP.items() if c in d["diff"].columns})
+        theme.dataframe(d["diff"], column_config={c: st.column_config.Column(help=h) for c, h in TABLE_HELP.items()
+                                                  if c in d["diff"].columns})
         _download(d["diff"], "ccf_results_diff.csv", "dl_diff")
-        st.dataframe(d["levels"], hide_index=True, use_container_width=True)
+        theme.dataframe(d["levels"])
         _download(d["levels"], "ccf_results.csv", "dl_levels")
         g = pd.DataFrame([{"variable": theme.series_name(v, label),
                            **{k: x.get(k) for k in ("status", "run_start", "run_end", "months", "reason")}}
@@ -361,5 +359,5 @@ def render(out: Path, state: dict) -> None:
         if not gt.empty:
             _download(gt, "granger_results.csv", "dl_granger")
         if d["ardl"] is not None:
-            st.dataframe(d["ardl"], hide_index=True, use_container_width=True)
+            theme.dataframe(d["ardl"])
             _download(d["ardl"], "ardl_response.csv", "dl_ardl")

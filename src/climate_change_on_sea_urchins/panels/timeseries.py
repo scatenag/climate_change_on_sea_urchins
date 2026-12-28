@@ -215,7 +215,7 @@ def render(out: Path, state: dict) -> None:
                          "Mann-Kendall p (modified)": t.get("p_value"), "p after BH": t.get("p_bh"),
                          "why not": e.get("reason") or t.get("reason") or ""})
         table = pd.DataFrame(rows)
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        theme.dataframe(table)
         st.download_button("Trend tests (CSV)", table.to_csv(index=False).encode(), "trend_tests.csv", "text/csv", key=f"{KEY}_dl_tests")
         st.download_button("Decomposition of every series (CSV)", dec.assign(series=dec["series"].map(lambda c: theme.series_name(c, label)))
                            .to_csv(index=False).encode(), "decomposition.csv", "text/csv", key=f"{KEY}_dl_dec")

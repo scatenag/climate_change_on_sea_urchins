@@ -14,7 +14,7 @@ from . import theme
 
 SECTION = "Heatwaves and response"
 KEY = "mhw_robustness"
-STAR = "★"
+STAR = theme.STAR
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 METHODS = {"severe": ("Severe heatwaves only", "Do only the strongest heatwaves leave a mark?"),
            "summer": ("Warm-season temperature", "Does a warmer than usual warm season, heatwave or not, come before a change?"),
@@ -74,7 +74,7 @@ def ccm_verdict(ccm: pd.DataFrame) -> str:
 def wavelet_verdict(w: dict, alpha: float) -> str:
     beyond = w["p_value"] < alpha
     return (f"Mean coherence {w['observed_mean_coherence']:.3f} against {w['null_mean']:.3f} ± {w['null_sd']:.3f} for "
-            f"{w['n_surrogates']} shifted series (p = {w['p_value']:.3g}): "
+            f"{w['n_surrogates']} shifted series (p {theme.fmt_p(w['p_value'])}): "
             + ("above what chance gives." if beyond else "not distinguishable from chance."))
 
 
@@ -102,7 +102,7 @@ def battery_table(arms: dict, files: dict, label: str, direction: str, alpha: fl
 def lag_figure(table: pd.DataFrame, r: str, p_bh: str, alpha: float, levels: str | None = None) -> go.Figure:
     sig = table[p_bh] < alpha
     fig = go.Figure(go.Bar(x=table["lag"], y=table[r], name="month-to-month changes" if levels else "Spearman r",
-                           marker_color=np.where(sig, theme.HEAT, theme.SEA), text=np.where(sig, STAR, ""),
+                           marker_color=np.where(sig, theme.PASS, theme.NOT_PASS), text=np.where(sig, STAR, ""),
                            textposition="outside"))
     if levels:
         fig.add_trace(go.Scatter(x=table["lag"], y=table[levels], name="levels (descriptive)", mode="lines+markers",
@@ -116,7 +116,8 @@ def lag_figure(table: pd.DataFrame, r: str, p_bh: str, alpha: float, levels: str
 def importance_figure(imp: pd.DataFrame) -> go.Figure:
     top = imp.head(10).iloc[::-1]
     colors = [theme.HEAT if f.startswith("mhw_") else theme.NEUTRAL for f in top["feature"]]
-    fig = go.Figure(go.Bar(x=top["permutation_importance"], y=top["feature"], orientation="h", marker_color=colors))
+    fig = go.Figure(go.Bar(x=top["permutation_importance"], y=[theme.feature_name(f) for f in top["feature"]], orientation="h",
+                           marker_color=colors))
     fig.update_xaxes(title_text="loss of R² when the feature is shuffled")
     fig.update_layout(hovermode="closest")
     return fig
@@ -162,8 +163,7 @@ def render(out: Path, state: dict) -> None:
              f"different ways, so that a link (or its absence) does not rest on one method. {len(ran)} of the 5 checks could "
              f"run on this study; together they perform {s['tests']['performed']} tests.")
     table = battery_table(arms, files, label, direction, alpha)
-    st.dataframe(table, hide_index=True, use_container_width=True,
-                 column_config={"result": st.column_config.TextColumn(width="large")})
+    st.table(table.set_index("check"))
     st.caption("Each check answers on its own; with several checks, one positive result by chance is more likely than with "
                "one, so count the tests. Machine learning and cross mapping describe and do not test.")
 
@@ -173,7 +173,7 @@ def render(out: Path, state: dict) -> None:
         theme.show(lag_figure(files["severe"], "r_diff", "p_diff_bh", alpha, levels="r_raw"), height=320,
                    title=f"Severe and Extreme heatwaves (month t−k) and {label} (month t)", key=f"{KEY}_severe")
         st.caption(f"Only heatwaves of category Severe or Extreme count ({a['events']} events in {a['months']} months); "
-                   f"bars on month-to-month changes, {STAR}: passes the correction over the lags. Most months have no severe "
+                   f"bars on month-to-month changes, corrected over the lags: {theme.key_caption(echoes=False)} Most months have no severe "
                    f"heatwave, so a lag is tested only with at least {a['min_pairs_changing']} pairs where the severe value changes; "
                    f"the other lags have no bar. The ARIMA pre-whitened arm is {a['arima']['reason']}.")
     else:
@@ -186,8 +186,8 @@ def render(out: Path, state: dict) -> None:
                    title=f"Warm-season temperature anomaly and {label} k months after {a['reference_day']}", key=f"{KEY}_summer")
         st.caption(f"No heatwave detection at all: the mean temperature of {season_name(a['months'])} ({a['months_basis']}), "
                    "minus its 25-month running trend, one value per year, against the response k months after the middle of "
-                   f"the season. Each year gives one pair per lag, so the number of pairs is a number of years. {STAR}: passes "
-                   "the correction over the lags. At lag 0 the season still includes the month after the response month, so "
+                   f"the season. Each year gives one pair per lag, so the number of pairs is a number of years. Corrected over "
+                   f"the lags: {theme.key_caption(echoes=False)} At lag 0 the season still includes the month after the response month, so "
                    "that pair is not entirely earlier than the response.")
     else:
         st.info(f"Not run: {a['reason']}.")
@@ -228,7 +228,7 @@ def render(out: Path, state: dict) -> None:
         c1, c2, c3 = st.columns(3)
         c1.metric("Observed coherence", f"{w['observed_mean_coherence']:.3f}")
         c2.metric("Shifted series", f"{w['null_mean']:.3f} ± {w['null_sd']:.3f}")
-        c3.metric("p", f"{w['p_value']:.3g}")
+        c3.metric("p", theme.p_text(w['p_value']))
         theme.show(wavelet_figure(w), height=300, title="Observed coherence against the shifted series", key=f"{KEY}_wavelet")
         st.caption(f"On {a['run_start']}–{a['run_end']} ({a['run_months']} consecutive measured months). The response is "
                    f"shifted in time {w['n_surrogates']} times by at least 12 months: each series keeps its own rhythm, the link "
@@ -237,10 +237,9 @@ def render(out: Path, state: dict) -> None:
         st.info(f"Not run: {a['reason']}.")
 
     with st.expander("Tables"):
-        st.dataframe(table, hide_index=True, use_container_width=True)
         _download(table, "robustness_battery.csv", "dl_battery")
         for key, name in (("severe", "robustness_severe_ccf.csv"), ("summer", "robustness_summer_temp.csv"),
                           ("importance", "robustness_ml_importance.csv"), ("ccm", "robustness_ccm.csv")):
             if files[key] is not None:
-                st.dataframe(files[key], hide_index=True, use_container_width=True)
+                theme.dataframe(files[key])
                 _download(files[key], name, f"dl_{key}")

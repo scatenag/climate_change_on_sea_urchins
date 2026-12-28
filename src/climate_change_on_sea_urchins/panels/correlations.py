@@ -98,6 +98,6 @@ def render(out: Path, state: dict) -> None:
         table = shown[shown["period"] == period].drop(columns=["period"]).rename(columns={
             "a": "series A", "b": "series B", "n": "months in common", "spearman_r": "Spearman r", "n_eff": "effective pairs",
             "p_value": "p (effective pairs)", "r_min_detectable": "smallest |r| detectable", "reason": "note"})
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        theme.dataframe(table)
         st.download_button("Correlations (CSV)", shown.to_csv(index=False).encode(), "trend_correlations.csv", "text/csv",
                            key=f"{KEY}_dl")

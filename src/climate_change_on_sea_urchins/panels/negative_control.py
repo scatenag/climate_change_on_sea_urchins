@@ -18,7 +18,8 @@ def _u(unit: str | None) -> str:
 
 
 def _p(p: float | None) -> str:
-    return "not computable" if p is None else f"{p:.2g}"
+    """A p in a sentence after 'p': '= 0.0123', '< 0.001' (theme.fmt_p), or '= not computable'."""
+    return "= not computable" if p is None else theme.fmt_p(p)
 
 
 def summary(res: dict) -> str:
@@ -31,21 +32,21 @@ def summary(res: dict) -> str:
     if res.get("constant"):
         parts.append(f"It has the same value, {res['series']['mean'][0]:.3g}{_u(unit)}, in every one of them.")
     rho = "not computable" if t["spearman_rho"] is None else f"{t['spearman_rho']:+.2f}"
-    parts.append(f"Trend along the {t['against']}: ρ = {rho} (p = {_p(t['spearman_p'])}).")
+    parts.append(f"Trend along the {t['against']}: ρ = {rho} (p {_p(t['spearman_p'])}).")
     ps = [("the trend", t["spearman_p"])]
     c = res["contrast"]
     if c is not None:
         parts.append(f"Before / after {c['split_date']}: mean {c['mean_pre']:.3g}{_u(unit)} → {c['mean_post']:.3g}{_u(unit)} "
-                     f"(Mann-Whitney p = {_p(c['mannwhitney_p'])}; spread, Levene p = {_p(c['levene_p']['median'])}); "
+                     f"(Mann-Whitney p {_p(c['mannwhitney_p'])}; spread, Levene p {_p(c['levene_p']['median'])}); "
                      f"{c['basis_text']}.")
         ps += [("the level before / after", c["mannwhitney_p"]), ("the spread before / after", c["levene_p"]["median"])]
     for cp in res["changepoints"]:
         ps.append((f"the change point (trim {cp['trim']:g})", cp["p_value"]))
         if cp["significant"]:
             parts.append(f"Change point (trim {cp['trim']:g}): from {cp['break_date']}, mean {cp['mean_pre']:.3g} → "
-                         f"{cp['mean_post']:.3g}{_u(unit)} (p = {cp['p_value']:.2g}).")
+                         f"{cp['mean_post']:.3g}{_u(unit)} (p {theme.fmt_p(cp['p_value'])}).")
         else:
-            parts.append(f"Change point (trim {cp['trim']:g}): none significant (p = {_p(cp['p_value'])}).")
+            parts.append(f"Change point (trim {cp['trim']:g}): none significant (p {_p(cp['p_value'])}).")
     computed = [p for _, p in ps if p is not None]
     missing = [name for name, p in ps if p is None]
     if any(p < alpha for p in computed):
@@ -117,7 +118,9 @@ def render(out: Path, state: dict) -> None:
                f"{res['ordering']}. The dotted orange line is the split date the study declares; a dashed red line, a significant "
                "change point. Determinations with a control may not be a random subset: a test is usually kept only when its "
                "control passes a validity criterion.")
-    st.dataframe(tests_table(res).style.format({"p": "{:.3g}"}, na_rep="not computable"), hide_index=True, use_container_width=True)
+    tests = tests_table(res)
+    st.dataframe(tests.assign(p=[theme.p_text(p) if pd.notna(p) else "not computable" for p in tests["p"]]), hide_index=True,
+                 use_container_width=True)
     for why in res["not_performed"]:
         st.caption(f"Not performed: {why}.")
     out_flags = res["replicate_outliers"]
@@ -128,6 +131,6 @@ def render(out: Path, state: dict) -> None:
     with st.expander("The values, determination by determination"):
         s = res["series"]
         t = pd.DataFrame({"date": s["date"], "line of the file": s["line"], "mean": s["mean"], **s["replicates"]})
-        st.dataframe(t, hide_index=True, use_container_width=True)
+        theme.dataframe(t)
         st.download_button("Download (CSV)", t.to_csv(index=False).encode(), "negative_control.csv", "text/csv",
                            key="negative_control_download")

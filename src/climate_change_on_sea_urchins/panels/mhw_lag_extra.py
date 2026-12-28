@@ -69,10 +69,10 @@ def model_sentence(summary: dict, unit: str, sign: int) -> str:
     return (f"{summary['n_obs']} measurements in the {_months(summary['max_lag_months'])} after {summary['n_events']} events. "
             f"For an event of median intensity ({summary['centring']['intensity_max']:.2f} °C), the response moves "
             f"{abs(lag['coef']):.3g}{_unit(unit)} per month {way} "
-            f"({'significant' if lag['significant'] else 'not significant'}, Bonferroni p = {lag['p_bonferroni']:.3g}). "
+            f"({'significant' if lag['significant'] else 'not significant'}, Bonferroni p {theme.fmt_p(lag['p_bonferroni'])}). "
             f"In the first month after the event, each °C more of peak intensity shifts the response by "
             f"{inten['coef']:+.3g}{_unit(unit)} ({'significant' if inten['significant'] else 'not significant'}, "
-            f"Bonferroni p = {inten['p_bonferroni']:.3g}).")
+            f"Bonferroni p {theme.fmt_p(inten['p_bonferroni'])}).")
 
 
 def sea_figure(sea: pd.DataFrame, label: str, unit: str, alpha: float) -> go.Figure:
@@ -88,7 +88,7 @@ def sea_figure(sea: pd.DataFrame, label: str, unit: str, alpha: float) -> go.Fig
                              line=dict(color=theme.RESPONSE, width=2.5),
                              error_y=dict(type="data", symmetric=False, array=sea["ci_upper"] - sea["mean_response"],
                                           arrayminus=sea["mean_response"] - sea["ci_lower"], color="rgba(42,157,143,0.4)"),
-                             marker=dict(size=[12 if s else 7 for s in sig], color=[theme.BAD if s else theme.RESPONSE for s in sig],
+                             marker=dict(size=[12 if s else 7 for s in sig], color=[theme.PASS if s else theme.RESPONSE for s in sig],
                                          line=dict(color="white", width=1)),
                              customdata=np.c_[sea["n"], sea["p_bh"]],
                              hovertemplate="lag %{x}<br>%{y:.3g}<br>%{customdata[0]} events<br>p (BH) %{customdata[1]:.3g}<extra></extra>"),
@@ -137,7 +137,7 @@ def render(out: Path, state: dict) -> None:
              "of other years give, picked at random: where the line leaves the band, the months around heatwaves differ from "
              "ordinary months of the same season. " + sea_sentence(sea, info, unit, sign, alpha))
     theme.show(sea_figure(sea, label, unit, alpha), height=460, key="mhw_lag_extra_sea")
-    st.caption(f"Superposed epoch analysis (lag 0 = the calendar month of the peak). Larger red points: lags below p = {alpha:g} "
+    st.caption(f"Superposed epoch analysis (lag 0 = the calendar month of the peak). Larger dark-blue points: lags below p = {alpha:g} "
                f"after the Benjamini-Hochberg correction over the {int(sea['tested'].sum())} lags tested; whiskers: 95% interval "
                f"of the mean; bars below: how many events have a measurement at each lag (a lag with fewer than "
                f"{info['min_events_per_lag']} is not tested, grey). The chance band comes from {info['bootstrap']} random draws "
@@ -150,7 +150,7 @@ def render(out: Path, state: dict) -> None:
                "more than one event), so the events are not independent; the composite describes, it is not a model of the "
                "response.")
     with st.expander("Data of the chart"):
-        st.dataframe(sea, hide_index=True, use_container_width=True)
+        theme.dataframe(sea)
         st.download_button("Download CSV", sea.to_csv(index=False), "sea_results.csv", "text/csv", key="mhw_lag_extra_sea_csv")
 
     st.markdown("##### After the event: does the response depend on how strong it was?")
@@ -173,7 +173,7 @@ def render(out: Path, state: dict) -> None:
                   "the model treats them as separate observations." if summary.get("shared_measurements") else ""))
     with st.expander("Coefficients of the model"):
         t = coefficients(summary)
-        st.dataframe(t.style.format({"coefficient": "{:.4g}", "standard error": "{:.3g}", "p": "{:.3g}",
-                                     "p (Bonferroni, 3 tests)": "{:.3g}"}, na_rep="—"), hide_index=True, use_container_width=True)
+        st.dataframe(theme.readable(t).style.format({"coefficient": "{:.4g}", "standard error": "{:.3g}"}, na_rep="—"),
+                     hide_index=True, use_container_width=True)
         st.download_button("Download CSV", pred.to_csv(index=False), "mixed_effects_predictions.csv", "text/csv",
                            key="mhw_lag_extra_pred_csv")

@@ -184,7 +184,7 @@ def test_the_files_of_an_earlier_run_do_not_survive_a_run_where_the_analysis_is_
 
 def test_the_page_and_the_command_name_the_analysis_steps_the_same_way():
     assert step_run.ANALYSIS_STEP == run_study.ANALYSIS_STEP
-    assert step_run.step_label("analysis:stationarity") == "running: " + analyses.get("stationarity").label
+    assert step_run.step_label("analysis:stationarity") == analyses.get("stationarity").label
     assert step_run.step_label("correlate") == step_run.STEP_NAMES["correlate"]
 
 
@@ -210,8 +210,8 @@ def test_the_stationarity_sentence_comes_from_the_values():
                {"variable": "B", "n": 50, "adf_p": 0.5, "kpss_p": 0.01, "conclusion": "non-stationary"},
                {"variable": "C", "n": 3, "error": "insufficient data"}]
     assert stat_panel.summary(results) == "Of 2 series tested: 1 stationary (A); 1 non-stationary (B)."
-    assert stat_panel.table(results)["verdict"].tolist() == ["stationary", "non-stationary", "not tested"]
-    assert np.isnan(stat_panel.table(results)["ADF p"].iloc[2])
+    assert stat_panel.table(results)["verdict"].tolist() == ["stationary", "non-stationary", "not tested: insufficient data"]
+    assert stat_panel.table(results)["ADF p"].iloc[2] == "—"                     # no p, the reason is in the verdict
     assert stat_panel.summary(results[2:]) == "No series had enough values to be tested."
 
 
