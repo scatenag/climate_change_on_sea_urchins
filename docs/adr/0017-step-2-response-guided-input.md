@@ -12,7 +12,9 @@ dice che cosa il file sembra; l'app deve chiedere all'utente, non decidere per l
 - **Ogni domanda sul formato parte senza risposta** (separatore, colonna della data, colonna del valore, separatore decimale,
   formato della data) e il pulsante di costruzione le richiede tutte. L'app mostra che cosa il file *sembra* (separatore dalla
   prima riga, decimale dalle cifre, i formati di data che leggono tutto il file) e, se la data è ambigua, lo dice («solo tu sai
-  quale»). Un separatore sbagliato si nota subito: l'intestazione risulta di una colonna sola.
+  quale»). Un separatore sbagliato si nota subito: l'intestazione risulta di una colonna sola. *(29/12: rivisto in via
+  **PROVVISORIA**, in attesa della conferma del proprietario, che aveva confermato questo ADR il 21/10: le risposte che il file
+  decide senza dubbio partono scelte; vedi «Emendamento del 29/12».)*
 - **Le domande della specifica**, tutte senza risposta preimpostata: che cosa contiene una riga (una misura, da mediare nel
   mese, oppure un valore già mensile), nome, unità, natura della grandezza, verso in cui il valore si muove quando gli
   organismi stanno peggio, estremi dell'intervallo (facoltativi). Nome e unità sono limitati a caratteri semplici (finiscono in
@@ -64,6 +66,32 @@ su 99 ripetuto e su colonne quasi costanti, aggiunto il codice negativo certo, s
   rifiuta un seme negativo; una serie con un buco nel passo 1 ferma il passo 2 con il motivo.
 - Test aggiunti per ogni domanda obbligatoria (decimale, riga, formato della data, natura, verso), per le opzioni (intervallo,
   «aumenta», «già mensile», tabulazione), per il secondo file e per la ricostruzione fallita.
+
+## Emendamento del 29/12: le risposte che il file decide (PROVVISORIO, in attesa della conferma del proprietario)
+
+Deciso dal metodologo (E7) e scritto qui, non fatto attorno a questo ADR: rivede «ogni domanda sul formato parte senza risposta»,
+che il proprietario aveva confermato il 21/10; **resta PROVVISORIO finché il proprietario non lo conferma**. Lo spirito resta: i due
+pericoli nominati nel contesto (`01/02/2020`, una virgola decimale letta come punto) restano domande.
+
+- **Si preselezionano solo le risposte che non possono essere ambigue** (`response_csv.suggest_format`, chiave `preselect`):
+  il **separatore** solo se nella prima riga compare uno solo dei candidati (`,` `;` tabulazione `|`; gli altri zero volte); il
+  **separatore decimale** solo se ogni valore della colonna con un segno decimale usa lo stesso, e non quando tutti hanno esattamente
+  tre cifre dopo il segno (`1,234` può essere un separatore delle migliaia), né con valori senza segno, con entrambi i segni o con
+  forme come `1.234,5`; il **formato della data** solo se esattamente uno dei formati candidati legge tutte le date e l'anno non ha
+  due cifre (con più di uno resta «solo tu sai quale»). Le colonne si leggono con il separatore che la pagina ha (scelto o
+  preselezionato), non con quello indovinato dall'intestazione.
+- **Ogni valore preselezionato** è mostrato nel suo widget con la didascalia «detected from the file — check it» (finché resta
+  quello) e si può cambiare; il valore preselezionato è parte della chiave del widget, quindi se cambia (un'altra colonna) la
+  domanda riparte da ciò che il file decide, mai dalle risposte date per un altro file.
+- **Anteprima**: con separatore, colonne, decimale e formato della data, le prime 5 righe come saranno lette (`response_csv.preview_rows`,
+  le stesse funzioni del lettore): data e valore come nel file e come letti, e il motivo di una cella che il lettore rifiuta. È una
+  tabella, mai Markdown.
+- **Restano senza risposta** le colonne della data e del valore e tutte le domande della specifica (che cosa contiene una riga,
+  nome, unità, natura, verso), come prima.
+- **Motivo:** un separatore sbagliato si vede subito (lo dice già questo ADR: l'intestazione diventa una colonna sola); il danno
+  vero viene solo da date e decimali ambigui, che restano senza risposta.
+- **Test:** ogni caso non ambiguo è preselezionato; ogni caso ambiguo no (date giorno/mese, valori come `1,234`, anni di due cifre,
+  un'intestazione con `;` e `,`), sia nella funzione sia nella pagina; ciascuno visto fallire su un sabotaggio.
 
 ## Conseguenze
 

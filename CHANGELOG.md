@@ -64,6 +64,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The demos, the test series and the CSV wizard (decisions B5a, B5b, B5c, E7 of the methodologist, all PROVISIONAL; generic app
+  and engine only, the golden master identical).** The test series of step 2 gets a choice of gaps (`known_truth.make_study(...,
+  gaps="like_monitoring" | "none")`, monitoring-like gaps by default, with the same trials either way; the choice is in
+  `response.manifest.json` as `missing.gaps`), with a help that lists the minimum unbroken run of each part from the module constants
+  (`mhw_analysis.min_ardl_months` is new for this), and it no longer declares Livorno's imputation: it behaves like an upload
+  (ADR-0013). In the demo on the real environment, the test series (never an uploaded file) gets a split date, 1 January of the year
+  nearest the middle of its period, computed and said "for illustration … not an event" in the study, step 2 and the results banner;
+  `run.json` writes `parameters.split_date` and `split_date_basis`. The `external` basis now reads "fixed without looking at them,
+  such as an event known beforehand". A forecast that is off only because the study does not ask for it says "Off: declare it in
+  Advanced options › Forecast (variables, horizon, scenarios)" on its card and in its section. The landing and step 1 promise
+  "every section that your data allow; for each section that is off, the results page says why". The CSV wizard preselects only the
+  answers the file settles beyond doubt (a single separator in the header; one decimal mark used by every decimal value, not when all
+  have three digits after it; exactly one date format that reads every date, never with a two-digit year), each with "detected from
+  the file — check it", and shows the first 5 rows as they will be read (`response_csv.preview_rows`); the columns and the
+  specification's questions stay unanswered. PROVISIONAL amendment to ADR-0017, pending the owner's confirmation. The step-3 limit of
+  the p values gives the null rate measured nearer the run's `driver_diff_acf1` (6–8% at −0.17 on a Livorno-like series; 12–14% at
+  −0.37 on the demo temperature; both without it), from one table (`step_run.NULL_RATES`). Demo outputs that change (seed 1, lag 3,
+  share 0.5): the decomposition, trend test and correlations of the response (now off with their reason: its longest run of measured
+  months is 13), so `timeseries_*`, `decomposition.csv`, `corr_pairs.csv`, `correlations_summary.json`, the dataset's `monthly.csv`
+  and manifest, `analyses.json`, `run.json`; the wording of `period_tests.json`; in the real-environment demo the before/after files
+  (new) and the per-period parts of the time series and correlations. `ccf.csv`, the verdict and every other file are byte-identical.
+
 - **The results come first in the generic app** (the UX review of 27/12 and its independent review; layout and flow only, no
   number of an analysis changes). A step that is done folds into one line made from its values (site, years, series, heatwaves or
   that their detection failed; the test series or the measured months), with its content under *Show details*; the line says how

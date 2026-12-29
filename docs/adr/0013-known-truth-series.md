@@ -19,6 +19,7 @@ criterio verifica una serie facile. Il driver della CCF è l'anomalia mensile de
   misura, in sequenze di lunghezza media 2.49 (le sequenze di mesi reali 3.4), da 1 a 6 prove per mese (1: 66, 2: 77, 3: 12,
   4: 2, 5: 5, 6: 1). La dispersione fra le prove di un mese (30% della scala) si somma alla quota di segnale, che riguarda il
   valore mensile. L'imputazione è dichiarata come quella di Livorno (finestra 12, 3 punti minimi, 2 passaggi): la CCF non la usa.
+  *(29/12: non più dichiarata, e i buchi sono una scelta: vedi «Buchi e imputazione della serie di prova».)*
 - **La dichiarazione accanto alla risposta** (`response.manifest.json`: seme, ritardo, quota di segnale, driver e linea di base,
   rumore, caratteri, intervallo dei mesi) è copiata in `run.json` (`response_manifest`) da `ccsu-run-study`, che non sa nulla di
   serie sintetiche: copia la dichiarazione di qualunque risposta che ne abbia una. Il risultato porta con sé ciò che si
@@ -43,6 +44,29 @@ criterio verifica una serie facile. Il driver della CCF è l'anomalia mensile de
 | 50% | 11 | 99 | 100 | 0.19 |
 
 Con una risposta indipendente i 6 casi su 100 con un ritardo significativo sono il limite già registrato (ADR-0000 voce 20).
+
+## Buchi e imputazione della serie di prova (29/12, PROVVISORIO)
+
+Decisioni del metodologo (B5a, B5b), **PROVVISORIE** in attesa della conferma del proprietario; solo motore e app generici
+(`known_truth` e le demo non sono sul percorso della pipeline di Livorno).
+
+- **I buchi sono una scelta** (B5a): `make_study(..., gaps="like_monitoring" | "none")`. Il predefinito resta con i buchi misurati
+  sul foglio (sopra), su cui sono misurati i controlli di questo ADR, di ADR-0012 e la riga dei limiti del passo 3; `"none"` misura
+  ogni mese in cui il driver è noto, con le **stesse prove** (le estrazioni sono le stesse e nello stesso ordine: un mese ha le stesse
+  prove in entrambi i casi). La scelta è nella dichiarazione (`missing.gaps`; con `"none"` una nota al posto dei caratteri del
+  foglio). Nel passo 2 della serie di prova un pulsante a scelta, con i buchi come predefinito; l'aiuto elenca le parti che vogliono
+  una lunga corsa di mesi misurati della risposta, con i minimi letti dalle costanti dei moduli (mappatura convergente e wavelet 96
+  mesi, ARDL 5(L+5) = 85 con i ritardi predefiniti, segnali precoci 60, stazionarietà della risposta 48, correlazioni della risposta
+  36, decomposizione 24). **Misura del metodologo** (temperatura della demo sintetica, 300 simulazioni per caso): ritardo noto trovato
+  100% in entrambi i casi; serie senza effetto con almeno un ritardo oltre BH 12,0% con i buchi e 14,0% con ogni mese misurato;
+  serie con un solo ritardo e un ritardo in più lasciato senza segno dalla regola dell'eco 22% e 34%. Per questo i buchi restano il
+  predefinito. `verify` non cambia.
+- **Nessuna imputazione dichiarata** (B5b): la serie di prova si comporta come un file caricato, perché il passo 2 non offre
+  imputazione (ADR-0017, confermato dal proprietario il 21/10); una demo che mostra mesi «riempiti» che l'utente non può avere
+  sarebbe fuorviante. Il verdetto non può cambiare (la CCF usa le coppie di mesi reali consecutivi comunque): `ccf.csv` della demo è
+  identico byte per byte con e senza la dichiarazione di prima (verificato da un test). Con i buchi la risposta non è più
+  decomposta e non ha il test del trend (la sua corsa più lunga di mesi misurati è di 13 mesi, sotto 24) ed è esclusa dalle
+  correlazioni (sotto 36); le due parti spente lo dicono con il motivo che il motore già scrive. Con ogni mese misurato tornano.
 
 ## Conseguenze
 
