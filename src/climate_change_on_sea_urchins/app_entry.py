@@ -128,11 +128,37 @@ def _change_choice() -> None:
     st.session_state[CHOICE_KEY] = None
 
 
+DELETE_BUTTON, CONFIRM_DELETE, CANCEL_DELETE = "Delete my data", "Yes, delete my data", "Cancel"
+CONFIRM_KEY = "ccsu_confirm_delete"
+CONFIRM_TEXT = ("This deletes every file of this session (the series of step 1, the study of step 2, the results of step 3) and "
+                "stops an analysis that is running. It cannot be undone.")
+
+
+def _ask_delete() -> None:
+    st.session_state[CONFIRM_KEY] = True
+
+
+def _cancel_delete() -> None:
+    st.session_state[CONFIRM_KEY] = False
+
+
 def _delete_my_data() -> None:
+    st.session_state[CONFIRM_KEY] = False
     ctx = st.session_state[CONTEXT_KEY]
     step_run.stop(ctx)
     shutil.rmtree(ctx.workdir, ignore_errors=True)
     st.session_state[CONTEXT_KEY] = SessionContext.new()
+
+
+def delete_control() -> None:
+    """*Delete my data*, with a second step: the first press asks, *Yes, delete my data* deletes, *Cancel* goes back."""
+    if not st.session_state.get(CONFIRM_KEY):
+        st.button(DELETE_BUTTON, on_click=_ask_delete)
+        return
+    st.warning(CONFIRM_TEXT, icon="🗑️")
+    yes, no = st.columns(2)
+    yes.button(CONFIRM_DELETE, on_click=_delete_my_data, type="primary")
+    no.button(CANCEL_DELETE, on_click=_cancel_delete)
 
 
 def render() -> str | None:
@@ -146,5 +172,5 @@ def render() -> str | None:
     st.button("← Change choice", on_click=_change_choice)
     if choice == OWN:
         own_data.render(ctx)
-        st.button("Delete my data", on_click=_delete_my_data)
+        delete_control()
     return choice

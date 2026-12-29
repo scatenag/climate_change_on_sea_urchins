@@ -506,18 +506,21 @@ def test_the_panels_of_the_family_render_from_the_files_of_a_real_run(tmp_path):
               f"panels.render_sections(out, states)\n")
     at = AppTest.from_string(script, default_timeout=60).run()
     assert not at.exception, [e.value for e in at.exception]
-    assert "Regime shift" in at.radio[0].options
-    at.radio[0].set_value("Regime shift").run()
+    assert {"Heat dose", "Chemistry"} <= set(at.radio[0].options)     # each analysis in its own section
+    at.radio[0].set_value("Heat dose").run()
     assert not at.exception, [e.value for e in at.exception]
     shown = " ".join(str(m.value) for m in at.markdown)
     summary = json.loads((out / "thermal_legacy_summary.json").read_text())
     assert tl_panel.sentence(summary) in shown
+    assert {"Threshold", "Both tests agree"} <= {m.label for m in at.metric}
+    at.radio[0].set_value("Chemistry").run()
+    assert not at.exception, [e.value for e in at.exception]
+    shown = " ".join(str(m.value) for m in at.markdown)
     if states["cu_speciation"]["status"] == "runs":
         cu = json.loads((out / "cu_speciation_summary.json").read_text())
         assert cu_panel.sentence(cu, "Fertility") in shown
     else:
         assert any("Off for this study" in str(i.value) for i in at.info)
-    assert {"Threshold", "Both tests agree"} <= {m.label for m in at.metric}
 
 
 def test_both_panels_render_when_both_analyses_run(tmp_path):
@@ -529,10 +532,14 @@ def test_both_panels_render_when_both_analyses_run(tmp_path):
               f"out = Path({str(out)!r})\nstates = json.loads((out / 'analyses.json').read_text())['analyses']\n"
               f"panels.render_sections(out, states)\n")
     at = AppTest.from_string(script, default_timeout=60).run()
-    at.radio[0].set_value("Regime shift").run()
+    at.radio[0].set_value("Chemistry").run()
     assert not at.exception, [e.value for e in at.exception]
     shown = " ".join(str(m.value) for m in at.markdown)
     cu = json.loads((out / "cu_speciation_summary.json").read_text())
     assert cu_panel.sentence(cu, "Fertility") in shown
     labels = [m.label for m in at.metric]
-    assert labels.index("Decline as measured") < labels.index("Threshold")              # chemistry first, then the heat dose
+    assert "Decline as measured" in labels and "Threshold" not in labels                # the chemistry alone
+    at.radio[0].set_value("Heat dose").run()
+    assert not at.exception, [e.value for e in at.exception]
+    labels = [m.label for m in at.metric]
+    assert "Threshold" in labels and "Decline as measured" not in labels                # the heat dose alone

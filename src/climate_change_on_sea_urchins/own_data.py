@@ -3,7 +3,10 @@ step_run.py). Only functions: the interface runs when `render` is called, at eve
 in the module -- the study's context is passed in (docs/roadmap/MILESTONE-M1.md, 5.1).
 
 Above the steps: the progress across them (from what the session has made), and, in the guided example started from the landing
-page, a hint that says what to do next."""
+page, a hint that says what to do next. A step done when the page starts is folded into one line made from what it produced, with
+its whole content under "Show details" (open when the step warns of something, and the line says how many); the step to do is
+open, so the results come right after the steps that led to them. A demo
+is said once, under the header (and again above its results)."""
 from __future__ import annotations
 
 import streamlit as st
@@ -67,15 +70,52 @@ def _end_tour() -> None:
     st.session_state[TOUR_KEY] = False
 
 
+DETAILS = "Show details"
+
+
+def done_line(line: str, warnings: list[str], notices: list[str] = ()) -> str:
+    """The line of a step that is done: what it made, how many warnings its details hold and how many known issues of its data."""
+    n, k = len(warnings), len(notices)
+    return (f"✓ {line}" + (f" · ⚠ {n} warning{'s' if n != 1 else ''}, see details" if n else "")
+            + (f" · ⚠ {k} known data issue{'s' if k != 1 else ''}, see details" if k else ""))
+
+
+def _done_step(n: int, module, ctx) -> None:
+    """A step that is done, folded: its title and what it made in one line (with the count of its warnings), its whole content
+    under DETAILS (where its choices can still be changed), open when the step warns of something; the known issues of its data
+    are marked on the line and do not open it."""
+    step, title, _ = chrome.STEPS[n - 1]
+    warnings = module.step_warnings(ctx)
+    notices = module.step_notices(ctx) if hasattr(module, "step_notices") else []
+    with st.container(border=True):
+        st.markdown(f"**{chrome.STEP_ICONS[n - 1]} {step} — {title}**")
+        st.text(done_line(module.summary_line(ctx), warnings, notices))    # a site name or a label typed by the user: never Markdown
+        with st.expander(DETAILS, expanded=bool(warnings)):
+            module.render(ctx, title=False)
+
+
+def badge(ctx) -> None:
+    """The one mark of a demo on the page, under its header (the results say it again above them)."""
+    if demo.is_demo(ctx):
+        st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
+    elif demo_real.is_real(ctx):
+        st.info(demo_real.reminder(), icon="🌊")
+
+
 def render(ctx) -> None:
     chrome.inject_css()
     st.header("🔬 Your own data — demo" if demo.is_demo(ctx) else REAL_HEADER if demo_real.is_real(ctx) else "🔬 Your own data")
+    badge(ctx)
     st.text(f"Study: {ctx.label or 'none yet'}")
     st.markdown("Your work is not saved: closing the tab loses it. Your files stay in a folder of this session, "
                 "deleted after 6 hours without use or when you press *Delete my data*.")
     top = st.container()                       # filled after the steps: a button of a step may have just changed what is done
-    step_site.render(ctx)                      # step 1: site, period, credentials, download
-    step_response.render(ctx)                  # step 2: the response series
+    before = step_status(ctx)                  # a step done when the page starts is folded; the step to do is open
+    for n, module in enumerate((step_site, step_response), start=1):
+        if before[n - 1] == "done":
+            _done_step(n, module, ctx)
+        else:
+            module.render(ctx)                 # step 1: site, period, credentials, download; step 2: the response series
     step_run.render(ctx)                       # step 3: run the study and read the result
     status = step_status(ctx)
     with top:

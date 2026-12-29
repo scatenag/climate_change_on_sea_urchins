@@ -80,7 +80,7 @@ def run_in_study(run):
     apart never put side by side), written to `stationarity_results.json` in `run.out` with the period used. A series with
     fewer than MIN_CONTIGUOUS_MONTHS consecutive months, or the same value in every month, is said and not tested. Two tests
     per series (one when KPSS cannot be computed); each p is read on its own: a diagnostic, no correction."""
-    from .study_frames import AnalysisOutcome, MHW_METRICS, longest_contiguous_run
+    from .study_frames import AnalysisOutcome, MHW_METRICS, Note, longest_contiguous_run
     f = run.frames
     full = f.full.copy()
     full["_response_real"] = full[RESPONSE_COL].where(~full["response_imputed"].astype(bool))
@@ -93,20 +93,21 @@ def run_in_study(run):
         values = span[col]
         if len(span) < MIN_CONTIGUOUS_MONTHS:
             r = {"variable": name, "n": int(len(span)), "error": f"fewer than {MIN_CONTIGUOUS_MONTHS} consecutive months"}
-            notes.append(f"{said}: its longest run of consecutive months with a value is {len(span)}, fewer than "
-                         f"{MIN_CONTIGUOUS_MONTHS}: not tested")
+            notes.append(Note(f"{said}: its longest run of consecutive months with a value is {len(span)}, fewer than "
+                              f"{MIN_CONTIGUOUS_MONTHS}: not tested", "data"))
         elif values.nunique() == 1:
             r = {"variable": name, "n": int(len(span)), "error": "constant"}
-            notes.append(f"{said}: the same value in every month, not tested")
+            notes.append(Note(f"{said}: the same value in every month, not tested", "data"))
         else:
             r = test_series(values, name)
             if r["kpss_p"] is None:
                 r["conclusion"] = "uncertain"
-                notes.append(f"{said}: KPSS could not be computed; ADF alone does not decide, so it is called uncertain")
+                notes.append(Note(f"{said}: KPSS could not be computed; ADF alone does not decide, so it is called uncertain", "data"))
             tests += 1 if r["kpss_p"] is None else 2
             zeros = float((values == 0).mean())
             if zeros > 0.5:
-                notes.append(f"{said}: {zeros:.0%} of its months are 0; ADF and KPSS are not reliable on a series made mostly of zeros")
+                notes.append(Note(f"{said}: {zeros:.0%} of its months are 0; ADF and KPSS are not reliable on a series made mostly of zeros",
+                                  "data"))
         r["first"], r["last"] = (f"{span['Datetime'].iloc[0]:%Y-%m}", f"{span['Datetime'].iloc[-1]:%Y-%m}") if len(span) else (None, None)
         tested.append(r)
     (run.out / "stationarity_results.json").write_text(json.dumps(tested, indent=2))

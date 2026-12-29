@@ -338,13 +338,15 @@ def _render_upload(ctx, step1: dict):
     a["decimal"] = _choose("Decimal separator of the numbers", list(DECIMALS), "s2_decimal", fp, "radio")
     a["date_format"] = _choose("Format of the dates", list(DATE_FORMATS.values()), "s2_dfmt", fp)
     a["rows"] = _choose("What does one row of the file hold?", list(ROWS), "s2_rows", fp, "radio")
+    suspects = []
     if a["decimal"] and a["value_col"]:                       # only with the decimal separator the user chose: nothing is assumed
         memo = ctx.data.setdefault("s2_suspects", {})                  # computed once per file and choices, not at every run
         ck = (fp, DELIMITERS[delim_label], DECIMALS[a["decimal"]], a["value_col"])
         if ck not in memo:
             memo.clear()
             memo[ck] = response_csv.missing_code_suspects(text, ck[1], ck[2], ck[3])
-        for message in suspect_messages(memo[ck]):
+        suspects = suspect_messages(memo[ck])
+        for message in suspects:
             st.warning(message)
     others = [NO_COLUMN] + list(columns)
     lo = st.selectbox("Column with the lower end of the interval (optional)", others, index=0, key=f"s2_lo_{fp}")
@@ -385,7 +387,7 @@ def _render_upload(ctx, step1: dict):
         _problem(str(e), "The answers do not make a valid study:")
         return key
     ctx.data["step2"] = {"kind": "csv", "answers_key": key, "label": a["label"].strip(), "truth": None,
-                         "series": result.series, "text": None, "notes": result.notes}
+                         "series": result.series, "text": None, "notes": result.notes, "suspects": suspects}
     ctx.label = a["label"].strip()
     return key
 
@@ -406,27 +408,63 @@ def _show_study(ctx, step1: dict, current_key) -> None:
         st.success(done["text"])
     else:
         s = done["series"]
-        valid = s[s["value"].notna()]
-        first, last = valid["Datetime"].min(), valid["Datetime"].max()
-        span = (last.year - first.year) * 12 + last.month - first.month + 1
-        inside, pairs = usability(s, step1["start"], step1["end"])
-        head = (f"{len(valid)} months with a value, {first:%Y-%m} to {last:%Y-%m}; {span - len(valid)} months in between have none "
-                "and stay without one.")
-        if inside == 0:
-            st.warning(f"The study was built, but the series has no month inside the temperature period ({step1['start']} to "
-                       f"{step1['end']}): no lag can be tested. {head}")
-        elif pairs < MIN_PAIRS:
-            st.warning(f"The study was built, but the series has only {pairs} pairs of consecutive months inside the temperature "
-                       f"period and the command needs at least {MIN_PAIRS}: no lag can be tested. {head}")
+        warning = usability_warning(s, step1)
+        if warning:
+            st.warning(warning)
         else:
-            st.success(f"The study is ready: {head} {pairs} pairs of consecutive months inside the temperature period. "
+            _, pairs = usability(s, step1["start"], step1["end"])
+            st.success(f"The study is ready: {_head(s)} {pairs} pairs of consecutive months inside the temperature period. "
                        "Next: step 3 (run the study).")
         st.line_chart(s.set_index("Datetime")["value"], height=200)
     st.download_button("Download study.yaml", (folder / "study.yaml").read_bytes(), file_name="study.yaml", mime="text/yaml")
 
 
-def render(ctx) -> None:
-    chrome.step_title(2)
+def _head(s: pd.DataFrame) -> str:
+    valid = s[s["value"].notna()]
+    first, last = valid["Datetime"].min(), valid["Datetime"].max()
+    span = (last.year - first.year) * 12 + last.month - first.month + 1
+    return (f"{len(valid)} months with a value, {first:%Y-%m} to {last:%Y-%m}; {span - len(valid)} months in between have none "
+            "and stay without one.")
+
+
+def usability_warning(s: pd.DataFrame, step1: dict) -> str | None:
+    """The warning of a built study whose series the command cannot test: no month inside the temperature period, or too few
+    pairs of consecutive months; None when it can."""
+    inside, pairs = usability(s, step1["start"], step1["end"])
+    if inside == 0:
+        return (f"The study was built, but the series has no month inside the temperature period ({step1['start']} to "
+                f"{step1['end']}): no lag can be tested. {_head(s)}")
+    if pairs < MIN_PAIRS:
+        return (f"The study was built, but the series has only {pairs} pairs of consecutive months inside the temperature "
+                f"period and the command needs at least {MIN_PAIRS}: no lag can be tested. {_head(s)}")
+    return None
+
+
+def step_warnings(ctx) -> list[str]:
+    """What step 2 warns of, from its record: a series the command cannot test, and the values that look like codes for
+    "missing" (#66, found when the study was built). The folded step says how many and opens when there is one."""
+    done = ctx.data.get("step2") or {}
+    if done.get("kind") != "csv":
+        return []
+    warning = usability_warning(done["series"], ctx.data["step1"])
+    return ([warning] if warning else []) + list(done.get("suspects") or [])
+
+
+def summary_line(ctx) -> str:
+    """Step 2 done, in one line from its record: the test series with its known lag, or the uploaded series with its months."""
+    done = ctx.data["step2"]
+    if done["kind"] == "test":
+        t = done["truth"]
+        return (f"Test series · known lag {t['lag_months']} months · seed {t['seed']} · "
+                f"{t['signal_share_of_variance']:.0%} of its variance from the temperature")
+    valid = done["series"][done["series"]["value"].notna()]
+    return (f"{done['label']} · {len(valid)} months with a value, {valid['Datetime'].min():%Y-%m} to "
+            f"{valid['Datetime'].max():%Y-%m}")
+
+
+def render(ctx, *, title: bool = True) -> None:
+    if title:
+        chrome.step_title(2)
     step1 = ctx.data.get("step1")
     if not step1 or not (ctx.workdir / "inputs" / "sst_daily.csv").is_file():
         st.info("Complete step 1 first: the response series is read against the site, the baseline and the temperature of step 1.")
@@ -437,11 +475,8 @@ def render(ctx) -> None:
         return
     sources = [SOURCE_UPLOAD, SOURCE_TEST]
     if demo.is_demo(ctx):                         # measurements against a synthetic environment would mean nothing
-        st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
         st.caption("In the demo the response is a test series too: your own measurements go with the temperature of your site.")
         sources = [SOURCE_TEST]
-    elif demo_real.is_real(ctx):                  # real data: the user's own file makes sense here, and the test series too
-        st.info(demo_real.reminder(), icon="🌊")
     source = st.radio("Where does the response series come from?", sources, index=None, key="s2_source")
     key = None
     if source == SOURCE_UPLOAD:

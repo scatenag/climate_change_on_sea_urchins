@@ -95,6 +95,12 @@ def summary(events: pd.DataFrame, baseline: list[int]) -> str:
             f"from {longest['start_date']:%d %b %Y}.")
 
 
+def glance(out: Path) -> dict:
+    """The first sentence of the heatwaves section: the events found (the dataset, not an analysis: no test)."""
+    events, manifest = read(out)
+    return {"headline": summary(events, manifest["baseline"]), "passing": None}
+
+
 def render(out: Path, state) -> None:
     events, manifest = read(out)
     baseline = manifest["baseline"]

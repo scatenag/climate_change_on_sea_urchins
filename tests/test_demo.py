@@ -91,7 +91,7 @@ def test_the_landing_offers_the_demo_and_it_fills_step_1_with_no_download_and_no
     assert demo.is_demo(ctx) and own_data.step_status(ctx)[0] == "done"
     assert {p.name for p in (ctx.workdir / "inputs").iterdir()} == {
         n for i in ("sst_daily", *demo.MONTHLY_IDS) for n in download.series_files(i)}
-    assert len(_banner(at)) == 3                                             # said in each of the three steps
+    assert len(_banner(at)) == 1                                             # said once, under the header
     assert not [t for t in at.text_input if "Copernicus" in t.label]         # no credentials asked
     said = [s.value for s in at.success]
     assert "downloaded" not in " ".join(said)                               # it is generated, and said so
@@ -126,7 +126,7 @@ def test_step_2_of_the_demo_offers_the_test_series_only_and_says_synthetic():
     at = _demo_from_landing()
     radio = next(r for r in at.radio if r.label == "Where does the response series come from?")
     assert radio.options == [TEST_SERIES]
-    assert len(_banner(at)) == 3                                             # steps 1, 2 and 3
+    assert len(_banner(at)) == 1                                             # once, under the header
 
 
 def test_the_study_of_the_demo_says_the_environment_is_synthetic_and_declares_a_split_date():

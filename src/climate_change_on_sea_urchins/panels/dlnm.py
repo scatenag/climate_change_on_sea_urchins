@@ -34,6 +34,12 @@ def test_sentence(s: dict) -> str:
             f"shifts of the exposure in time give one at least as large, p = {t['p_value']:.3g}, at the level {s['alpha']:g}).")
 
 
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the sentence of its one test; one test, nothing to correct."""
+    return {"headline": test_sentence(json.loads((out / "dlnm_summary.json").read_text())), "passing": None,
+            "note": "not counted: one test (its p from shifts of the exposure in time), no correction for many tests"}
+
+
 def profile_sentence(s: dict) -> str:
     """The cumulative change at the reference exposure after the last lag, its interval, its direction, and the lags whose
     interval excludes 0 (descriptive)."""

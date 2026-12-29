@@ -385,7 +385,7 @@ def test_over_the_range_of_the_carbonate_constants_the_alkalinity_moves_the_fact
     assert worst < 0.5
 
 
-def test_the_copper_note_says_the_alkalinity_and_the_organic_copper_in_the_registry_step_one_and_the_panel():
+def test_the_copper_note_says_the_alkalinity_and_the_organic_copper_in_the_registry_and_the_panel_not_at_step_one():
     from climate_change_on_sea_urchins import analyses, step_site
     from climate_change_on_sea_urchins.panels import cu_speciation as cu_panel
     from climate_change_on_sea_urchins import cu_speciation
@@ -393,8 +393,7 @@ def test_the_copper_note_says_the_alkalinity_and_the_organic_copper_in_the_regis
     assert f"({cu_speciation.TA_REF_38 * 1e6:.0f} µmol/kg at 38)" in note                    # the constant the code uses
     assert "Mediterranean ratio (2600 µmol/kg at 38)" in note and "±30% alkalinity" in note and "organic matter" in note
     assert note in next(a.note for a in analyses.ANALYSES if a.id == "cu_speciation")
-    [outside] = step_site.assumption_notes(*PACIFIC)
-    assert note in outside
+    assert not [n for n in step_site.assumption_notes(*PACIFIC) if note in n]     # said with the results, in the copper panel
     s = {"first_month": "2000-01", "last_month": "2003-12", "n_pre": 24, "n_post": 24, "share_reported": True, "split_date": "2002-01-01",
          "split_date_basis": "external"}
     assert note in cu_panel.limits_text(s)

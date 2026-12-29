@@ -192,31 +192,31 @@ OPTIONS: tuple[Option, ...] = (
            ResponseCsvSourceSpec, "tie_order", block="changepoint",
            choices={"file_order": "In the order of the lines of the file",
                     "none": "No order: a sequence with repeated dates is not analysed"}),
-    Option(("analysis", "thermal_dose", "threshold", "method"), "Regime shift", "Threshold of the thermal dose", "The temperature "
+    Option(("analysis", "thermal_dose", "threshold", "method"), "Heat dose", "Threshold of the thermal dose", "The temperature "
            "above which heat is accumulated.", "choice", None, None, block="thermal_legacy", term="Thermal dose",
            choices={"climatology_mmm": "From the site's climatology: the warmest month of the baseline (MMM) plus an offset",
                     "declared": "A value you declare (for example a threshold of the species), with its source"}),
-    Option(("analysis", "thermal_dose", "threshold", "offset_degC"), "Regime shift", "Offset added to the MMM (°C)",
+    Option(("analysis", "thermal_dose", "threshold", "offset_degC"), "Heat dose", "Offset added to the MMM (°C)",
            "Moves the threshold of the site up or down.", "float", ThermalThresholdMMM, "offset_degC", block="thermal_legacy"),
-    Option(("analysis", "thermal_dose", "threshold", "value_degC"), "Regime shift", "Declared threshold (°C)",
+    Option(("analysis", "thermal_dose", "threshold", "value_degC"), "Heat dose", "Declared threshold (°C)",
            "The threshold you declare.", "number_text", None, None, block="thermal_legacy"),
-    Option(("analysis", "thermal_dose", "threshold", "source"), "Regime shift", "Source of the declared threshold",
+    Option(("analysis", "thermal_dose", "threshold", "source"), "Heat dose", "Source of the declared threshold",
            "Where the value comes from (a reference); shown with the results.", "text", None, None, block="thermal_legacy"),
-    Option(("analysis", "thermal_dose", "windows_months"), "Regime shift", "Windows of the dose (months, whole years)",
+    Option(("analysis", "thermal_dose", "windows_months"), "Heat dose", "Windows of the dose (months, whole years)",
            "The dose is summed over each of these trailing windows; two tests each. Separated by commas.", "ints",
            ThermalDoseSpec, "windows_months", block="thermal_legacy", term="Thermal dose"),
-    Option(("analysis", "thermal_dose", "min_window_coverage"), "Regime shift", "Share of a window the daily temperature must "
+    Option(("analysis", "thermal_dose", "min_window_coverage"), "Heat dose", "Share of a window the daily temperature must "
            "cover", "Below it the dose of that month is missing.", "float", ThermalDoseSpec, "min_window_coverage",
            block="thermal_legacy"),
-    Option(("analysis", "thermal_dose", "sensitivity_offsets_degC"), "Regime shift", "Thresholds tried around the chosen one "
+    Option(("analysis", "thermal_dose", "sensitivity_offsets_degC"), "Heat dose", "Thresholds tried around the chosen one "
            "(°C)", "Descriptive: the dose recomputed with the threshold moved by these amounts; 0 must be among them.", "numbers",
            ThermalDoseSpec, "sensitivity_offsets_degC", block="thermal_legacy"),
-    Option(("response", "contaminant", "name"), "Regime shift", "Contaminant of the endpoint (optional)", "The substance the "
+    Option(("response", "contaminant", "name"), "Chemistry", "Contaminant of the endpoint (optional)", "The substance the "
            "response is about, for example copper; the copper speciation needs it.", "text", None, None, block="cu_speciation",
            gated=False, term="Copper speciation"),
-    Option(("response", "contaminant", "cas"), "Regime shift", "CAS number of the contaminant (optional)", "For example "
+    Option(("response", "contaminant", "cas"), "Chemistry", "CAS number of the contaminant (optional)", "For example "
            f"{analyses.COPPER_CAS} for copper.", "text", None, None, block="cu_speciation", gated=False),
-    Option(("response", "assay_water"), "Regime shift", "Water the assays were run in", "The copper speciation runs only with "
+    Option(("response", "assay_water"), "Chemistry", "Water the assays were run in", "The copper speciation runs only with "
            "natural sea water of the site, whose pH is then the pH of the assays.", "choice", ResponseSpec, "assay_water",
            block="cu_speciation", term="Copper speciation",
            choices={None: "Not declared", "site_natural_seawater": "Natural sea water of the site",

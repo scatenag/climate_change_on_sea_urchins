@@ -18,14 +18,18 @@ declared as adverse; for a test series with a known lag, the verdict of `known_t
 stated every time. Only functions here; what the step produces lives in `ctx.data` and in the session folder."""
 from __future__ import annotations
 
+import fnmatch
+import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import pandas as pd
@@ -231,13 +235,26 @@ def describe_variables(run: dict) -> str | None:
 STATE_WORDS = {"runs": "ran", "pending": "possible, not run", "not_applicable": "off", "failed": "failed"}
 
 
-def step_label(step: str | None) -> str:
-    """The words of a step of the command, an analysis of the engine included."""
-    if step and step.startswith(ANALYSIS_STEP):
-        analysis_id = step[len(ANALYSIS_STEP):]
-        known = {a.id: a.label for a in analyses.ANALYSES}
-        return "running: " + known.get(analysis_id, analysis_id)
-    return STEP_NAMES.get(step, step or "start")
+USUAL_TIME = "An analysis usually takes under a minute."
+STEP_MARKS = {"done": "✓", "running": "⏳", "pending": "·"}
+
+
+def step_words(name: str | None) -> str:
+    """A step of the command in plain words: an analysis by its name in the registry, the other steps by STEP_NAMES."""
+    if name and name.startswith(ANALYSIS_STEP):
+        analysis_id = name[len(ANALYSIS_STEP):]
+        return next((a.label for a in analyses.ANALYSES if a.id == analysis_id), analysis_id)
+    return STEP_NAMES.get(name, name or "start")
+
+
+def steps_markdown(steps: list[dict]) -> str:
+    """The steps of the run, one per line: ✓ done, ⏳ the one running (in bold), · still to do."""
+    lines = []
+    for s in steps:
+        words = step_words(s["name"])
+        mark = STEP_MARKS.get(s["status"], "·")
+        lines.append(f"{mark} **{words}**" if s["status"] == "running" else f"{mark} {words}")
+    return "  \n".join(lines)
 
 
 def analyses_caption(states: list[dict]) -> str:
@@ -251,10 +268,11 @@ def analyses_caption(states: list[dict]) -> str:
 
 
 def analyses_table(states: list[dict]) -> pd.DataFrame:
-    """The analyses of the tool and what this study allows, as the page shows them: one row each, the state in words, why, and
-    the note about a choice the code fixes. Built from analyses.json only."""
-    return pd.DataFrame([{"analysis": s["label"], "state": STATE_WORDS[s["status"]], "why": "; ".join(s["reasons"]), "note": s["note"] or ""}
-                         for s in states])
+    """The analyses of the tool and what this study allows, as the page shows them: one row each, the state in words, why (said
+    as the page says it, `panels.user_reason`), and the note about a choice the code fixes or what the analysis assumes. Built
+    from analyses.json only."""
+    return pd.DataFrame([{"analysis": s["label"], "state": STATE_WORDS[s["status"]],
+                          "why": "; ".join(panels.user_reason(r) for r in s["reasons"]), "note": s["note"] or ""} for s in states])
 
 
 def hide_session_paths(states: list[dict], workdir: Path) -> list[dict]:
@@ -462,10 +480,70 @@ def result_table(ccf: pd.DataFrame) -> pd.DataFrame:
     return table[["lag", "pairs", "r", "r toward adverse", "p", "p corrected", "echo of"]]
 
 
+RESULT_ANCHOR = "ccsu-result"
+# The anchor and the script that goes to it, in one fixed piece of HTML of the app (no value of the run in it).
+# The script waits a moment, so that the result under the anchor is on the page and the page is long enough to scroll to it.
+SCROLL_HTML = (f'<div id="{RESULT_ANCHOR}"></div><script>setTimeout(function () {{'
+               f'const e = document.getElementById("{RESULT_ANCHOR}");'
+               "if (e) {e.scrollIntoView({behavior: 'smooth', block: 'start'});}}, 600);</script>")
+
+
+def scroll_to_result() -> bool:
+    """Go to the result once: `st.html` with its script. A Streamlit without `unsafe_allow_javascript` (its version is not
+    known here) refuses the argument: the page then stays where it is. True when the script was sent."""
+    try:
+        st.html(SCROLL_HTML, unsafe_allow_javascript=True)
+    except TypeError:
+        return False
+    return True
+# Names of files never put in the ZIP of the results: none is written by the app or the command (the credentials of step 1 are
+# never written to a file), the rule is a second guard on a folder of the session.
+ZIP_EXCLUDED = ("*.netrc", ".*", "*credential*", "*secret*", "*token*", "*.env", "*.log", "*.pid")
+ZIP_FOLDERS = (RUN_DIR, "study")      # the results with run.json, and the study with the manifests of its inputs
+
+
+def zip_excluded(name: str) -> bool:
+    return any(fnmatch.fnmatch(name.lower(), pattern) for pattern in ZIP_EXCLUDED)
+
+
+def results_zip(workdir: Path) -> bytes:
+    """The ZIP of the run folder (every file of the results, run.json, the dataset and its manifest) and of the study folder
+    (study.yaml, the response, the inputs and their manifests), built in memory with the standard library. Symbolic links and the
+    files named like ZIP_EXCLUDED are left out; analyses.json goes in with the session folder's path hidden, as the page shows it."""
+    buffer = io.BytesIO()
+    analyses_json = workdir / RUN_DIR / "analyses.json"
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        for folder in ZIP_FOLDERS:
+            root = workdir / folder
+            if not root.is_dir():
+                continue
+            for path in sorted(root.rglob("*")):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                if any(zip_excluded(part) for part in path.relative_to(workdir).parts):
+                    continue
+                name = path.relative_to(workdir).as_posix()
+                if path == analyses_json:
+                    doc = json.loads(path.read_text())
+                    doc["analyses"] = hide_session_paths(doc["analyses"], workdir)
+                    z.writestr(name, json.dumps(doc, indent=2) + "\n")
+                else:
+                    z.write(path, name)
+    return buffer.getvalue()
+
+
+def zip_name(label: str | None, finished_at: str) -> str:
+    """The name of the ZIP: the study's label and the day the run finished, in letters, digits, dot, dash and underscore only."""
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", (label or "").strip()).strip("-.") or "study"
+    return f"{stem[:60]}_{finished_at[:10]}_results.zip"
+
+
 def _show_result(ctx) -> None:
     out = ctx.workdir / RUN_DIR
     ccf = pd.read_csv(out / "ccf.csv")
     run = json.loads((out / "run.json").read_text())
+    if (ctx.data.get("run") or {}).pop("scroll", False):
+        scroll_to_result()
     if demo.run_seed(run) is not None:                  # from the provenance of the run: its temperature is the demo's
         st.warning(demo.RESULTS_BANNER.format(seed=demo.run_seed(run)), icon="🧪")
     elif demo_real.run_copy(run) is not None:           # from the provenance of the run: its environment is the copy of real data
@@ -510,6 +588,12 @@ def _show_result(ctx) -> None:
     st.markdown("**All the analyses of this tool**")
     st.caption(analyses_caption(states))
     st.dataframe(analyses_table(states), hide_index=True)
+    workdir = ctx.workdir
+    st.download_button("Download all results (ZIP)", lambda: results_zip(workdir),       # built when pressed, never kept
+                       file_name=zip_name(ctx.label or run["study"]["id"], run["finished_at"]), mime="application/zip",
+                       key="s3_zip", help="Every file of this run (the results, run.json with the provenance, the dataset) and "
+                                          "of the study (study.yaml, your response file, the environmental series and their "
+                                          "manifests).")
     st.markdown("**What this result is, and is not**")
     for line in limits(run):
         st.markdown(f"- {line}")
@@ -519,24 +603,23 @@ def _show_result(ctx) -> None:
 def _follow(ctx) -> None:
     state = read_state(ctx)
     if state["status"] in ("starting", "running"):
-        label = step_label(state.get("step")) if state["status"] == "running" else "starting"
-        st.info(f"Running: {label} ({state['elapsed']} s).")
+        label = step_words(state["step"]) if state["status"] == "running" and state.get("step") else "starting"
+        st.info(f"Running: {label} ({state['elapsed']} s). {USUAL_TIME}")
         done = sum(1 for s in state.get("steps", []) if s["status"] == "done")
         if state.get("steps"):
-            st.progress(done / len(state["steps"]))
+            st.progress(done / len(state["steps"]), text=f"{done} of {len(state['steps'])} steps done")
+            st.markdown(steps_markdown(state["steps"]))
         if st.button("Interrupt the analysis", key="s3_interrupt"):
             stop(ctx)
             st.rerun()
     else:
+        if ctx.data.get("run"):
+            ctx.data["run"]["scroll"] = True          # the run just ended: the page goes to its result once
         st.rerun()
 
 
 def render(ctx) -> None:
     chrome.step_title(3)
-    if demo.is_demo(ctx):
-        st.warning(demo.BANNER.format(seed=demo.seed_of(ctx)), icon="🧪")
-    elif demo_real.is_real(ctx):
-        st.info(demo_real.reminder(), icon="🌊")
     if not (ctx.workdir / "study" / "study.yaml").is_file():
         st.info("Build the study in step 2 first: then the button that runs every analysis your data allow appears here.")
         return
@@ -553,7 +636,7 @@ def render(ctx) -> None:
     elif state["status"] == "interrupted":
         st.warning("The analysis was interrupted: press *Run the analysis again* to start it over.")
     elif state["status"] == "failed":
-        st.error(f"The analysis did not complete at the step {step_label(state.get('step'))}:")
+        st.error(f"The analysis did not complete at the step {step_words(state.get('step'))}:")
         st.code(str(state["error"])[-1500:], language=None)
         st.caption("The message above is the analysis's own. What it names comes from step 1 (the temperature) or step 2 (the "
                    "study and your file): change it there, then press *Run the analysis again*.")

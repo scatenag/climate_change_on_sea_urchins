@@ -196,7 +196,7 @@ def run_in_study(run):
     Mann-Whitney per series; Benjamini-Hochberg over the monthly series, reported without a verdict: the months are
     autocorrelated and the split may come from the same data (descriptive). Writes PERIOD_FILES into `run.out`."""
     from statsmodels.stats.multitest import multipletests
-    from .study_frames import MHW_SHOWN, AnalysisNotApplicable, AnalysisOutcome, RESPONSE, catalog_units
+    from .study_frames import MHW_SHOWN, AnalysisNotApplicable, AnalysisOutcome, Note, RESPONSE, catalog_units
     f, spec, response = run.frames, run.spec, run.response
     if not response.split_date:
         raise AnalysisNotApplicable("it needs a split date, and the study declares none")
@@ -218,7 +218,7 @@ def run_in_study(run):
                 dist.append(pd.DataFrame({"series": col, "Datetime": part["Datetime"], "value": part[col], "side": side,
                                           "period": entry["label_pre" if side == "before" else "label_post"]}))
         else:
-            notes.append(f"{'the response' if col == RESPONSE else col}: not compared, {entry['reason']}")
+            notes.append(Note(f"{'the response' if col == RESPONSE else col}: not compared, {entry['reason']}", "data"))
         tested[col] = entry
     done = [c for c, e in tested.items() if e["tested"]]
     if not done:
@@ -244,7 +244,7 @@ def run_in_study(run):
                 dist.append(pd.DataFrame({"series": "response_trials", "Datetime": part["Datetime"], "value": part["value"],
                                           "side": side, "period": trials["label_pre" if side == "before" else "label_post"]}))
         else:
-            notes.append(f"individual determinations: not compared, {trials['reason']}")
+            notes.append(Note(f"individual determinations: not compared, {trials['reason']}", "data"))
 
     means = []
     for col in [*f.variables, RESPONSE, *[c for c in MHW_SHOWN if c in f.full.columns]]:
@@ -263,7 +263,7 @@ def run_in_study(run):
                "inferential": False, "series": tested, "trials": trials, "units": catalog_units(),
                "tests": len(done) + int(bool(trials and trials["tested"]))}
     (run.out / "period_tests.json").write_text(json.dumps(summary, indent=2))
-    notes.append("descriptive: " + BASIS_TEXT[response.split_date_basis] + "; consecutive months are not independent")
+    notes.append(Note("descriptive: " + BASIS_TEXT[response.split_date_basis] + "; consecutive months are not independent", "assumption"))
     return AnalysisOutcome(files=list(PERIOD_FILES), tests=summary["tests"], notes=notes)
 
 

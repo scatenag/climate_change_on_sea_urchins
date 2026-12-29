@@ -15,7 +15,7 @@ from .. import analyses
 from . import theme
 from .thermal_legacy import plain
 
-SECTION = "Regime shift"
+SECTION = "Chemistry"
 CHEMISTRY = "#5aa9e6"       # the share the pH change explains
 METHODS = (("literature", "literature factor"), ("carbonate", "carbonate model"))
 
@@ -46,6 +46,13 @@ def sentence(s: dict, label: str) -> str:
                  f"{s['geochemical_share_literature_pct']:.0f}% of the {s['response_decline_nominal_pct']:.0f}% decline of {label} "
                  f"({s['geochemical_share_carbonate_pct']:.0f}% with the carbonate model); the rest, a decline of "
                  f"{s['response_decline_corrected_literature_pct']:.0f}%, is not explained by the chemistry of copper.")
+
+
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: its sentence; its p values are descriptive, nothing counted."""
+    s, _ = read(out)
+    label = json.loads((out / "run.json").read_text())["parameters"]["response_label"]
+    return {"headline": sentence(s, label), "passing": None, "note": "not counted: its p values are descriptive"}
 
 
 def attribution(s: dict) -> pd.DataFrame:

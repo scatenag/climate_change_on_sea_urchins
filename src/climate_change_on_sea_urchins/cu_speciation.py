@@ -268,7 +268,7 @@ def run_in_study(run):
     are always reported; the share and the decline left once corrected only when the mean of the response falls after the
     split date (MILESTONE-M1 §6): without a decline there is nothing to share out. The p values are descriptive and decide
     nothing: one on the decline as measured, two on the corrected series (Bonferroni over 2), the latter with the share."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note
     response = run.response
     reasons = conditions(response)
     if reasons:
@@ -328,9 +328,10 @@ def run_in_study(run):
     })
     out.to_csv(run.out / "cu_speciation_decomposition.csv", index=False)
     (run.out / "cu_speciation_summary.json").write_text(json.dumps(summary, indent=2))
-    notes = ["The temperature is the monthly mean of the sea-surface temperature; pH and salinity are those of the model "
-             "cell nearest the site, not measured in the assays. Organic complexation of copper is not modelled.",
-             "The Mann-Whitney p values compare autocorrelated months on the two sides of a split date: descriptive."]
+    notes = [Note("The temperature is the monthly mean of the sea-surface temperature; pH and salinity are those of the model "
+                  "cell nearest the site, not measured in the assays. Organic complexation of copper is not modelled.", "assumption"),
+             Note("The Mann-Whitney p values compare autocorrelated months on the two sides of a split date: descriptive.",
+                  "assumption")]
     if not share:
         notes.append(f"The mean of the response does not fall after the split date ({-decline:+.1f}%): the share of a decline "
                      "and the decline left once corrected are not reported; the chemistry and the corrected series are.")
