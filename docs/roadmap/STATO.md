@@ -5,7 +5,22 @@
 > (milestone in corso), [`../COME_SI_LAVORA.md`](../COME_SI_LAVORA.md) (regole), negli ADR e
 > nelle issue.
 
-**Ultimo aggiornamento:** 26 dicembre 2026
+**Ultimo aggiornamento:** 29 dicembre 2026
+
+**26–29/12, copertura mondiale, due demo senza credenziali, revisione dell'esperienza d'uso.** Fuse, ognuna dopo una rilettura
+indipendente, sabotaggi visti fallire, CI verde e golden master invariato (nessun numero di Livorno cambiato); le decisioni di metodo,
+delegate dal proprietario («decidi tramite subagenti»), sono del metodologo e tutte **PROVVISORIE**, solo per il motore generico.
+Copertura mondiale con i prodotti globali Copernicus fuori dal Mediterraneo e riquadro di almeno mezza cella (#103, ADR-0026); demo
+con dati sintetici (#104); «Advanced options» del passo 2, colonne di controllo comprese (#105); echi della CCF segnati con il
+parziale di Spearman e α che guida il riquadro del passo 3 e il verdetto della serie di prova (#107); anno delle ondate che parte a
+luglio se il mese più caldo della climatologia cade fra novembre e aprile (#106); punto di svolta annuale significativo solo dopo
+Bonferroni sulle due metriche (#111); demo con l'ambiente reale di Livorno, copia confezionata con provenienza e problemi noti legati
+all'impronta dei file (#108); risultato prima di tutto, riquadri di sintesi che coincidono per costruzione con i pannelli (#109);
+grafici e tabelle con colori, unità e p coerenti (#110); demo e CSV (#113): la serie di prova con i buchi di un monitoraggio reale o
+con ogni mese misurato e senza imputazione, data prima/dopo «per illustrazione» nella demo reale, formati del CSV proposti solo
+quando non ambigui (emendamento **provvisorio** di ADR-0017, che il proprietario aveva confermato: va riconfermato), riga dei limiti
+del passo 3 con il tasso nullo misurato più vicino all'autocorrelazione della corsa (6–8% su una serie come Livorno, 12–14% sulla
+temperatura della demo). In corso: primo ingresso e tutorial (#112). Dopo: Livorno nel motore.
 
 **24–26/12, le sedici analisi sono nel motore generico.** Fuse, ognuna dopo una rilettura indipendente, sabotaggi visti fallire
 e golden master invariato: mappa del passo 1 (#93), contratto del motore e pagina a sezioni (#94), F2 descrittive (#95), F4 eventi e
@@ -15,8 +30,7 @@ anni (#97), F5 dose e chimica (#98), F3 rotture (#99), F6 DLNM e forecast (#100)
 restano **PROVVISORIE** in ADR-0025. App di sviluppo riavviata dal proprietario il 25/12: serve il codice nuovo (Streamlit Cloud
 non l'aveva ridistribuito da solo, perché i moduli dell'app restano in memoria fino al riavvio del processo). **26/12, decisione del
 proprietario:** l'app generica deve coprire tutto il mondo, non solo il Mediterraneo (rivede D1): prodotti globali Copernicus fuori
-dal Mediterraneo, quelli di oggi dentro. In corso tre PR: copertura mondiale, demo senza credenziali con dati sintetici, «Advanced
-options» del passo 2.
+dal Mediterraneo, quelli di oggi dentro.
 
 **24/12, nuovo obiettivo (decisioni del proprietario, ADR-0025).** L'app generica diventa completa come quella del caso dei ricci:
 tutte le sedici analisi nel motore, comprese dose termica, controllo negativo, forecast e DLNM (rivede ADR-0023), con le scelte del
@@ -127,6 +141,11 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 ## In attesa del proprietario
 
 - Le scelte di metodo **PROVVISORIE** delle sedici analisi (ADR-0025): si presentano insieme, con l'elenco, a motore finito.
+  Vi si aggiungono quelle del 26–29/12 (ADR-0013, ADR-0025, ADR-0026), prese dal metodologo su delega.
+- Emendamento **provvisorio** di ADR-0017 (formati del CSV proposti quando non ambigui, #113): ADR-0017 era confermata dal
+  proprietario il 21/10, quindi serve la sua conferma.
+- La riga di attribuzione dei dati Copernicus nella demo con l'ambiente reale (#108): formula e link ai prodotti da confermare.
+- `verify_download.yml` con i casi fuori dal Mediterraneo (#103): lo lancia il proprietario, come gli altri.
 - Il DLNM richiede R con `dlnm` (R ≥ 4.4): sull'app pubblicata, se R manca, l'analisi risulta spenta con il motivo (`analyses.py`); se
   installarlo su Streamlit Cloud è una scelta del proprietario.
 - Lancio della verifica sul servizio vero (`verify_download.yml`, da `main`); poi completamento delle issue #84 e #85.
@@ -148,7 +167,10 @@ prodotto di oggi (entrambe da correggere in M1.9) · #88 ritiro dell'analysis-fo
 documenti non versionati · #43 percorsi risolti all'import negli script · #74 `update_ec50.yml` su `ubuntu-latest` (tutte, tranne la #9, difetti
 noti che non bloccano M1). Chiuse l'8/10: #23 (esercitazione) e #45 (data di fine della SST, corretta
 su `main` con la #44 e sul branch del lavoro). Difetto noto non ancora in una issue (aggiunto il 16/10): `ccsu-dashboard` (`_launch_dashboard.py`) lancia `dashboard.py` come script e fallisce con un import relativo, già prima di MA.1; funziona solo `streamlit run app.py`. Difetti noti non ancora in una issue (28/11): i riquadri «Environment shifts» e «Years between breaks» della dashboard mostrano anno e distanza anche quando il verdetto li dice non significativi. L'identificativo di ripiego di `fetch_copernicus_daily.py` (`…phy-temp_anfc…`), segnalato in passato come inesistente, è quello
-del prodotto `202611` pubblicato il 24/11 (#88).
+del prodotto `202611` pubblicato il 24/11 (#88). Difetti noti non ancora in una issue (29/12, app generica): alcune tabelle dei
+pannelli mostrano ancora NaN/None grezzi e nomi grezzi delle colonne (note della stazionarietà, eventi delle ondate); la demo
+sintetica ha una data di separazione scritta a mano (`demo.SPLIT_DATE`, coincide con la regola ma non dice «per illustrazione»);
+in «Advanced options» la data prima/dopo che l'app fissa nella demo reale non compare (lo dice una didascalia del passo 2).
 
 ## Prossimo passo
 
