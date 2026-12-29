@@ -3,9 +3,11 @@
 `make_study` writes a study folder (study.yaml, response.csv, the SST given, and `response.manifest.json`) in
 which the response depends on the monthly SST anomaly -- the driver of `ccsu-run-study` -- at a lag the tester
 chooses, with the characters of the real series (the sheet of the sea-urchin case, measured on 2026-10-16 from the
-frozen fixture): about two fifths of the months without a measurement, in runs; one to six trials per month, to
-be aggregated. `verify` reads a finished run and says whether the lag was found. The generator declares every
-choice in the manifest, and ccsu-run-study copies it into run.json, so the answer travels with the result.
+frozen fixture): about two fifths of the months without a measurement, in runs (the default, `gaps="like_monitoring"`;
+`gaps="none"` measures every month, with the same trials); one to six trials per month, to be aggregated. Like an upload
+(step 2 offers none, ADR-0017), it declares no imputation: a month without a measurement stays without one. `verify`
+reads a finished run and says whether the lag was found. The generator declares every choice in the manifest, and
+ccsu-run-study copies it into run.json, so the answer travels with the result.
 
     response(t) = level + scale * ( sqrt(share) * z(-anomaly(t - lag)) + sqrt(1 - share) * z(AR(1) noise) )
 
@@ -42,7 +44,9 @@ TRIAL_SD_SHARE = 0.3              # the scatter between the trials of a month, a
 MEAN_MISSING_RUN = 2.49
 MEAN_REAL_RUN = 3.4
 TRIALS_PER_MONTH = {1: 66, 2: 77, 3: 12, 4: 2, 5: 5, 6: 1}
-IMPUTATION = {"method": "centered_rolling_mean", "window_months": 12, "min_periods": 3, "passes": 2}   # as Livorno's study
+GAPS = ("like_monitoring", "none")   # the months without a measurement: as in the sheet above, or none (PROVISIONAL, ADR-0013)
+MISSING_SHARE = MEAN_MISSING_RUN / (MEAN_MISSING_RUN + MEAN_REAL_RUN)      # the share of months the default leaves without one
+NO_GAPS_NOTE = "every month where the driver is known has a measurement (the trials of each month are drawn as with the gaps)"
 SIGNIFICANCE = 0.05
 
 
@@ -76,14 +80,18 @@ def _missing_months(rng: np.random.Generator, n: int) -> np.ndarray:
 
 def make_study(sst_path, out_dir, *, seed: int, lat: float, lon: float, baseline: tuple[int, int], lag: int = 3,
                signal_share: float = 0.5, name: str = "Known-truth site", study_id: str = "known-truth",
-               variables: tuple[str, ...] = ()) -> dict:
+               variables: tuple[str, ...] = (), gaps: str = "like_monitoring") -> dict:
     """Write the study folder and return the declaration (also written as response.manifest.json). `variables`: catalogue ids
-    of monthly variables downloaded next to the SST: the study lists them and their files go into the folder."""
+    of monthly variables downloaded next to the SST: the study lists them and their files go into the folder. `gaps`:
+    "like_monitoring" leaves months without a measurement as the sheet of the sea-urchin case does; "none" measures every month.
+    The random draws are the same in both, in the same order, so a month has the same trials whichever is chosen."""
     if not 1 <= lag <= MAX_LAG or lag % 12 == 0:
         raise KnownTruthError(f"lag {lag}: it must be between 1 and {MAX_LAG} months and not a multiple of 12, "
                               "or the seasonal cycle could be mistaken for the signal")
     if not 0.0 <= signal_share <= 1.0:
         raise KnownTruthError(f"signal share {signal_share}: it is a share of the variance, between 0 and 1")
+    if gaps not in GAPS:
+        raise KnownTruthError(f"gaps {gaps!r}: it must be one of {', '.join(GAPS)}")
     sst_path, out = Path(sst_path), Path(out_dir)
     for catalog_id in variables:                      # before anything is written: a variable that is not there is said first
         if not (sst_path.parent / f"{catalog_id}.csv").is_file():
@@ -106,7 +114,9 @@ def make_study(sst_path, out_dir, *, seed: int, lat: float, lon: float, baseline
     value = LEVEL + SCALE * z
 
     idx = np.flatnonzero(defined)
-    missing = _missing_months(rng, len(idx))
+    missing = _missing_months(rng, len(idx))          # drawn in both cases: the draws that follow stay the same
+    if gaps == "none":
+        missing[:] = False
     trial_n = np.array(list(TRIALS_PER_MONTH)), np.array(list(TRIALS_PER_MONTH.values()), float)
     rows = []
     for j, i in enumerate(idx):
@@ -135,8 +145,9 @@ def make_study(sst_path, out_dir, *, seed: int, lat: float, lon: float, baseline
         "signal_share_of_variance": signal_share, "expected_sign_of_r": "negative",
         "driver": "SST anomaly", "driver_baseline": list(baseline),
         "noise_ar1": NOISE_AR1, "level": LEVEL, "scale": SCALE, "trial_scatter_sd": TRIAL_SD_SHARE * SCALE,
-        "missing": {"mean_missing_run_months": MEAN_MISSING_RUN, "mean_real_run_months": MEAN_REAL_RUN,
-                    "measured_on": "the sea-urchin sheet, 2026-10-16 (ec50_sheets.csv, 280 months)"},
+        "missing": ({"gaps": gaps, "mean_missing_run_months": MEAN_MISSING_RUN, "mean_real_run_months": MEAN_REAL_RUN,
+                     "measured_on": "the sea-urchin sheet, 2026-10-16 (ec50_sheets.csv, 280 months)"}
+                    if gaps == "like_monitoring" else {"gaps": gaps, "note": NO_GAPS_NOTE}),
         "trials_per_month": {str(k): v for k, v in TRIALS_PER_MONTH.items()},
         "months": {"first": months[idx[0]].strftime("%Y-%m"), "last": months[idx[-1]].strftime("%Y-%m"),
                    "defined": int(len(idx)), "with_value": observed},
@@ -157,8 +168,7 @@ def make_study(sst_path, out_dir, *, seed: int, lat: float, lon: float, baseline
             "unit": "1",
             "source": {"type": "csv", "file": "response.csv", "temporal_resolution": "month", "granularity": "per_trial",
                        "column_map": {"date": "date", "value": "value"}},
-            "aggregation": {"period": "month", "method": "mean", "count_field": "n_assays"},
-            "imputation": IMPUTATION}],
+            "aggregation": {"period": "month", "method": "mean", "count_field": "n_assays"}}],
     }
     (out / "study.yaml").write_text(yaml.safe_dump(spec, sort_keys=False))
     return truth

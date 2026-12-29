@@ -920,7 +920,7 @@
             }
           ],
           "default": null,
-          "description": "How the split date was chosen: estimated from this same series (the before/after p values are then optimistic, because the date was chosen where the two sides differ most) or external to these data (an event known beforehand). Absent: the outputs say it is not declared.",
+          "description": "How the split date was chosen: estimated from this same series (the before/after p values are then optimistic, because the date was chosen where the two sides differ most) or external to these data (fixed without looking at them, such as an event known beforehand). Absent: the outputs say it is not declared.",
           "title": "Split Date Basis"
         }
       },

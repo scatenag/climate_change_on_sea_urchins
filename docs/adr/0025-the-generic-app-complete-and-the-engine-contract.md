@@ -364,6 +364,30 @@ Scelte **PROVVISORIE**, da confermare:
   passo 3 segna il 2, il 4 e il 5 come probabili echi del 3, senza cambiare né p né conteggi.
 - **Tempo misurato** del passo 3 della demo su questa macchina (26/12, R presente, con F1 fusa: girano tutte le analisi tranne
   speciazione del rame, controllo negativo e previsione): circa 41 s, dal pulsante al risultato nel browser (40,7 s il solo comando).
+- **Le due demo e la serie di prova (29/12, decisioni del metodologo B5a, B5b, B5c, PROVVISORIE, da confermare).**
+  (1) *Testo d'ingresso e passo 1:* non più «every section of the results» (falso: controllo negativo, speciazione del rame e
+  previsione chiedono dichiarazioni che la serie di prova non può avere, e i buchi spengono le parti che vogliono una corsa lunga),
+  ma «every section that your data allow; for each section that is off, the results page says why» (`step_site.SECTIONS_PROMISE`).
+  (2) *Buchi e imputazione della serie di prova:* scelta dei buchi nel passo 2 e nessuna imputazione dichiarata (ADR-0013, «Buchi e
+  imputazione della serie di prova»). (3) *Data di separazione della demo sui dati reali:* solo quando la risposta è la serie di
+  prova, mai per un file caricato: il 1° gennaio dell'anno più vicino al centro del periodo che la serie di prova dichiara (dal primo
+  giorno del primo mese all'ultimo giorno dell'ultimo; a parità il precedente), calcolato e mai scritto a mano
+  (`demo_real.split_date_for`), con `split_date_basis: external`. Non la data di separazione di Livorno, scelta sulla sua risposta:
+  copiarla vorrebbe dire importare una scelta stimata dai dati. Per la copia con ritardo 3: 2015-01-01; la stessa regola dà
+  2009-01-01 per la demo sintetica, la data che `demo.SPLIT_DATE` fissa a mano. La descrizione dello studio, il messaggio del passo 2 e il
+  riquadro dei risultati dicono «for illustration … it is not an event»; il riquadro lo dice solo se la data del run è quella della
+  regola (`run.json` scrive ora `parameters.split_date` e `split_date_basis`). Una data dichiarata dall'utente nelle opzioni avanzate
+  la sostituisce, e le parole vanno via. Il testo della base `external` dice ora «fixed without looking at them, such as an event
+  known beforehand» (prima solo «an event known beforehand», che una data per illustrazione contraddiceva), nelle quattro uscite che
+  lo scrivono. (4) *Previsione spenta perché lo studio non la chiede:* la scheda dei risultati e la sezione dicono «Off: declare it in
+  Advanced options › Forecast (variables, horizon, scenarios)» (`panels.off_hint`), in entrambe le demo e in ogni studio, perché il
+  motivo è lo stesso; con un altro motivo resta il testo di prima.
+- **Tasso nullo nei limiti del passo 3 (29/12, PROVVISORIO).** La riga citava «6-8%», misurato su una serie come quella di Livorno
+  (ADR-0012, autocorrelazione a ritardo 1 delle variazioni mese-mese dell'anomalia −0,17); sulla temperatura della demo la stessa
+  simulazione nulla dà 12–14% (metodologo, 29/12, 300 simulazioni con e senza buchi; autocorrelazione −0,37). La riga dà ora la
+  banda misurata la cui autocorrelazione è più vicina a quella del run (`driver_diff_acf1`, in `run.json` dalla #107; a parità la
+  più alta), dicendo su che cosa è stata misurata e il valore del run; un run che non la scrive ha entrambe con le loro condizioni.
+  Le cifre stanno in un solo posto (`step_run.NULL_RATES`).
 
 ### Famiglia F4 (mhw_lag_extra, mhw_lag_annual)
 

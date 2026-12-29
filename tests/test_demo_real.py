@@ -20,8 +20,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from climate_change_on_sea_urchins import (catalog, demo, demo_real, download, known_truth, landing, own_data, step_response,
-                                           step_run, step_site)
+from climate_change_on_sea_urchins import (catalog, demo, demo_real, download, known_truth, landing, own_data, panels,
+                                           step_response, step_run, step_site)
 from climate_change_on_sea_urchins.study_spec import load_study
 from climate_change_on_sea_urchins.panels import data as data_panel
 from test_demo import _isolated  # noqa: F401  (the same isolation: no download, no Copernicus, no credentials)
@@ -308,15 +308,69 @@ def test_a_study_of_the_users_file_on_the_copy_says_its_environment_is_the_copy(
     assert [e.get("dataset") for e in study["environment"]] == [catalog.get(i).dataset_multiyear for i in ("sst_daily", *MONTHLY)]
 
 
-def test_the_test_series_on_the_copy_says_its_environment_is_the_copy_and_declares_no_split_date():
+def test_the_test_series_on_the_copy_says_its_environment_is_the_copy_and_gets_the_split_date_of_the_rule():
     at = _generate(_real_from_landing())
     assert not at.exception, [e.value for e in at.exception]
     folder = _ctx(at).workdir / step_response.STUDY_DIR
     spec = load_study(folder / "study.yaml")
     assert demo_real.study_note() in spec.description and "known lag" in spec.description
-    assert spec.responses[0].split_date is None                              # no date chosen for the user
+    truth = json.loads((folder / "response.manifest.json").read_text())
+    expected = demo_real.split_date_for(truth["months"]["first"], truth["months"]["last"])
+    r = spec.responses[0]
+    assert (r.split_date, r.split_date_basis) == (expected, "external")
+    assert demo_real.split_note(expected) in spec.description and "for illustration" in spec.description
+    assert "not an event" in spec.description
+    assert "for illustration" in _shown(at) and expected in _shown(at)        # said when the series is generated
     assert json.loads((folder / "sst_daily.manifest.json").read_text())["copy"]["taken_on"] == demo_real.provenance()["taken_on"]
     assert _ctx(at).label == f"{demo_real.label()}: test series"
+
+
+@pytest.mark.parametrize("first, last, expected", [
+    ("2003-04", "2026-10", "2015-01-01"),      # the copy with lag 3: middle 2015-01-15
+    ("2000-01", "2000-12", "2000-01-01"),      # middle 2000-07-02, 183 days from either 1 January: the earlier
+    ("2000-03", "2001-02", "2001-01-01"),      # middle 2000-08-30: the next 1 January is nearer
+    ("2000-01", "2001-01", "2001-01-01"),      # middle 2000-07-17, counting the whole of the last month (to its 1st: 2000-07-02)
+    ("1991-04", "2025-12", "2009-01-01"),      # the synthetic demo with lag 3: middle 2008-08-16, its own 2009-01-01
+    ("2010-01", "2010-01", "2010-01-01"),
+])
+def test_the_split_date_is_1_january_of_the_year_nearest_the_middle_of_the_period(first, last, expected):
+    assert demo_real.split_date_for(first, last) == expected
+
+
+def test_an_uploaded_file_on_the_copy_gets_no_split_date(monkeypatch):
+    from test_step_response import _build, _csv, _fill_answers, _trials, _upload
+    at = _real_from_landing()
+    _upload(monkeypatch, _csv(_trials(n_months=120)))
+    _pick(at, SOURCE, step_response.SOURCE_UPLOAD); at.run()
+    _fill_answers(at)
+    _build(at)
+    assert not at.error, [e.value for e in at.error]
+    spec = load_study(_ctx(at).workdir / step_response.STUDY_DIR / "study.yaml")
+    assert spec.responses[0].split_date is None and spec.responses[0].split_date_basis is None
+    assert "for illustration" not in spec.description
+
+
+def test_a_split_date_the_user_declares_replaces_the_one_of_the_rule_and_its_words():
+    at = _real_from_landing()
+    _pick(at, SOURCE, TEST_SERIES); at.run()
+    next(t for t in at.text_input if t.label.startswith("Date that splits the series")).set_value("2010-06-01")
+    next(b for b in at.button if "Generate the test series" in b.label).click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    spec = load_study(_ctx(at).workdir / step_response.STUDY_DIR / "study.yaml")
+    assert spec.responses[0].split_date == "2010-06-01" and "for illustration" not in spec.description
+    assert "set by the app" not in _shown(at)                    # step 2 does not call the user's date the app's (split_note)
+
+
+def test_the_results_banner_says_the_split_date_is_for_illustration_only_when_the_app_set_it():
+    copy = demo_real.environment()["sst_daily"].manifest["copy"]
+    truth = {"kind": "synthetic_response", "months": {"first": "2003-04", "last": "2026-10"}}
+    run = {"response_manifest": truth, "parameters": {"split_date": "2015-01-01", "split_date_basis": "external"}}
+    said = demo_real.results_banner(copy, run)
+    assert demo_real.split_note("2015-01-01") in said and "for illustration" in said
+    for other in ({**run, "parameters": {"split_date": "2010-06-01", "split_date_basis": "external"}},
+                  {**run, "parameters": {"split_date": None, "split_date_basis": None}},
+                  {**run, "response_manifest": None}):
+        assert "for illustration" not in demo_real.results_banner(copy, other)
 
 
 def test_changing_the_choice_leaves_the_real_demo():
@@ -366,8 +420,17 @@ def test_the_real_demo_runs_end_to_end_finds_the_known_lag_and_says_the_copy_in_
     assert demo_real.run_copy(run) is not None and demo.run_seed(run) is None
     assert all(m["copy"]["known_issues"] for m in run["variable_manifests"].values())
     shown = _shown(at)
-    assert demo_real.results_banner(demo_real.run_copy(run)) in shown and "The known lag was FOUND" in shown
+    assert demo_real.results_banner(demo_real.run_copy(run), run) in shown and "The known lag was FOUND" in shown
+    assert "for illustration" in demo_real.results_banner(demo_real.run_copy(run), run)
     assert known_truth.verify(out)["recovered"]
+    states = {s["id"]: s for s in json.loads((out / "analyses.json").read_text())["analyses"]}
+    assert states["period_split"]["status"] == "runs"                       # the before/after analyses run with the date
+    assert json.loads((out / "period_tests.json").read_text())["split_date"] == run["parameters"]["split_date"]
+    assert states["forecast"]["status"] == "not_applicable"
+    assert panels.OFF_HINT_FORECAST in _shown(at)                           # on its card
+    section = next(r for r in at.radio if r.key == "s3_section")
+    section.set_value("Forecast").run()
+    assert panels.OFF_HINT_FORECAST in [i.value for i in at.info]          # and in its section
     section = next(r for r in at.radio if r.key == "s3_section")
     section.set_value("Data").run()
     assert not at.exception, [e.value for e in at.exception]

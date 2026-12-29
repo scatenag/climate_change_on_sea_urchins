@@ -195,5 +195,5 @@ def split_text(s: dict) -> str:
     if basis == "estimated_from_this_series":
         return "The split date was estimated from this same series: the p values are optimistic."
     if basis == "external":
-        return "The split date is external to these data (an event known beforehand)."
+        return "The split date is external to these data (fixed without looking at them, such as an event known beforehand)."
     return "The study does not say how the split date was chosen: if it was estimated from this same series, the p values are optimistic."

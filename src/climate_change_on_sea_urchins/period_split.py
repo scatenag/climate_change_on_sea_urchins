@@ -170,7 +170,7 @@ PERIOD_FILES = ("period_tests.json", "period_means.csv", "period_distributions.c
 BASIS_TEXT = {
     "estimated_from_this_series": "the split date was estimated from this same series: the p values are optimistic, because "
                                   "the date was chosen where the two sides differ most",
-    "external": "the split date is external to these data (an event known beforehand)",
+    "external": "the split date is external to these data (fixed without looking at them, such as an event known beforehand)",
     None: "the study does not say how the split date was chosen",
 }
 
