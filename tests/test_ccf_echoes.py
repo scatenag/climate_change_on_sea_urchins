@@ -278,12 +278,12 @@ def test_the_chart_marks_the_echoes_apart_and_not_by_colour_alone(demo_out):
     fig = step_run.ccf_figure(ccf, 0.05, adverse_direction="decrease", known_lag=3)
     traces = {t.name: t for t in fig.data}
     echo = traces["≈ passes, probable echo of a stronger lag"]
-    assert echo.marker.color == theme.PASS_LIGHT and echo.marker.color != theme.NOT_PASS
+    assert set(echo.marker.color) == {theme.PASS_LIGHT} != {theme.NOT_PASS}
     assert sorted(echo.x) == [2, 4, 5] and list(echo.text) == ["≈"] * 3
     assert "echo of lag" in echo.hovertemplate and [c[-1] for c in echo.customdata] == [3, 3, 3]
     kept = next(t for n, t in traces.items() if n.startswith("★ passes"))
     assert list(kept.x) == [3] and list(kept.text) == ["★"]
-    assert echo.marker.color != kept.marker.color
+    assert set(echo.marker.color) != set(kept.marker.color)
 
 
 def test_the_verdict_lists_the_echoes_and_the_other_lags_apart():

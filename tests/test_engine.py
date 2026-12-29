@@ -211,7 +211,7 @@ def test_the_stationarity_sentence_comes_from_the_values():
                {"variable": "C", "n": 3, "error": "insufficient data"}]
     assert stat_panel.summary(results) == "Of 2 series tested: 1 stationary (A); 1 non-stationary (B)."
     assert stat_panel.table(results)["verdict"].tolist() == ["stationary", "non-stationary", "not tested: insufficient data"]
-    assert stat_panel.table(results)["ADF p"].iloc[2] == "—"                     # no p, the reason is in the verdict
+    assert pd.isna(stat_panel.table(results)["ADF p"].iloc[2])                   # no p, the reason is in the verdict
     assert stat_panel.summary(results[2:]) == "No series had enough values to be tested."
 
 

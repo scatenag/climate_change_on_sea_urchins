@@ -4,6 +4,10 @@ theme's colours, and the texts of the steps that said a wrong or doubled thing. 
 read figures, tables and sentences built from fixed values, and one demo run end to end."""
 from __future__ import annotations
 
+import colorsys
+import importlib
+import io
+import itertools
 import json
 import os
 import re
@@ -12,10 +16,13 @@ from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
+import pyarrow as pa
 import pytest
+from plotly.colors import get_colorscale
 
-from climate_change_on_sea_urchins import app_entry, chrome, demo, own_data, step_response, step_run, step_site
-from climate_change_on_sea_urchins.panels import data as data_panel, dlnm, mhw_analysis, mhw_robustness, stationarity, theme
+from climate_change_on_sea_urchins import app_entry, catalog, chrome, demo, own_data, step_response, step_run, step_site
+from climate_change_on_sea_urchins.panels import (correlations, data as data_panel, dlnm, mhw_analysis, mhw_lag_extra, mhw_robustness,
+                                                  period_split, stationarity, theme, thermal_legacy)
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "src" / "climate_change_on_sea_urchins"
@@ -44,9 +51,46 @@ def test_the_theme_background_is_the_one_of_the_app():
     assert theme.BACKGROUND.lower() == config["theme"]["backgroundColor"].lower()
 
 
-@pytest.mark.parametrize("name", ["SEA", "OCEAN_LIGHT", "IMPUTED", "PASS", "PASS_LIGHT", "NOT_PASS", "OCEAN", "RESPONSE"])
+@pytest.mark.parametrize("name", ["SEA", "IMPUTED", "PASS", "NOT_PASS_LINE", "OCEAN", "RESPONSE", "DESCRIPTIVE"])
 def test_a_colour_that_carries_a_meaning_has_3_to_1_against_the_page(name):
     assert contrast(getattr(theme, name), theme.BACKGROUND) >= 3.0, name
+
+
+STATES = ("PASS", "PASS_LIGHT", "NOT_PASS")        # passes, passes with a reading mark, does not pass
+
+
+def test_the_three_states_of_the_key_differ_by_1_5_to_1_from_each_other():
+    for a, b in itertools.combinations(STATES, 2):
+        assert contrast(getattr(theme, a), getattr(theme, b)) >= 1.5, (a, b)
+
+
+def test_each_mark_of_the_key_keeps_3_to_1_with_its_outline():
+    for name in STATES:
+        fill = getattr(theme, name)
+        marker = theme.state_marker([fill])
+        line = marker["line"]["color"][0]
+        assert marker["color"] == [fill] and line == theme.OUTLINE[fill]
+        assert max(contrast(fill, theme.BACKGROUND), contrast(line, theme.BACKGROUND)) >= 3.0, name
+
+
+def _hls(color: str) -> tuple[float, float]:
+    """Hue (degrees) and saturation of '#rrggbb' or 'rgb(r,g,b)'."""
+    rgb = ([int(x) / 255 for x in re.findall(r"\d+", color)] if color.startswith("rgb") else
+           [int(color.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)])
+    h, _, sat = colorsys.rgb_to_hls(*rgb)
+    return h * 360, sat
+
+
+def _far_in_hue(a: str, b: str, degrees: float = 30) -> bool:
+    (ha, sa), (hb, sb) = _hls(a), _hls(b)
+    return sa < 0.15 or sb < 0.15 or min(abs(ha - hb), 360 - abs(ha - hb)) >= degrees     # a grey has no hue
+
+
+def test_the_pass_hue_is_in_neither_end_of_the_diverging_scale_nor_among_the_colours_of_the_series():
+    others = [c for _, c in get_colorscale(theme.DIVERGING)] + list(theme.VARIABLE_COLORS.values())
+    for name in ("PASS", "PASS_LIGHT"):
+        for other in others:
+            assert _far_in_hue(getattr(theme, name), other), (name, other)
 
 
 def test_the_captions_have_4_5_to_1_and_the_page_uses_that_colour():
@@ -63,15 +107,31 @@ def test_a_p_value_is_less_than_0_001_or_three_significant_digits(p, shown):
     assert theme.p_text(p) == shown
 
 
-def test_the_p_columns_of_a_table_are_readable_and_the_others_untouched():
+@pytest.mark.parametrize("p", [None, float("nan"), pd.NA])
+def test_a_missing_p_in_a_sentence_is_not_computed(p):
+    assert theme.fmt_p(p) == "not computed"
+
+
+def _displayed(view) -> pd.DataFrame:
+    """What a Styler shows, cell by cell, as text."""
+    sep = "\x1f"
+    lines = view.to_string(delimiter=sep).strip("\n").split("\n")
+    return pd.DataFrame([x.split(sep)[1:] for x in lines[1:]], columns=lines[0].split(sep)[1:])
+
+
+def test_the_p_columns_of_a_table_are_shown_readable_and_stay_numbers():
     frame = pd.DataFrame({"lag": [1, 2], "pairs": [30, 30], "p": [6e-21, 0.04], "p_bh": [1e-5, 0.123456], "ADF p": [0.2, float("nan")],
                           "partial_p": [0.5, None], "boot_p025": [0.1, 0.2], "period used": ["a", "b"], "r": [0.123456, -0.5]})
-    shown = theme.readable(frame)
+    view = theme.styled(frame)
+    shown = _displayed(view)
     assert shown["p"].tolist() == ["< 0.001", "0.04"] and shown["p_bh"].tolist() == ["< 0.001", "0.123"]
     assert shown["ADF p"].tolist() == ["0.2", "—"] and shown["partial_p"].tolist() == ["0.5", "—"]
-    for kept in ("lag", "pairs", "boot_p025", "period used", "r"):
-        assert shown[kept].tolist() == frame[kept].tolist(), kept
+    assert shown["lag"].tolist() == ["1", "2"] and shown["period used"].tolist() == ["a", "b"]
+    assert "—" not in shown["boot_p025"].tolist()                                             # not a p column
+    for c in ("p", "p_bh", "ADF p", "partial_p"):                                             # they sort as numbers
+        assert pd.api.types.is_float_dtype(view.data[c]), c
     assert frame["p"].tolist() == [6e-21, 0.04]                                              # the frame itself is not changed
+    assert _displayed(theme.styled(frame, p_missing="not computable"))["ADF p"].tolist() == ["0.2", "not computable"]
 
 
 def _ccf():
@@ -82,11 +142,24 @@ def _ccf():
                          "echo_check": [None, "kept", "kept", "echo", "not checked", None], "echo_of": [None, None, None, 2, None, None]})
 
 
-def test_the_table_of_step_3_shows_readable_p_values_and_says_why_one_is_missing():
-    table = step_run.result_table(_ccf())
-    assert table["p"].tolist()[:3] == ["0.5", "< 0.001", "0.004"] and table["p corrected"].tolist()[1] == "< 0.001"
-    assert "too few pairs" in table["p"].tolist()[5]
-    assert not any("e-" in str(v) for v in table["p"]) and not any("0.0000" in str(v) for v in table["p"])
+RUN_NOT_PERFORMED = {"tests": {"not_performed": [{"lag": 5, "n": 3, "reason": "fewer than 10 pairs (3)"}]}}
+
+
+def test_the_table_of_step_3_keeps_numbers_shows_readable_p_values_and_the_reason_of_run_json():
+    view = step_run.result_view(_ccf(), RUN_NOT_PERFORMED)
+    assert pd.api.types.is_float_dtype(view.data["p"]) and pd.api.types.is_float_dtype(view.data["p corrected"])
+    shown = _displayed(view)
+    assert shown["p"].tolist()[:3] == ["0.5", "< 0.001", "0.004"] and shown["p corrected"].tolist()[1] == "< 0.001"
+    assert shown["p"].tolist()[5] == shown["p corrected"].tolist()[5] == "— (fewer than 10 pairs (3))"
+    assert shown["r"].tolist()[1] == "-0.50"
+    assert not any("e-" in v or "0.0000" in v for v in shown["p"])
+
+
+def test_a_lag_not_tested_says_the_reason_of_run_json_and_falls_back_without_one():
+    assert step_run.not_tested_text(5, RUN_NOT_PERFORMED) == "— (fewer than 10 pairs (3))"
+    assert step_run.not_tested_text(5, {"tests": {"not_performed": [{"lag": 5, "n": 3}]}}) == step_run.NOT_TESTED
+    assert step_run.not_tested_text(4, RUN_NOT_PERFORMED) == step_run.NOT_TESTED == "— (too few pairs)"
+    assert step_run.not_tested_text(5, None) == step_run.NOT_TESTED
 
 
 # --- texts of the steps ------------------------------------------------------------------------------------------------
@@ -139,12 +212,14 @@ def test_the_stationarity_table_puts_the_verdict_first_in_words_and_says_why_a_s
                 "error": "fewer than 48 consecutive months"},
                {"variable": "mhw_days", "n": 420, "first": "1991-01", "last": "2025-12", "adf_p": 3e-9, "kpss_p": None,
                 "conclusion": "uncertain"}]
-    t = stationarity.table(results)
+    t = stationarity.table(results, "Synthetic response", "µg/L")
     assert t.columns[0] == "verdict" and t["verdict"].tolist()[0] == "stationary"
     assert t["verdict"].tolist()[1] == "not tested: fewer than 48 consecutive months"
-    assert t["ADF p"].tolist() == ["< 0.001", "—", "< 0.001"] and t["KPSS p"].tolist() == ["0.0775", "—", "—"]
-    assert t["series"].tolist()[2] == "Heatwave days (days)"
-    assert "None" not in t.astype(str).to_numpy().ravel().tolist()
+    shown = _displayed(theme.styled(t))
+    assert shown["ADF p"].tolist() == ["< 0.001", "—", "< 0.001"] and shown["KPSS p"].tolist() == ["0.0775", "—", "—"]
+    assert pd.api.types.is_float_dtype(t["ADF p"])
+    assert t["series"].tolist() == ["Temperature (°C)", "Synthetic response (µg/L)", "Heatwave days (days)"]
+    assert "None" not in shown.to_numpy().ravel().tolist() and "nan" not in shown.to_numpy().ravel().tolist()
     assert "mhw_days" not in stationarity.summary(results) and "Heatwave days" in stationarity.summary(results)
 
 
@@ -205,11 +280,13 @@ def test_the_response_axis_has_no_unit_1():
 
 def test_the_lags_of_step_3_use_the_key_of_the_theme():
     fig = step_run.ccf_figure(_ccf(), adverse_direction="decrease", known_lag=2)
-    by = {t.marker.color: t for t in fig.data}
+    by = {t.marker.color[0]: t for t in fig.data}
     assert set(by[theme.PASS].x) == {1, 2} and list(by[theme.PASS].text) == [theme.STAR, theme.STAR]
-    light = [t for t in fig.data if t.marker.color == theme.PASS_LIGHT]
+    light = [t for t in fig.data if t.marker.color[0] == theme.PASS_LIGHT]
     assert {tuple(t.text) for t in light} == {(theme.ECHO,), (theme.UNCHECKED,)}
     assert set(by[theme.NOT_PASS].x) == {0} and not by[theme.NOT_PASS].text
+    for t in fig.data:                                                   # each bar outlined as its state says
+        assert list(t.marker.line.color) == [theme.OUTLINE[c] for c in t.marker.color]
 
 
 def test_the_heatwave_lag_chart_uses_the_same_key():
@@ -227,7 +304,7 @@ def test_the_robustness_lag_chart_uses_the_same_key():
 
 def test_the_key_of_the_marks_names_each_mark_and_grey():
     key = theme.key_caption()
-    for mark in (theme.STAR, theme.ECHO, theme.UNCHECKED, "grey"):
+    for mark in (theme.STAR, theme.ECHO, theme.UNCHECKED, "dark green", "light green", "light grey"):
         assert mark in key
     assert theme.ECHO not in theme.key_caption(echoes=False)
 
@@ -302,6 +379,15 @@ def test_the_long_text_tables_are_drawn_as_tables_that_wrap():
 
 # --- one demo run, end to end -----------------------------------------------------------------------------------------
 
+def _shown(element) -> pd.DataFrame:
+    """What a table of the page shows: the Styler's display values when there is one, the values otherwise."""
+    arrow = getattr(element.proto, "arrow_data", None)
+    styler = arrow.styler if arrow is not None and arrow.HasField("styler") else None
+    if styler is not None and styler.display_values:
+        return pa.ipc.open_stream(io.BytesIO(styler.display_values)).read_all().to_pandas()
+    return element.value
+
+
 @pytest.fixture
 def _isolated(monkeypatch, tmp_path):
     for var in [v for v in os.environ if v.startswith("COPERNICUSMARINE")]:
@@ -324,8 +410,9 @@ def test_the_demo_shows_plotly_previews_a_preselected_source_readable_tables_and
     _ctx(at).data["run"]["proc"].wait(timeout=300)
     at.run()
     assert not at.exception, [e.value for e in at.exception]
-    lag_table = next(d.value for d in at.dataframe if {"lag", "pairs"} <= set(d.value.columns))
-    assert all(isinstance(v, str) for v in lag_table["p corrected"])
+    lag_table = next(d for d in at.dataframe if {"lag", "pairs"} <= set(d.value.columns))
+    assert pd.api.types.is_float_dtype(lag_table.value["p corrected"])                       # sorts as numbers
+    assert all(re.fullmatch(r"< 0\.001|\d\.\d+|1|— \(.+\)", v) for v in _shown(lag_table)["p corrected"])
     analyses = next(t.value for t in at.table if t.value.index.name == "analysis")
     doc = json.loads((_ctx(at).workdir / "run" / "analyses.json").read_text())["analyses"]
     assert analyses.index.tolist() == [a["label"] for a in doc]
@@ -334,6 +421,106 @@ def test_the_demo_shows_plotly_previews_a_preselected_source_readable_tables_and
         section.set_value(name).run()
         assert not at.exception, (name, [e.value for e in at.exception])
         for d in [*at.dataframe, *at.table]:
-            cells = d.value.astype(str).to_numpy().ravel().tolist()
+            cells = _shown(d).astype(str).to_numpy().ravel().tolist()
             assert "None" not in cells and "nan" not in cells, (name, d.value.columns.tolist())
         section = next(r for r in at.radio if r.key == "s3_section")
+
+
+# --- after the review of PR #110 -------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("direction, colour, worse", [("decrease", "blue", "lower"), ("increase", "red", "higher")])
+def test_the_adverse_direction_is_said_with_its_colour(direction, colour, worse):
+    text = theme.adverse_caption("EC50", direction)
+    assert f"a {worse} EC50 is worse" in text and f"{colour} cells go toward the adverse direction" in text
+    assert theme.adverse_caption("EC50", None) == ""
+
+
+def test_the_dlnm_surface_and_the_r_map_say_which_colour_is_adverse():
+    for module, call in (("panels/dlnm.py", 'theme.adverse_caption(label, s.get("adverse_direction"))'),
+                         ("panels/mhw_analysis.py", "theme.adverse_caption(label, direction")):
+        assert call in (PKG / module).read_text(), module
+
+
+def test_the_bars_of_a_direction_use_the_ends_of_the_diverging_scale():
+    ends = get_colorscale(theme.DIVERGING)
+    assert theme.LOWER == ends[0][1] and theme.HIGHER == ends[-1][1]
+    means = pd.DataFrame({"series": ["response", "Temperature"], "change_pct": [-12.0, 5.0]})
+    assert list(period_split.change_figure(means, {}).data[0].marker.color) == [theme.LOWER, theme.HIGHER]
+
+
+def test_the_descriptive_marks_are_not_drawn_in_the_pass_hue():
+    ardl = pd.DataFrame({"lag": [0, 1], "coef": [0.1, -0.2], "cumul": [0.1, -0.1], "cumul_ci_low": [-0.1, -0.3],
+                         "cumul_ci_high": [0.3, 0.1]})
+    bars = next(t for t in mhw_analysis.ardl_figure(ardl).data if t.type == "bar")
+    diff = _ccf().assign(min_detectable_r=0.3)
+    levels = next(t for t in mhw_analysis.profile_figure(diff.iloc[:5], diff.iloc[:5], 0.05, None).data
+                  if t.name == "levels (descriptive)")
+    rob = pd.DataFrame({"lag": [0, 1], "r": [0.1, 0.5], "p_bh": [0.5, 0.01], "lv": [0.2, 0.3]})
+    rob_levels = next(t for t in mhw_robustness.lag_figure(rob, "r", "p_bh", 0.05, levels="lv").data
+                      if t.name == "levels (descriptive)")
+    assert bars.marker.color == theme.RESPONSE and levels.line.color == rob_levels.line.color == theme.DESCRIPTIVE
+    for color in (bars.marker.color, levels.line.color):
+        assert _far_in_hue(color, theme.PASS) and contrast(color, theme.PASS) >= 1.5, color
+
+
+def test_the_heatwave_units_come_from_the_catalogue(monkeypatch):
+    sst = catalog.get("sst_daily")
+    monkeypatch.setitem(catalog.CATALOG, "sst_daily", sst.model_copy(update={"unit_analysis": "K"}))
+    try:
+        importlib.reload(theme)
+        assert theme.SERIES_UNITS["mhw_peak_intensity"] == "K" and theme.SERIES_UNITS["mhw_cum_intensity"] == "K·days"
+        assert theme.FEATURE_UNITS["mhw_peak"] == "K" and theme.feature_name("mhw_peak_lag1").endswith("(K)")
+    finally:
+        monkeypatch.undo()
+        importlib.reload(theme)
+    assert theme.SERIES_UNITS["mhw_peak_intensity"] == "°C"
+
+
+def test_the_lag_map_marks_echoes_as_the_profile_does():
+    diff = _ccf().assign(variable="response")
+    text = mhw_analysis.heatmap_figure(diff, "Synthetic response", 0.05).data[0].text
+    assert list(text[0]) == ["", theme.STAR, theme.STAR, theme.ECHO, theme.UNCHECKED, ""]
+
+
+def _sea():
+    return pd.DataFrame({"lag": [-1, 0, 1], "boot_p025": [-1.0] * 3, "boot_p975": [1.0] * 3, "null_mean": [0.0] * 3,
+                         "mean_response": [0.1, 0.5, 0.2], "ci_upper": [0.3, 0.7, 0.4], "ci_lower": [-0.1, 0.3, 0.0],
+                         "n": [5, 5, 5], "p_bh": [0.5, 0.0001, 0.2], "tested": [True] * 3})
+
+
+def test_the_superposed_epochs_use_the_key_the_unit_and_readable_p_values():
+    fig = mhw_lag_extra.sea_figure(_sea(), "Synthetic response", "1", 0.05)
+    assert fig.layout.yaxis.title.text == "Synthetic response"
+    assert mhw_lag_extra.sea_figure(_sea(), "EC50", "µg/L", 0.05).layout.yaxis.title.text == "EC50 (µg/L)"
+    points = next(t for t in fig.data if t.mode == "lines+markers")
+    assert list(points.marker.color) == [theme.NOT_PASS, theme.PASS, theme.NOT_PASS]
+    assert list(points.marker.line.color) == [theme.NOT_PASS_LINE, theme.PASS, theme.NOT_PASS_LINE]
+    assert [c[1] for c in points.customdata] == ["0.5", "< 0.001", "0.2"]
+
+
+def test_the_hovers_show_p_values_through_the_same_formatter():
+    ccf = step_run.ccf_figure(_ccf())
+    kept = next(t for t in ccf.data if t.marker.color[0] == theme.PASS)
+    assert [c[0] for c in kept.customdata] == ["< 0.001", "0.006"]
+    diff = _ccf().assign(min_detectable_r=0.3)
+    bars = mhw_analysis.profile_figure(diff.iloc[:5], diff.iloc[:5], 0.05, None).data[0]
+    assert [c[1] for c in bars.customdata][:2] == ["0.5", "< 0.001"] and [c[2] for c in bars.customdata][1] == "< 0.001"
+    idx = ["a", "b"]
+    m = {"spearman_r": pd.DataFrame([[1.0, 0.4], [0.4, 1.0]], index=idx, columns=idx),
+         "n": pd.DataFrame([[30, 30], [30, 30]], index=idx, columns=idx),
+         "n_eff": pd.DataFrame([[30.0, 12.5], [12.5, 30.0]], index=idx, columns=idx),
+         "p_value": pd.DataFrame([[float("nan"), 2e-5], [2e-5, float("nan")]], index=idx, columns=idx)}
+    heat = correlations.heatmap(m, {"a": "A", "b": "B"}).data[0]
+    assert heat.customdata[0][1][2] == "< 0.001" and heat.customdata[0][0][2] == "—"
+    for fig in (ccf, mhw_analysis.profile_figure(diff.iloc[:5], diff.iloc[:5], 0.05, None), correlations.heatmap(m, {"a": "A", "b": "B"}),
+                mhw_lag_extra.sea_figure(_sea(), "EC50", "µg/L", 0.05)):
+        for t in fig.data:
+            assert not re.search(r"p[^<]*%\{customdata\[\d\]:\.\dg\}", t.hovertemplate or ""), t.hovertemplate
+
+
+def test_the_thermal_bars_say_their_p_values_are_bonferroni_and_the_caption_states_its_own_key():
+    row = {"window_months": 12, "detrended_spearman_r": -0.3, "p_bonferroni": 0.02, "partial_p_bonferroni": 0.0004}
+    summary = {"per_window": [row], "windows_robust": [12], "windows_suggestive_rank_only": [], "windows_opposite_direction": []}
+    text = thermal_legacy.bars_figure(summary).data[0].text[0]
+    assert text == "rank p (Bonf.) = 0.02<br>partial p (Bonf.) < 0.001"
+    assert "this panel's own key" in (PKG / "panels" / "thermal_legacy.py").read_text()
