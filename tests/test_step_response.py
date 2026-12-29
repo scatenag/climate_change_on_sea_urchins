@@ -714,3 +714,11 @@ def test_a_folded_step_2_says_its_suspect_values_and_opens(after_step1, monkeypa
     assert own_data.done_line(step_site.summary_line(ctx), step_site.step_warnings(ctx)) in lines
     details = [e for e in at.expander if e.label == own_data.DETAILS]
     assert len(details) == 2 and details[1].proto.expanded
+
+
+def test_a_built_study_keeps_the_unit_and_the_suspects_and_its_preview_says_the_unit(after_step1, monkeypatch):
+    at = _full_flow(after_step1, monkeypatch, _csv(_trials()))
+    done = _ctx(at).data["step2"]
+    assert done["unit"] == "ug/L" and "suspects" in done and isinstance(done["suspects"], list)
+    preview = next(c for c in at.get("plotly_chart") if "Fertility" in c.proto.spec)
+    assert "Fertility (ug/L)" in json.loads(preview.proto.spec)["layout"]["annotations"][0]["text"]

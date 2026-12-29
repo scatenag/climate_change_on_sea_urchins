@@ -520,7 +520,8 @@ def test_the_hovers_show_p_values_through_the_same_formatter():
 
 def test_the_thermal_bars_say_their_p_values_are_bonferroni_and_the_caption_states_its_own_key():
     row = {"window_months": 12, "detrended_spearman_r": -0.3, "p_bonferroni": 0.02, "partial_p_bonferroni": 0.0004}
-    summary = {"per_window": [row], "windows_robust": [12], "windows_suggestive_rank_only": [], "windows_opposite_direction": []}
+    summary = {"per_window": [row], "windows_robust": [12], "windows_suggestive_rank_only": [], "windows_opposite_direction": [],
+               "windows_not_surviving": []}
     text = thermal_legacy.bars_figure(summary).data[0].text[0]
     assert text == "rank p (Bonf.) = 0.02<br>partial p (Bonf.) < 0.001"
     assert "this panel's own key" in (PKG / "panels" / "thermal_legacy.py").read_text()
@@ -529,3 +530,31 @@ def test_the_thermal_bars_say_their_p_values_are_bonferroni_and_the_caption_stat
 def test_no_text_calls_the_response_green_now_that_green_means_passes():
     for path in (PKG / "panels").glob("*.py"):
         assert "the green line" not in path.read_text(), path.name
+
+
+def _lag_annual(p_raw, p_bh):
+    best = {"predictor": "mhw_days", "lag_years": 1, "rho_detrended_spearman": -0.7, "p_detrended_spearman": p_raw,
+            "p_detrended_fdr_bh": p_bh, "n": 20, "min_detectable_r": None}
+    return {"years_used": list(range(2003, 2023)), "tests": 12, "best_signal": best, "alpha": 0.05, "min_pairs": 8}
+
+
+def test_the_annual_lag_sentence_says_its_p_values_through_the_shared_formatter():
+    from climate_change_on_sea_urchins.panels import mhw_lag_annual
+    kept = mhw_lag_annual.sentence(_lag_annual(2e-6, 3e-5))
+    assert "p < 0.001, 20 years" in kept and "tests (p < 0.001)" in kept and "e-0" not in kept
+    lost = mhw_lag_annual.sentence(_lag_annual(0.004, 0.0612))
+    assert "p = 0.004, 20 years" in lost and "(p = 0.0612)" in lost
+
+
+def _change(significant, p_boot, p_bonf):
+    v = {"metric": "total_mhw_days_only", "years": list(range(2003, 2023)), "break_year": 2014, "ci90_lo_year": 2012,
+         "ci90_hi_year": 2016, "bootstrap_p": p_boot, "B": 999, "p_bonferroni": p_bonf, "alpha": 0.05, "significant": significant}
+    return v
+
+
+def test_the_annual_change_point_keeps_the_wording_of_111_with_the_shared_formatters():
+    from climate_change_on_sea_urchins.panels import mhw_annual_changepoint as cp
+    yes = cp.summary(_change(True, 0.0004, 0.0008))
+    assert "p < 0.001 with 999 bootstrap draws (< 0.001 after Bonferroni over the two metrics, below α)" in yes
+    no = cp.summary(_change(False, 0.04, 0.08))
+    assert "(p = 0.04 with 999 bootstrap draws, 0.08 after Bonferroni over the two metrics, not below α = 0.05)" in no
