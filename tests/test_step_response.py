@@ -295,6 +295,7 @@ def test_the_preview_shows_the_first_five_rows_as_they_will_be_read(after_step1,
     assert frame.iloc[0][step_response.PREVIEW_COLUMNS[2]] == "2010-01-31" and frame.iloc[0][step_response.PREVIEW_COLUMNS[4]] == 12.5
     assert frame.iloc[0][step_response.PREVIEW_COLUMNS[1]] == "31/01/2010" and frame.iloc[0][step_response.PREVIEW_COLUMNS[3]] == "12,5"
     assert "not a number" in frame.iloc[2][step_response.PREVIEW_COLUMNS[5]]
+    assert frame.iloc[0][step_response.PREVIEW_COLUMNS[5]] == ""                 # a row read as it is: an empty cell, not None
     _pick(at, "Decimal separator of the numbers", "point (12.5)"); at.run()      # the preview follows the choice
     frame = next(d.value for d in at.dataframe if list(d.value.columns) == list(step_response.PREVIEW_COLUMNS))
     assert pd.isna(frame.iloc[0][step_response.PREVIEW_COLUMNS[4]]) and "decimal" in frame.iloc[0][step_response.PREVIEW_COLUMNS[5]]

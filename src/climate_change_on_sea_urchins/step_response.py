@@ -305,8 +305,8 @@ def _preview(text: str, a: dict, delimiter: str) -> None:
     if not rows:
         return
     st.caption(f"The first {len(rows)} rows of the file as they will be read with these answers:")
-    frame = pd.DataFrame([[r["line"], r["date_in_file"], r["date"], r["value_in_file"], r["value"], r["problem"]] for r in rows],
-                         columns=list(PREVIEW_COLUMNS))
+    frame = pd.DataFrame([[r["line"], r["date_in_file"], r["date"], r["value_in_file"], r["value"], r["problem"] or ""]
+                          for r in rows], columns=list(PREVIEW_COLUMNS))     # an empty problem cell, not the word None
     st.dataframe(frame, hide_index=True)
 
 
