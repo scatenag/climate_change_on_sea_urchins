@@ -66,8 +66,8 @@ def sentence(summary: dict) -> str:
     base = (f"{head} The strongest in the adverse direction: {what(best['predictor'], best['lag_years'])} "
             f"(ρ = {rho:+.2f}, p {theme.fmt_p(best['p_detrended_spearman'])}, {best['n']} years).")
     if survives(summary):
-        verdict = (f" It survives the Benjamini-Hochberg correction over the {summary['tests']} tests (p = "
-                   f"{best['p_detrended_fdr_bh']:.3g}). It was chosen among many on these same data: the checks below are not "
+        verdict = (f" It survives the Benjamini-Hochberg correction over the {summary['tests']} tests (p "
+                   f"{theme.fmt_p(best['p_detrended_fdr_bh'])}). It was chosen among many on these same data: the checks below are not "
                    "an independent confirmation.")
     elif best["p_detrended_spearman"] < alpha:
         verdict = (f" It does not survive the correction over the {summary['tests']} tests (p {theme.fmt_p(best['p_detrended_fdr_bh'])}): "
