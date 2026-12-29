@@ -35,16 +35,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Charts, tables and texts of the generic app after the UX review of 27/12** (no number of any analysis changes; golden master
   identical). Texts: the guided example's last hint speaks of the known lag only for a test series; the progress reads "Running:
   <analysis>" (it read "Running: running: …"); a found lag is "at lag 3, the known lag" (it read "lag 3 = 3"). One formatter for p
-  values (`theme.p_text`: "< 0.001", else 3 significant digits; "—" when there is none, with the reason where known) in every table
-  of the results and of step 3, and `theme.fmt_p` in the sentences. No "None" in the provenance table or the stationarity tests;
+  values (`theme.p_text`: "< 0.001", else 3 significant digits; "—" when there is none, with the reason where known, for a lag of
+  step 3 the one `run.json` gives) in the tables of the results and of step 3, where the columns stay numbers and sort as numbers
+  (`theme.styled`), in the hovers, and `theme.fmt_p` in the sentences. No "None" in the provenance table or the stationarity tests;
   the stationarity verdict comes first, in words, with why a series was not tested. The step-1 heatwaves show dates and plain
-  names with the unit of the catalogue. A single choice of source in step 2 is selected. One key of colours and marks for every
-  test (`theme.key_caption`: ★ saturated passes, ≈ or ? light passes with a reading mark, grey does not pass) in step 3, the
-  heatwave lag chart, the robustness checks and the superposed epochs; one diverging scale (`theme.DIVERGING`, red higher, blue
-  lower) for the r maps and the DLNM surface, whose colours were reversed. Units and words instead of column names (CO2, O2,
-  the heatwave metrics, the random forest's features; no "(1)" for a dimensionless unit). The DLNM slices are small multiples. The
+  names with the unit of the catalogue. A single choice of source in step 2 is selected. One key of colours and marks for the
+  charts that mark a lag (`theme.key_caption`: ★ dark green passes, ≈ or ? light green passes with a reading mark, light grey
+  outlined does not pass; the three differ by 1.5:1 or more and each mark keeps 3:1) in step 3, the heatwave lag chart and map,
+  the robustness checks and the superposed epochs; green is in neither end of the one diverging scale (`theme.DIVERGING`, red
+  higher, blue lower), which the r maps and the DLNM surface share (the surface's scale is now aligned with the r maps), with a
+  line that says which colour goes toward the adverse direction the study declared; the bars of a change before/after use the
+  scale's two ends, the descriptive marks neutral or response colours. The thermal-legacy panel keeps its own key, stated in its
+  caption. Units and words instead of column names (CO2, O2, the heatwave metrics with the catalogue's unit of the temperature,
+  the random forest's features; no "(1)" for a dimensionless unit). The DLNM slices are small multiples. The
   previews of steps 1 and 2 are Plotly small multiples on their own scale (pH and salinity were drawn against 0). Legends sit
-  under the plot, long titles wrap. The light colours and the captions reach WCAG 3:1 and 4.5:1 against the page. The analyses,
+  under the plot, long titles wrap. The colours of the series and the captions reach WCAG 3:1 and 4.5:1 against the page. The analyses,
   robustness and step-1 source tables wrap their text.
 
 - **The other two workflows that publish artifacts after using the Copernicus secrets publish nothing they have not checked.** `verify_slice.yml` uploaded its
