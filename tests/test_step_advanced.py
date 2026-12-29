@@ -215,7 +215,7 @@ def test_the_test_series_carries_the_options_and_without_them_is_the_generators_
     assert not at.error, _errors(at) + _code(at)
     s = _study(at)
     assert s["analysis"] == {"alpha": 0.01} and s["responses"][0]["split_date"] == "2015-01-01"
-    assert load_study(_study_dir(at) / "study.yaml").responses[0].imputation is not None
+    assert load_study(_study_dir(at) / "study.yaml").responses[0].imputation is None      # the test series declares none (B5b)
 
 
 # --- the specification's errors -------------------------------------------------------------------------------------------
@@ -402,9 +402,9 @@ def test_the_values_come_back_when_the_step_is_drawn_again(after_step1, monkeypa
     _set(at, ("analysis", "mhw_lags", "warm_season_months"), "July, August, September")
     _build(at)
     assert not at.error, _errors(at) + _code(at)
-    _upload(monkeypatch, _csv(_trials(seed=5)))           # another file: the questions start again, the options are not drawn
-    at.run()
-    assert not [w for w in at.number_input if w.key == sa._key(("analysis", "alpha"))]
+    _upload(monkeypatch, _csv(_trials(seed=5)))           # another file: the questions start again from what the file settles
+    at.run()                                              # (its separator, ADR-0017 amendment), so the options are drawn at once
+    assert _w(at, ("analysis", "alpha")).value == 0.02
     _fill_answers(at); at.run()
     assert _w(at, ("analysis", "alpha")).value == 0.02                                    # from the session
     _upload(monkeypatch, _csv(_trials(seed=6)))

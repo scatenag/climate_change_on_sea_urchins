@@ -251,7 +251,7 @@ MIN_QLR = 30            # trials for the QLR change-point test
 BASIS_TEXT = {
     "estimated_from_this_series": "the split date was estimated from the response itself, so a p value at that date is "
                                   "optimistic: the date was chosen on the data",
-    "external": "the split date is external to these data (an event known beforehand)",
+    "external": "the split date is external to these data (fixed without looking at them, such as an event known beforehand)",
     None: "the study does not say how the split date was chosen",
 }
 

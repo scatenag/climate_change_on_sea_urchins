@@ -28,6 +28,9 @@ FIXED_CHOICE = "Choice fixed in this version: {}."
 # Where the user turns on an analysis that runs only when the study asks for it (analyses.DECLARED_REASON): the page says the way,
 # the reason of analyses.json (which names the field of the study file) goes to the technical notes.
 TURN_ON = {"forecast": "Step 2 → Advanced options → Forecast (“Project the response under scenarios that I declare”)"}
+# What the card and the section of such an analysis say when that is its only reason (PROVISIONAL, the methodologist's wording).
+OFF_HINT_FORECAST = "Off: declare it in Advanced options › Forecast (variables, horizon, scenarios)"
+OFF_HINTS = {"forecast": OFF_HINT_FORECAST}
 
 
 def panel(analysis_id: str):
@@ -57,6 +60,16 @@ def user_reason(reason: str) -> str:
         if reason == analyses.DECLARED_REASON.format(part):
             return f"it runs only when you ask for it: {how}"
     return reason
+
+
+def off_hint(state: dict) -> str | None:
+    """For an analysis that is off only because the study does not ask for it, where to ask for it (OFF_HINTS); else None."""
+    hint = OFF_HINTS.get(state.get("id"))
+    reasons = state.get("reasons") or []
+    if (state.get("status") != "not_applicable" or hint is None or not reasons
+            or any(r != analyses.DECLARED_REASON.format(state["id"]) for r in reasons)):
+        return None
+    return hint
 
 
 def _notes(state: dict) -> list[tuple[str, str]]:
@@ -112,7 +125,7 @@ def render_state(out: Path, state: dict, *, title: bool = True) -> None:
         st.error("This analysis failed: " + "; ".join(state["reasons"]))
         return
     if state["status"] == "not_applicable":
-        st.info("Off for this study: " + "; ".join(user_reason(r) for r in state["reasons"]))
+        st.info(off_hint(state) or "Off for this study: " + "; ".join(user_reason(r) for r in state["reasons"]))
         show_technical_notes(technical_notes(state))
         return
     if state.get("tests") is not None:

@@ -3,7 +3,7 @@
 A SYNTHETIC environment for a fictitious site, generated here at run time from one seeded generator: the daily sea-surface
 temperature and the four monthly variables that analyses read (pH, salinity, oxygen, CO₂). It is not Copernicus Marine data, not
 data of any real site, and no credential is involved. With the test series of step 2 (`known_truth`, built on this temperature) it
-lets a user go through the three steps and see every section of the results.
+lets a user go through the three steps and see every section that the data allow (the results page says why any other is off).
 
 The series are written with the same files as a download (`download.write_result`: the series and its manifest), so step 2 and
 `ccsu-run-study` read them as they read a download; every manifest says `synthetic` with the generator and its seed, and the run

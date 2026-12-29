@@ -10,12 +10,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import count_line, glance_of
+from . import count_line, glance_of, off_hint
 
 
 def section_cards(out: Path, grouped: dict[str, list[dict]]) -> list[dict]:
     """For each section with something to show (`grouped`: the entries of panels.render_sections, data panels as {"id": ...}):
-    the analyses that ran, are off and failed, the tests performed, one (label, line) per analysis that ran, and the first headline
+    the analyses that ran, are off and failed, the tests performed, one (label, line) per analysis that ran and per analysis that
+    is off only because the study does not ask for it (where to ask, `off_hint`, as its section says), and the first headline
     of the section (of its first entry that gives one)."""
     cards = []
     for section, entries in grouped.items():
@@ -27,6 +28,7 @@ def section_cards(out: Path, grouped: dict[str, list[dict]]) -> list[dict]:
         cards.append({"section": section, "ran": len(ran), "off": sum(s["status"] == "not_applicable" for s in states),
                       "failed": sum(s["status"] == "failed" for s in states),
                       "tests": sum(int(s.get("tests") or 0) for s in ran),
-                      "lines": [(s["label"], count_line(given[s["id"]])) for s in ran],
+                      "lines": [(s["label"], count_line(given[s["id"]])) for s in ran]
+                               + [(s["label"], off_hint(s)) for s in states if off_hint(s)],
                       "headline": next((g["headline"] for g in given.values() if g.get("headline")), None)})
     return cards

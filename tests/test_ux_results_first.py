@@ -376,7 +376,8 @@ def test_the_cards_count_the_analyses_and_their_tests_from_analyses_json(demos):
             assert card["ran"] == sum(s["status"] == "runs" for s in here)
             assert card["off"] == sum(s["status"] == "not_applicable" for s in here)
             assert card["tests"] == sum(int(s.get("tests") or 0) for s in here if s["status"] == "runs")
-            assert [label for label, _ in card["lines"]] == [s["label"] for s in here if s["status"] == "runs"]
+            assert [label for label, _ in card["lines"]] == ([s["label"] for s in here if s["status"] == "runs"]
+                                                           + [s["label"] for s in here if panels.off_hint(s)])
 
 
 def _sections_app(out, states):
@@ -668,3 +669,19 @@ def test_delete_my_data_asks_first_and_cancel_keeps_everything():
     _button(at, app_entry.DELETE_BUTTON).click().run()
     _button(at, app_entry.CONFIRM_DELETE).click().run()
     assert not folder.exists() and _ctx(at).workdir != folder
+
+
+# --- the way to turn on an analysis that is off only because the study does not ask for it (B5c, PROVISIONAL) -------------------
+
+def test_the_forecast_off_because_not_asked_says_where_to_declare_it_on_its_card_and_in_its_section(tmp_path):
+    from climate_change_on_sea_urchins import analyses, panels
+    from climate_change_on_sea_urchins.panels import glance
+    off = {"id": "forecast", "label": "Forecast", "status": "not_applicable", "reasons": [analyses.DECLARED_REASON.format("forecast")]}
+    assert panels.OFF_HINT_FORECAST == "Off: declare it in Advanced options › Forecast (variables, horizon, scenarios)"
+    assert panels.off_hint(off) == panels.OFF_HINT_FORECAST
+    other = {**off, "reasons": ["it needs at least 72 consecutive months"]}
+    both = {**off, "reasons": [*off["reasons"], *other["reasons"]]}
+    assert panels.off_hint(other) is None and panels.off_hint(both) is None and panels.off_hint({**off, "status": "runs"}) is None
+    card = next(c for c in glance.section_cards(tmp_path, {"Forecast": [off]}))
+    assert ("Forecast", panels.OFF_HINT_FORECAST) in card["lines"]
+    assert panels.OFF_HINT_FORECAST in panels.glance_text(card)

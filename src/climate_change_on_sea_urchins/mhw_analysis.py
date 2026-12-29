@@ -475,6 +475,13 @@ DRIVER_LABEL = "monthly peak heatwave intensity (°C above the heatwave threshol
 MIN_EVENTS = 5              # fewer heatwaves: a correlation would measure a handful of months
 MIN_DRIVER_SHARE = 0.10     # share of the months with a heatwave value above 0
 MIN_PAIRS = 10              # a lag with fewer pairs is not tested (the rule of ccf_at_lags)
+
+
+def min_ardl_months(max_lag: int) -> int:
+    """Consecutive measured months the ARDL needs with lags 0..max_lag: 5(L+5)."""
+    return 5 * (max_lag + 5)
+
+
 # Measured in docs/adr/0000-decisioni-rimandate.md (item 10) and issue #9; the text is shown to the user, so it names neither.
 PREWHITENING_REASON = ("not performed in the generic engine: the ARIMA order chosen for the driver, and so the ranks of the "
                        "residuals, are not reproducible across machines; the first differences are the detrended result")
@@ -691,7 +698,7 @@ def run_in_study(run):
             not_performed.append({"family": f"Granger: {target}", "lag": None, "n": state["months"], "reason": state["reason"]})
 
     ardl_state = {"response_lags": run.spec.analysis.mhw_lags.ardl_response_lags, "exog_lags": L}
-    min_ardl = 5 * (L + 5)
+    min_ardl = min_ardl_months(L)
     stretch = longest_contiguous_run(pd.DataFrame({"Datetime": full["Datetime"], RESPONSE_COL: real, "MHW": full[DRIVER]}),
                                      [RESPONSE_COL, "MHW"])
     ardl_state.update(_span(stretch))

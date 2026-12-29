@@ -1,6 +1,6 @@
 """The demo of the generic app, "Try it — no account needed" (ADR-0025, the step on the experience of use): a synthetic environment
 for a fictitious site, generated at run time with a fixed, exposed seed, that fills step 1 without Copernicus and without
-credentials; with the test series of step 2 the user runs step 3 and sees every section of the results. Everything the demo shows
+credentials; with the test series of step 2 the user runs step 3 and sees every section the data allow. Everything the demo shows
 says that the data are synthetic. Through streamlit.testing from app.py, with the download made unavailable and the Copernicus
 client replaced by one that fails if it is ever called."""
 from __future__ import annotations
@@ -178,6 +178,9 @@ def test_the_demo_runs_end_to_end_and_every_section_is_shown_and_said_synthetic(
         section = next(r for r in at.radio if r.key == "s3_section")
     states = {s["id"]: s["status"] for s in json.loads((out / "analyses.json").read_text())["analyses"]}
     assert states["period_split"] == "runs" and states["forecast"] == "not_applicable"
+    section.set_value("Forecast").run()
+    assert panels.OFF_HINT_FORECAST in [i.value for i in at.info]          # the way to turn it on, in its section
+    assert panels.OFF_HINT_FORECAST in _shown(at)                           # and on its card
     assert {panels.panel(i).SECTION for i, s in states.items() if s == "runs" and panels.panel(i)} | {"Data", "Marine heatwaves"} \
         >= set(EXPECTED_SECTIONS)
 
@@ -242,3 +245,16 @@ def test_the_demo_button_of_step_1_is_not_offered_over_a_completed_download(monk
     at = _submit(_fill(at))
     assert not at.exception, [e.value for e in at.exception]
     assert _ctx(at).data.get("step1") and not [b for b in at.button if b.label == step_site.DEMO_BUTTON]
+
+
+def test_the_landing_and_step_1_promise_the_sections_the_data_allow_not_every_section():
+    from climate_change_on_sea_urchins import landing as landing_module
+    for module in (landing_module, step_site, demo):
+        text = (PKG / f"{module.__name__.rsplit('.', 1)[1]}.py").read_text()
+        for promise in ("every section of the results.", "every section of the results,", "every section of the results\""):
+            assert promise not in text, (module.__name__, promise)
+    at = _app().run()
+    helps = [b.help for b in at.button if b.label == landing.DEMO_BUTTON]
+    assert helps and landing.SECTIONS_PROMISE in helps[0]
+    assert landing.SECTIONS_PROMISE == ("every section that your data allow; for each section that is off, the results page "
+                                        "says why")
