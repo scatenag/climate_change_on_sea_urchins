@@ -54,15 +54,40 @@ STEP_NAMES = {"load_study": "reading the study", "read_response": "reading the r
               "write_results": "writing the results"}
 ANALYSIS_STEP = "analysis:"             # run_study.ANALYSIS_STEP (not imported: the page does not import the command)
 ECHO_LIMIT = lag_panel.ECHO_LIMIT        # formatted in limits() with the autocorrelation the run measured
+# The share of analyses with a lag that passes the correction when the response does not depend on the temperature, measured by
+# simulation, with the lag-1 autocorrelation of the month-to-month changes of the anomaly there: the one place of these figures.
+# Livorno-like: ADR-0012 and ADR-0000 item 20 (6.2-6.6% with months missing one by one, 7.4-7.9% in runs, 1000 and 2000 runs).
+# Demo-like: the methodologist's simulation of 29/12/2026 for B5a (12.0% with the gaps, 14.0% with every month measured).
+NULL_RATES = (
+    {"on": "a series like the Livorno one (a response independent of the temperature, about half the months missing, 13 lags, "
+           "α = 0.05; 1000 and 2000 simulations)", "driver_diff_acf1": -0.17, "band": "6–8%"},
+    {"on": "the synthetic temperature of the demo (a test series with no effect, with the monitoring-like gaps or every month "
+           "measured, 13 lags, α = 0.05; 300 simulations each)", "driver_diff_acf1": -0.37, "band": "12–14%"},
+)
+NULL_LIMIT = "null rate"                 # formatted in limits() with the autocorrelation the run measured
+
+
+def null_rate_limit(acf1: float | None) -> str:
+    """The limit of the p values, with the measured null rate whose autocorrelation is nearer the run's (on a tie the higher
+    rate), and what it was measured on; both, with their conditions, for a run that does not say its autocorrelation."""
+    head = ("The p values are **Spearman's, corrected by Benjamini-Hochberg over the lags that were actually tested** (not the 13 "
+            "declared when some had too few pairs). The first differences are autocorrelated, which makes each p a little too "
+            "small: ")
+    words = lambda r: (f"in a simulation on {r['on']}, where the lag-1 autocorrelation of the month-to-month changes of the "
+                       f"anomaly is {r['driver_diff_acf1']:+.2f}, {r['band']} of analyses showed a lag that passes the correction")
+    if acf1 is None:
+        return head + "; ".join(words(r) for r in NULL_RATES) + ". With a shorter series or another autocorrelation it can differ."
+    nearest = min(NULL_RATES, key=lambda r: (abs(r["driver_diff_acf1"] - acf1), -NULL_RATES.index(r)))
+    return (head + words(nearest) + f"; here it is {acf1:+.2f}, nearer that one. With a shorter series or another "
+            "autocorrelation it can differ.")
+
+
 LIMITS = (
     "It looks for the **non-seasonal association only**: the driver is the monthly temperature anomaly, so a dependence that goes "
     "through the seasonal part of the temperature alone is not seen.",
     "It correlates **first differences of consecutive real months** (a month without a measurement, or one that follows one "
     "without, gives no pair): the number of pairs at every lag is in the table.",
-    "The p values are **Spearman's, corrected by Benjamini-Hochberg over the lags that were actually tested** (not the 13 declared "
-    "when some had too few pairs). The first differences are autocorrelated, which makes each p a little too small: in a simulation on "
-    "a series like the Livorno one (a response independent of the temperature, about half the months missing, 13 lags, α = 0.05) "
-    "6-8% of analyses showed a lag that passes the correction; with a shorter series or another autocorrelation it can differ.",
+    NULL_LIMIT,
     ECHO_LIMIT,
     "An association is not a cause, and a lag that does not pass the correction is not evidence of no effect.",
 )
@@ -72,10 +97,11 @@ GRID_LIMIT = ("The temperature is the mean over the grid cells around the site (
 
 def limits(run: dict) -> list[str]:
     """The limits of the method, the grid's from the run's own download records (`panels.data.grid_words`); none of the grid for
-    the synthetic data of the demo, which have no grid cell behind them. The echo's limit says the autocorrelation the run
-    measured (`parameters.driver_diff_acf1`)."""
+    the synthetic data of the demo, which have no grid cell behind them. The echo's limit and the null rate's say the
+    autocorrelation the run measured (`parameters.driver_diff_acf1`)."""
     acf1 = run.get("parameters", {}).get("driver_diff_acf1")
-    lines = [lag_panel.echo_limit(acf1) if line is ECHO_LIMIT else line for line in LIMITS]
+    lines = [lag_panel.echo_limit(acf1) if line is ECHO_LIMIT else null_rate_limit(acf1) if line is NULL_LIMIT else line
+             for line in LIMITS]
     if demo.run_seed(run) is not None:
         return lines
     return [*lines[:3], GRID_LIMIT.format(grid=data_panel.grid_words(run)), *lines[3:]]
@@ -570,7 +596,7 @@ def _show_result(ctx) -> None:
     if demo.run_seed(run) is not None:                  # from the provenance of the run: its temperature is the demo's
         st.warning(demo.RESULTS_BANNER.format(seed=demo.run_seed(run)), icon="🧪")
     elif demo_real.run_copy(run) is not None:           # from the provenance of the run: its environment is the copy of real data
-        st.info(demo_real.results_banner(demo_real.run_copy(run)), icon="🌊")
+        st.info(demo_real.results_banner(demo_real.run_copy(run), run), icon="🌊")
     if run["tests"]["performed"] == 0:
         st.warning("The analysis ran, but it could not test any lag.")
     else:

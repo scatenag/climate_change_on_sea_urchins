@@ -25,6 +25,7 @@ from climate_change_on_sea_urchins import demo, download, known_truth, mhw_analy
 from climate_change_on_sea_urchins.panels import mhw_analysis as lag_panel, theme
 
 CLOCK = lambda: dt.datetime(2026, 12, 27, 9, 0, tzinfo=dt.timezone.utc)
+PKG = Path(__file__).resolve().parent.parent / "src" / "climate_change_on_sea_urchins"
 ECHO_COLUMNS = ["echo_of", "echo_check", "partial_r", "partial_p", "partial_n"]
 
 
@@ -314,7 +315,9 @@ def test_the_limits_name_the_echo_and_the_autocorrelation_of_this_run():
             "driver are negatively autocorrelated here: -0.37)") in joined
     assert "reading aid, not a test, and changes no count" in joined
     assert "a lag without the mark can still be an echo or a chance result" in joined and "add nothing" not in joined
-    assert "13 lags, α = 0.05) 6-8% of analyses" in joined                  # where the null rate was measured
+    demo_rate = step_run.NULL_RATES[1]                                     # the run's -0.37 is nearer the demo's measure
+    assert f"{demo_rate['band']} of analyses showed a lag that passes the correction" in joined and demo_rate["on"] in joined
+    assert step_run.NULL_RATES[0]["band"] not in joined
     assert "{" not in joined
     other = " ".join(step_run.limits({"download_manifest": None, "parameters": {"driver_diff_acf1": -0.2}}))
     assert "-0.37" not in other and "negatively autocorrelated here: -0.20" in other
@@ -456,3 +459,25 @@ def test_verify_lists_the_lags_whose_partial_could_not_be_computed(tmp_path):
     assert verdict["probable_echoes"] == [{"lag": 4, "echo_of": 3}] and verdict["not_checked"] == [5]
     assert step_run.describe_verdict(verdict).endswith(
         "Other lags also pass the correction: 4 (probable echo of lag 3); 5 (whether it is an echo could not be checked).")
+
+
+def test_the_null_rate_of_the_limits_is_the_one_measured_nearer_the_autocorrelation_of_the_run():
+    livorno, synthetic = step_run.NULL_RATES
+    assert (livorno["band"], livorno["driver_diff_acf1"]) == ("6–8%", -0.17)
+    assert (synthetic["band"], synthetic["driver_diff_acf1"]) == ("12–14%", -0.37)
+    for acf1, chosen, other in ((-0.17, livorno, synthetic), (-0.26, livorno, synthetic), (-0.28, synthetic, livorno),
+                                (-0.374, synthetic, livorno), (0.1, livorno, synthetic)):
+        line = step_run.null_rate_limit(acf1)
+        assert chosen["band"] in line and chosen["on"] in line and other["band"] not in line, acf1
+        assert f"{chosen['driver_diff_acf1']:+.2f}" in line and f"{acf1:+.2f}" in line
+    both = step_run.null_rate_limit(None)                                   # a run that does not say it: both, with their conditions
+    assert all(r["band"] in both and r["on"] in both for r in step_run.NULL_RATES)
+    joined = " ".join(step_run.limits({"download_manifest": None, "parameters": {"driver_diff_acf1": -0.17}}))
+    assert "6–8% of analyses" in joined and "12–14%" not in joined
+
+
+def test_the_null_rates_are_written_in_one_place_only():
+    for path in (PKG / "step_run.py", PKG / "panels" / "mhw_analysis.py", PKG / "landing.py"):
+        text = path.read_text()
+        assert text.count("6–8%") + text.count("6-8%") <= (1 if path.name == "step_run.py" else 0), path
+        assert text.count("12–14%") <= (1 if path.name == "step_run.py" else 0), path
