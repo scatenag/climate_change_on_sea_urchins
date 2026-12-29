@@ -77,21 +77,24 @@ pericoli nominati nel contesto (`01/02/2020`, una virgola decimale letta come pu
   il **separatore** solo se nella prima riga compare uno solo dei candidati (`,` `;` tabulazione `|`; gli altri zero volte); il
   **separatore decimale** solo se ogni valore della colonna con un segno decimale usa lo stesso, e non quando tutti hanno esattamente
   tre cifre dopo il segno (`1,234` può essere un separatore delle migliaia), né con valori senza segno, con entrambi i segni o con
-  forme come `1.234,5`; il **formato della data** solo se esattamente uno dei formati candidati legge tutte le date e l'anno non ha
-  due cifre (con più di uno resta «solo tu sai quale»). Le colonne si leggono con il separatore che la pagina ha (scelto o
+  forme come `1.234,5`, né quando è il carattere scelto come separatore delle colonne; il **formato della data** solo se esattamente
+  uno dei formati candidati legge tutte le date (con più di uno resta «solo tu sai quale»; un anno di due cifre non ne soddisfa
+  nessuno, perché ogni formato chiede l'anno di quattro cifre). Le colonne si leggono con il separatore che la pagina ha (scelto o
   preselezionato), non con quello indovinato dall'intestazione.
 - **Ogni valore preselezionato** è mostrato nel suo widget con la didascalia «detected from the file — check it» (finché resta
   quello) e si può cambiare; il valore preselezionato è parte della chiave del widget, quindi se cambia (un'altra colonna) la
   domanda riparte da ciò che il file decide, mai dalle risposte date per un altro file.
 - **Anteprima**: con separatore, colonne, decimale e formato della data, le prime 5 righe come saranno lette (`response_csv.preview_rows`,
-  le stesse funzioni del lettore): data e valore come nel file e come letti, e il motivo di una cella che il lettore rifiuta. È una
+  le stesse funzioni del lettore): data e valore come nel file e come letti, e il motivo di una cella o di una riga (numero di campi
+  diverso dall'intestazione) che il lettore rifiuta. È una
   tabella, mai Markdown.
 - **Restano senza risposta** le colonne della data e del valore e tutte le domande della specifica (che cosa contiene una riga,
   nome, unità, natura, verso), come prima.
 - **Motivo:** un separatore sbagliato si vede subito (lo dice già questo ADR: l'intestazione diventa una colonna sola); il danno
   vero viene solo da date e decimali ambigui, che restano senza risposta.
 - **Test:** ogni caso non ambiguo è preselezionato; ogni caso ambiguo no (date giorno/mese, valori come `1,234`, anni di due cifre,
-  un'intestazione con `;` e `,`), sia nella funzione sia nella pagina; ciascuno visto fallire su un sabotaggio.
+  un'intestazione con `;` e `,`), sia nella funzione sia nella pagina; ciascuno visto fallire su un sabotaggio, tranne gli anni di
+  due cifre, che nessun formato candidato legge (il test lo fissa, non c'è un controllo a parte da sabotare).
 
 ## Conseguenze
 

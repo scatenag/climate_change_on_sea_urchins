@@ -618,3 +618,20 @@ def test_the_preview_reads_the_first_rows_as_the_reader_will():
     assert rows[2]["value"] is None and "not a number" in rows[2]["problem"]
     assert rows[3]["date"] is None and "date format" in rows[3]["problem"]
     assert rows[4]["value"] == 5.25 and rows[0]["date_in_file"] == "31/01/2010" and rows[0]["value_in_file"] == "12,5"
+
+
+def test_the_preview_says_a_row_the_reader_refuses_for_its_number_of_fields():
+    from climate_change_on_sea_urchins.response_csv import preview_rows
+    text = "d;v\n2020-01-01;1\n2020-02-01\n2020-03-01;2;9\n"
+    rows = preview_rows(text, delimiter=";", decimal=".", date_format="%Y-%m-%d", date_column="d", value_column="v")
+    assert rows[0]["problem"] is None and rows[0]["value"] == 1.0
+    assert rows[1]["problem"] == "1 fields, the header has 2" and rows[1]["value"] is None and rows[1]["date"] is None
+    assert rows[2]["problem"] == "3 fields, the header has 2" and rows[2]["value"] is None
+    with pytest.raises(ResponseCsvError, match="line 3: 1 fields, the header has 2"):              # the reader agrees
+        read_response_text(text, _response(delimiter=";", column_map={"date": "d", "value": "v"}))
+
+
+def test_the_decimal_mark_is_not_preselected_when_it_is_the_separator_of_the_columns():
+    text = 'when,ec\n2010-01-31,"1,5"\n2010-02-28,"2,25"\n'
+    p = _pre(text)
+    assert p["delimiter"] == "," and p["decimal"] is None

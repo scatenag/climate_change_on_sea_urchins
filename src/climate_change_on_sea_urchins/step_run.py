@@ -21,6 +21,7 @@ from __future__ import annotations
 import fnmatch
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -69,13 +70,14 @@ NULL_LIMIT = "null rate"                 # formatted in limits() with the autoco
 
 def null_rate_limit(acf1: float | None) -> str:
     """The limit of the p values, with the measured null rate whose autocorrelation is nearer the run's (on a tie the higher
-    rate), and what it was measured on; both, with their conditions, for a run that does not say its autocorrelation."""
+    rate), and what it was measured on; both, with their conditions, for a run that does not say its autocorrelation (or where it
+    is not a number, as with a constant driver)."""
     head = ("The p values are **Spearman's, corrected by Benjamini-Hochberg over the lags that were actually tested** (not the 13 "
             "declared when some had too few pairs). The first differences are autocorrelated, which makes each p a little too "
             "small: ")
     words = lambda r: (f"in a simulation on {r['on']}, where the lag-1 autocorrelation of the month-to-month changes of the "
                        f"anomaly is {r['driver_diff_acf1']:+.2f}, {r['band']} of analyses showed a lag that passes the correction")
-    if acf1 is None:
+    if acf1 is None or not math.isfinite(acf1):
         return head + "; ".join(words(r) for r in NULL_RATES) + ". With a shorter series or another autocorrelation it can differ."
     nearest = min(NULL_RATES, key=lambda r: (abs(r["driver_diff_acf1"] - acf1), -NULL_RATES.index(r)))
     return (head + words(nearest) + f"; here it is {acf1:+.2f}, nearer that one. With a shorter series or another "

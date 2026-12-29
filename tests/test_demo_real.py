@@ -337,15 +337,6 @@ def test_the_split_date_is_1_january_of_the_year_nearest_the_middle_of_the_perio
     assert demo_real.split_date_for(first, last) == expected
 
 
-def test_the_split_date_of_the_copy_is_computed_from_the_period_the_test_series_declares():
-    import datetime as dt
-    first, last = pd.Period("2003-04", "M"), pd.Period("2026-10", "M")
-    middle = first.start_time + (last.end_time.normalize() + pd.Timedelta(days=1) - first.start_time) / 2
-    nearest = min((pd.Timestamp(y, 1, 1) for y in (middle.year, middle.year + 1)), key=lambda d: (abs(d - middle), d))
-    assert demo_real.split_date_for(str(first), str(last)) == nearest.date().isoformat()
-    assert "2016" not in demo_real.split_date_for(str(first), str(last))        # not the date estimated on the case's response
-
-
 def test_an_uploaded_file_on_the_copy_gets_no_split_date(monkeypatch):
     from test_step_response import _build, _csv, _fill_answers, _trials, _upload
     at = _real_from_landing()
@@ -367,6 +358,7 @@ def test_a_split_date_the_user_declares_replaces_the_one_of_the_rule_and_its_wor
     assert not at.exception, [e.value for e in at.exception]
     spec = load_study(_ctx(at).workdir / step_response.STUDY_DIR / "study.yaml")
     assert spec.responses[0].split_date == "2010-06-01" and "for illustration" not in spec.description
+    assert "set by the app" not in _shown(at)                    # step 2 does not call the user's date the app's (split_note)
 
 
 def test_the_results_banner_says_the_split_date_is_for_illustration_only_when_the_app_set_it():

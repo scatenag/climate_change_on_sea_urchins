@@ -403,8 +403,7 @@ def _render_upload(ctx, step1: dict):
             st.write(f"The numbers of that column use {settled['decimal']!r} as the decimal separator: it is chosen below.")
         elif suggestion["decimal"]:
             st.write(f"The numbers of that column look like they use {suggestion['decimal']!r} as the decimal separator, but the "
-                     "values do not say for certain (every one has three digits after it, as a thousands separator would, or "
-                     "both marks appear): choose it yourself.")
+                     "values do not say for certain: choose it yourself.")
         else:
             st.write("The values do not say which decimal separator the file uses: choose it yourself.")
         if suggestion["date_ambiguous"]:

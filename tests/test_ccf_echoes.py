@@ -472,6 +472,7 @@ def test_the_null_rate_of_the_limits_is_the_one_measured_nearer_the_autocorrelat
         assert f"{chosen['driver_diff_acf1']:+.2f}" in line and f"{acf1:+.2f}" in line
     both = step_run.null_rate_limit(None)                                   # a run that does not say it: both, with their conditions
     assert all(r["band"] in both and r["on"] in both for r in step_run.NULL_RATES)
+    assert step_run.null_rate_limit(float("nan")) == both and "nan" not in both     # a constant driver: not a number
     joined = " ".join(step_run.limits({"download_manifest": None, "parameters": {"driver_diff_acf1": -0.17}}))
     assert "6–8% of analyses" in joined and "12–14%" not in joined
 

@@ -183,6 +183,7 @@ def test_the_test_series_offers_its_gaps_with_the_monitoring_like_ones_first(aft
     assert radio.value == step_response.GAPS["like_monitoring"]
     share = known_truth.MEAN_MISSING_RUN / (known_truth.MEAN_MISSING_RUN + known_truth.MEAN_REAL_RUN)
     assert f"about {share:.0%} missing" in radio.value
+    assert "about 42% missing" in radio.value      # pinned: the realised share is 41-45% on seeds 1-5 of the fixture (review, 29/12)
 
 
 def test_the_help_of_the_gaps_says_each_minimum_run_from_the_module_constants(after_step1, monkeypatch):

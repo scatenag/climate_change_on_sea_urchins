@@ -137,8 +137,8 @@ def suggest_format(text: str, *, date_column: str, value_column: str, delimiter:
     preselect (PROVISIONAL, amendment to ADR-0017): the answers the file settles beyond doubt, which step 2 shows already
     chosen with "detected from the file -- check it"; None for each the file does not settle. The separator only when exactly
     one candidate is in the header; the decimal mark only when every decimal value uses the same one and not every value has
-    exactly three digits after it; the date format only when exactly one candidate reads every date and the year is not two
-    digits."""
+    exactly three digits after it, and never the mark that is the separator of the columns; the date format only when exactly
+    one candidate reads every date (a two-digit year fits none: `%Y` reads four digits)."""
     header_line = next((l for l in text.splitlines() if l.strip()), "")
     counts = {d: header_line.count(d) for d in _DELIMITERS}
     guess = max(counts, key=counts.get) if any(counts.values()) else None
@@ -168,8 +168,9 @@ def suggest_format(text: str, *, date_column: str, value_column: str, delimiter:
         if dates:
             out["date_formats"].append(fmt)
     out["date_ambiguous"] = len(out["date_formats"]) > 1
-    out["preselect"]["decimal"] = _settled_decimal(values)
-    if len(out["date_formats"]) == 1 and not out["two_digit_year"]:
+    settled_decimal = _settled_decimal(values)
+    out["preselect"]["decimal"] = settled_decimal if settled_decimal != delimiter else None
+    if len(out["date_formats"]) == 1:
         out["preselect"]["date_format"] = out["date_formats"][0]
     return out
 
@@ -178,7 +179,7 @@ def preview_rows(text: str, *, delimiter: str, decimal: str, date_format: str, d
                  n: int = 5) -> list[dict]:
     """The first `n` data rows as the reader will read them, for step 2 to show before the study is built: the line, the date
     and the value as in the file, as read (the date as YYYY-MM-DD, the value as a number; None when missing or refused), and
-    the reader's reason for a cell it refuses. The same parsing as the reader (`_parse_date`, `_number`). Never raises: a file
+    the reader's reason for a cell or a row it refuses. The same parsing as the reader (`_parse_date`, `_number`). Never raises: a file
     it cannot read gives no rows and the reader says what is wrong when the study is built."""
     try:
         rows = _rows(text, delimiter)
@@ -186,12 +187,17 @@ def preview_rows(text: str, *, delimiter: str, decimal: str, date_format: str, d
         return []
     if not rows or date_column not in rows[0][1] or value_column not in rows[0][1]:
         return []
-    di, vi = rows[0][1].index(date_column), rows[0][1].index(value_column)
+    header = rows[0][1]
+    di, vi = header.index(date_column), header.index(value_column)
     out = []
     for line, row in rows[1:n + 1]:
         d_raw = row[di] if len(row) > di else ""
         v_raw = row[vi] if len(row) > vi else ""
         rec = {"line": line, "date_in_file": d_raw, "date": None, "value_in_file": v_raw, "value": None, "problem": None}
+        if len(row) != len(header):                      # the reader refuses the whole row (`read_response_text`)
+            rec["problem"] = f"{len(row)} fields, the header has {len(header)}"
+            out.append(rec)
+            continue
         problems = []
         try:
             rec["date"] = _parse_date(d_raw, date_format).date().isoformat()
