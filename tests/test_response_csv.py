@@ -542,3 +542,79 @@ def test_empty_cells_and_words_are_ignored_not_errors():
 def test_an_unknown_column_or_an_unparsable_file_gives_nothing_to_say_not_a_crash():
     assert missing_code_suspects("date,value\n2010-01-01,1\n", ",", ".", "nope") == []
     assert missing_code_suspects('"unterminated,x\n' + "y" * 200000, ",", ".", "value") == []
+
+
+# --- E7: what is preselected in step 2 (PROVISIONAL, amendment to ADR-0017) -------------------------------------------------
+
+def _pre(text, date="when", value="ec", delimiter=None):
+    return suggest_format(text, date_column=date, value_column=value, delimiter=delimiter)["preselect"]
+
+
+@pytest.mark.parametrize("text, delimiter", [
+    ("when,ec\n2010-01-31,12.5\n", ","), ("when;ec\n2010-01-31;12,5\n", ";"), ("when\tec\n2010-01-31\t12.5\n", "\t"),
+    ("when|ec\n2010-01-31|12.5\n", "|")])
+def test_the_separator_is_preselected_only_when_one_candidate_alone_is_in_the_header(text, delimiter):
+    assert _pre(text)["delimiter"] == delimiter
+
+
+@pytest.mark.parametrize("header", ["when;ec,unit", "when,ec;x", "when|ec,x", "whenec"])
+def test_a_header_with_two_candidates_or_none_preselects_no_separator(header):
+    assert _pre(header + "\n2010-01-31,1\n")["delimiter"] is None
+
+
+@pytest.mark.parametrize("values, mark", [
+    (["12.5", "13.25", "9"], "."), (["12,5", "13,25", "9"], ","), (["1.5", "1.234"], "."), (["0,5", "1,234", "2,75"], ",")])
+def test_the_decimal_mark_is_preselected_when_every_decimal_value_uses_it_and_not_all_have_three_digits(values, mark):
+    sep = ";" if mark == "," else ","
+    text = f"when{sep}ec\n" + "".join(f"2010-{i + 1:02d}-15{sep}{v}\n" for i, v in enumerate(values))
+    assert _pre(text)["decimal"] == mark
+
+
+@pytest.mark.parametrize("values", [
+    ["1,234", "2,500", "3,001"],          # a thousands separator or a decimal comma: the values do not say
+    ["1.234", "2.500"],                   # the same with a point
+    ["12", "13", "9"],                    # no decimal at all
+    ["12.5", "13,25"],                    # both marks
+    ["1.234,5", "2.000,25"],              # thousands and decimal
+])
+def test_a_decimal_mark_the_values_do_not_settle_is_not_preselected(values):
+    text = "when;ec\n" + "".join(f"2010-{i + 1:02d}-15;{v}\n" for i, v in enumerate(values))
+    assert _pre(text)["decimal"] is None
+
+
+@pytest.mark.parametrize("dates, fmt", [
+    (["2010-01-31", "2010-02-15"], "%Y-%m-%d"), (["31/01/2010", "02/02/2010"], "%d/%m/%Y"),
+    (["01/31/2010", "02/02/2010"], "%m/%d/%Y"), (["16-Jan-2008", "03-Feb-2008"], "%d-%b-%Y")])
+def test_the_date_format_is_preselected_when_exactly_one_candidate_reads_every_date(dates, fmt):
+    text = "when,ec\n" + "".join(f"{d},1.5\n" for d in dates)
+    assert _pre(text)["date_format"] == fmt
+
+
+@pytest.mark.parametrize("dates", [
+    ["01/02/2020", "03/04/2020"],         # day/month or month/day: only the user knows
+    ["16-Jan-08", "03-Feb-08"],           # a two-digit year
+    ["01/02/20", "03/04/20"],
+    ["2010-13-01"],                       # no candidate at all
+])
+def test_a_date_format_the_dates_do_not_settle_is_not_preselected(dates):
+    text = "when,ec\n" + "".join(f"{d},1.5\n" for d in dates)
+    assert _pre(text)["date_format"] is None
+
+
+def test_the_suggestion_reads_the_columns_with_the_separator_the_user_chose():
+    text = "when;ec,unit\n2010-01-31;12,5\n2010-02-28;13,5\n"          # the header has both: the user chose ';'
+    assert _pre(text)["decimal"] is None                                 # with the header's guess the columns are not found
+    p = _pre(text, value="ec,unit", delimiter=";")
+    assert p["delimiter"] is None and p["decimal"] == "," and p["date_format"] == "%Y-%m-%d"
+
+
+def test_the_preview_reads_the_first_rows_as_the_reader_will():
+    from climate_change_on_sea_urchins.response_csv import preview_rows
+    text = "when;ec\n31/01/2010;12,5\n15/02/2010;\n01/03/2010;abc\n13/13/2010;4\n01/05/2010;5,25\n01/06/2010;6\n"
+    rows = preview_rows(text, delimiter=";", decimal=",", date_format="%d/%m/%Y", date_column="when", value_column="ec")
+    assert [r["line"] for r in rows] == [2, 3, 4, 5, 6]
+    assert rows[0]["date"] == "2010-01-31" and rows[0]["value"] == 12.5 and rows[0]["problem"] is None
+    assert rows[1]["value"] is None and rows[1]["problem"] is None                 # an empty value is a missing measurement
+    assert rows[2]["value"] is None and "not a number" in rows[2]["problem"]
+    assert rows[3]["date"] is None and "date format" in rows[3]["problem"]
+    assert rows[4]["value"] == 5.25 and rows[0]["date_in_file"] == "31/01/2010" and rows[0]["value_in_file"] == "12,5"

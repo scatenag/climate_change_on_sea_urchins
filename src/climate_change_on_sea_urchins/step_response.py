@@ -2,10 +2,12 @@
 format, ADR-0013 for the test series).
 
 Two ways in. A CSV file the user uploads: the app says what the file looks like (`response_csv.suggest_format`) and then
-ASKS for the separator, the columns, the decimal separator and the date format, every one with no preset answer -- a
-dd/mm file read as mm/dd, or a decimal comma read as a point, would be misread without a sign (ADR-0011) -- and for what the
-specification asks (what one row holds, name, unit, what kind of quantity, which way the value moves when the organisms do
-worse). Or a test series with a known lag, generated from the temperature of step 1 (`known_truth`).
+ASKS for the separator, the columns, the decimal separator and the date format. Only the answers the file settles beyond doubt
+start chosen, each with "detected from the file -- check it" (PROVISIONAL, amendment to ADR-0017); what it does not settle
+starts unanswered -- a dd/mm file read as mm/dd, or a decimal comma read as a point, would be misread without a sign
+(ADR-0011) -- and a preview shows the first rows as they will be read. The specification's questions (what one row holds,
+name, unit, what kind of quantity, which way the value moves when the organisms do worse) always start unanswered. Or a test
+series with a known lag, generated from the temperature of step 1 (`known_truth`), with or without monitoring-like gaps.
 
 The outcome is a study folder in the session: `study.yaml` (format 2, written with `yaml.safe_dump`, loaded back with the
 study loader), `response.csv` (the uploaded bytes, under a fixed name: the name of the uploaded file decides nothing), and
@@ -27,9 +29,10 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from . import RERUN_LOCK, chrome, dataset_builder, demo, demo_real, known_truth, response_csv, step_advanced, step_run, step_site
+from . import (RERUN_LOCK, chrome, correlations, dataset_builder, demo, demo_real, known_truth, mhw_analysis, mhw_robustness,
+               regime_shift, response_csv, stationarity, step_advanced, step_run, step_site, timeseries)
 from .panels import theme
-from .study_spec import StudySpec, StudySpecError, load_study
+from .study_spec import AnalysisSpec, StudySpec, StudySpecError, load_study
 
 SOURCE_UPLOAD = "Upload a CSV file"
 SOURCE_TEST = "A test series with a known lag"
@@ -47,6 +50,13 @@ NATURES = {"A proxy of the state of a population": "population_proxy", "An index
            "A biomarker measured on individuals": "biomarker"}
 ADVERSE = {"It goes down (decrease)": "decrease", "It goes up (increase)": "increase"}
 NO_COLUMN = "(none)"
+DETECTED = "detected from the file — check it"
+PREVIEW_ROWS = 5
+PREVIEW_COLUMNS = ("line", "date in the file", "date as read", "value in the file", "value as read", "problem")
+GAPS_LABEL = "Months without a measurement"
+GAPS = {"like_monitoring": f"Like a real monitoring series (about {known_truth.MISSING_SHARE:.0%} missing, as measured on a real "
+                           "sheet) — default",
+        "none": "Every month measured (shows the sections that need long unbroken series)"}
 MAX_COLUMNS = 200
 MIN_PAIRS = 10                       # the command's own minimum (run_study.MIN_PAIRS: a test keeps the two equal)
 STUDY_DIR = "study"
@@ -184,6 +194,28 @@ def _problem(message: str, headline: str = "The file cannot be read as declared:
     st.code(message, language=None)         # cells of the file are quoted in it: shown as code, never as Markdown
 
 
+def gaps_help() -> str:
+    """Which parts need a long unbroken run of measured months of the response, with the minimum of each from its module
+    (never typed here): the monitoring-like gaps break those runs."""
+    lag = AnalysisSpec().max_lag_months
+    return ("A real monitoring series has months without a measurement, and a month without one stays without one. Some parts "
+            "of the results need a long run of consecutive months with a measurement of the response, which the gaps break: "
+            f"cross mapping and wavelet coherence ({mhw_robustness.MIN_RUN_MONTHS} months), the ARDL model "
+            f"({mhw_analysis.min_ardl_months(lag)} months, with the default lags 0 to {lag}), early-warning signals "
+            f"({regime_shift.EWS_MIN_MONTHS} months), the stationarity of the response ({stationarity.MIN_CONTIGUOUS_MONTHS} "
+            f"months), the correlations of the response ({correlations.MIN_MONTHS} months) and its decomposition "
+            f"({timeseries.MIN_RUN_MONTHS} months). With the gaps they are off, and the results page says why; with every month "
+            "measured they run. The trials of each month are the same in both.")
+
+
+def gaps_words(truth: dict) -> str:
+    """What the declaration of a test series says of its months without a measurement, in words."""
+    with_value, defined = truth["months"]["with_value"], truth["months"]["defined"]
+    if truth["missing"]["gaps"] == "none":
+        return f"every month measured ({with_value} months)"
+    return f"{defined - with_value} of {defined} months without a measurement, as in a real monitoring series"
+
+
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
 
 def _render_test(ctx, step1: dict):
@@ -193,12 +225,18 @@ def _render_test(ctx, step1: dict):
     lag = st.number_input("Lag (months)", value=3, step=1, key="s2_lag",
                           help="How many months the response follows the temperature anomaly: not 0, not a multiple of 12.")
     share = st.slider("Share of the variance that comes from the temperature", 0.0, 1.0, 0.5, 0.05, key="s2_share")
+    gaps_label = st.radio(GAPS_LABEL, list(GAPS.values()), index=0, key="s2_gaps", help=gaps_help())
+    gaps = next(k for k, v in GAPS.items() if v == gaps_label)
     starting = ({("response", k): v for k, v in demo.RESPONSE_MARKS.items()}
                 if demo.is_demo(ctx) else None)          # what demo.mark_study writes: the options start from it
+    if demo_real.is_real(ctx):                           # its date depends on the period of the series: set when it is generated
+        st.caption(f"In this demo the study of the test series gets a split date, for illustration, so that the before/after "
+                   f"analyses run: {demo_real.SPLIT_RULE}, set when the series is generated (it is not an event). A split date "
+                   "of yours in Advanced options replaces it.")
     base = study_dict(step1, stand_in("per_trial"))
     base["environment"] = [{"catalog_id": e["catalog_id"]} for e in base["environment"]]     # as known_truth writes them
     adv = step_advanced.render(ctx, base, granularity="per_trial", columns=None, known_lag=int(lag), starting=starting)
-    key = ("test", int(seed), int(lag), float(share), adv.key)
+    key = ("test", int(seed), int(lag), float(share), gaps, adv.key)
     if st.button("Generate the test series"):
         ctx.data.pop("step2", None)
         step_run.reset(ctx)
@@ -215,11 +253,12 @@ def _render_test(ctx, step1: dict):
                 truth = known_truth.make_study(ctx.workdir / "inputs" / "sst_daily.csv", folder, seed=int(seed),
                                                lat=step1["site"]["lat"], lon=step1["site"]["lon"], baseline=tuple(step1["baseline"]),
                                                lag=int(lag), signal_share=float(share), name=step1["site"]["name"],
-                                               variables=tuple(step1.get("variables", {})))
+                                               variables=tuple(step1.get("variables", {})), gaps=gaps)
             if demo.is_demo(ctx):                # the study says that its environment is synthetic too
                 demo.mark_study(folder / "study.yaml", demo.seed_of(ctx))
-            elif demo_real.is_real(ctx):         # the study says that its environment is the copy of real data
-                demo_real.mark_study(folder / "study.yaml")
+            elif demo_real.is_real(ctx):         # the study says that its environment is the copy of real data, and it gets the
+                own_split = bool((adv.overrides.get("response") or {}).get("split_date"))   # split date of the rule unless the
+                demo_real.mark_study(folder / "study.yaml", None if own_split else truth)     # user declared one
             if adv.overrides:                    # after the demo's marks: the user's options are applied over them
                 raw = yaml.safe_load((folder / "study.yaml").read_text())
                 (folder / "study.yaml").write_text(yaml.safe_dump(step_advanced.apply(raw, adv.overrides), sort_keys=False,
@@ -229,19 +268,46 @@ def _render_test(ctx, step1: dict):
             shutil.rmtree(folder, ignore_errors=True)
             st.error(str(e).replace(str(ctx.workdir), "<session folder>"))
             return key
+        split = load_study(folder / "study.yaml").responses[0].split_date
+        note = (" " + demo_real.split_note(split) if demo_real.is_real(ctx) and split == demo_real.app_split_date(truth) else "")
         ctx.data["step2"] = {"kind": "test", "answers_key": key, "label": "Test series", "truth": truth,
                              "text": f"A test series was generated (seed {truth['seed']}): the response goes down when the temperature "
                                      f"anomaly goes up, with a known lag of {truth['lag_months']} months and "
-                                     f"{truth['signal_share_of_variance']:.0%} of its variance from the temperature. It is a check of "
-                                     "the tool, not a measurement.", "series": None}
+                                     f"{truth['signal_share_of_variance']:.0%} of its variance from the temperature; "
+                                     f"{gaps_words(truth)}. It is a check of the tool, not a measurement.{note}", "series": None}
         ctx.label = ("Demo (synthetic data): test series" if demo.is_demo(ctx)
                      else f"{demo_real.label()}: test series" if demo_real.is_real(ctx) else "Test series")
     return key
 
 
-def _choose(label, options, key, fp, kind="select"):
+def _choose(label, options, key, fp, kind="select", preset=None):
+    """A question of the format: unanswered, or with `preset` (an answer the file settles) chosen and said to be detected. The
+    preset is part of the widget's key, so a question starts again from what the file settles when that changes."""
     widget = st.selectbox if kind == "select" else st.radio
-    return widget(label, options, index=None, key=f"{key}_{fp}")
+    index = options.index(preset) if preset in options else None
+    value = widget(label, options, index=index, key=f"{key}_{fp}" + ("" if index is None else f"_p{index}"))
+    if index is not None and value == preset:
+        st.caption(DETECTED)
+    return value
+
+
+def _label_of(mapping: dict, value) -> str | None:
+    """The option of `mapping` whose value is `value` (None for None or a value that has no option)."""
+    return next((label for label, v in mapping.items() if v == value), None) if value is not None else None
+
+
+def _preview(text: str, a: dict, delimiter: str) -> None:
+    """The first rows of the file as they will be read with the answers given: the date and the value as in the file and as
+    read, and the reason for a cell the reader refuses. Shown as a table, never as Markdown."""
+    rows = response_csv.preview_rows(text, delimiter=delimiter, decimal=DECIMALS[a["decimal"]],
+                                     date_format=next(f for f, label in DATE_FORMATS.items() if label == a["date_format"]),
+                                     date_column=a["date_col"], value_column=a["value_col"], n=PREVIEW_ROWS)
+    if not rows:
+        return
+    st.caption(f"The first {len(rows)} rows of the file as they will be read with these answers:")
+    frame = pd.DataFrame([[r["line"], r["date_in_file"], r["date"], r["value_in_file"], r["value"], r["problem"]] for r in rows],
+                         columns=list(PREVIEW_COLUMNS))
+    st.dataframe(frame, hide_index=True)
 
 
 def suspect_messages(findings: list[dict]) -> list[str]:
@@ -296,11 +362,15 @@ def _render_upload(ctx, step1: dict):
         _problem(str(e), "The file cannot be used:")
         return None
     fp = fingerprint(data)
-    guess = response_csv.suggest_format(_first_line(text), date_column="", value_column="")["delimiter"]
-    if guess:
-        st.write(f"The file looks like it is separated by {guess!r} (from its first line). That is only what it looks like: "
-                 "choose the separator yourself.")
-    delim_label = _choose("Field separator in the file", list(DELIMITERS), "s2_delim", fp)
+    first = response_csv.suggest_format(_first_line(text), date_column="", value_column="")
+    guess, settled = first["delimiter"], first["preselect"]["delimiter"]
+    if settled:
+        st.write(f"The file looks like it is separated by {settled!r} (from its first line, where no other separator appears): "
+                 "it is chosen below.")
+    elif guess:
+        st.write(f"The file looks like it is separated by {guess!r} (from its first line), but the first line has more than one "
+                 "possible separator: choose it yourself.")
+    delim_label = _choose("Field separator in the file", list(DELIMITERS), "s2_delim", fp, preset=_label_of(DELIMITERS, settled))
     a = {"delimiter": delim_label}
     if not delim_label:
         return (fp, ())
@@ -319,25 +389,37 @@ def _render_upload(ctx, step1: dict):
     c1, c2 = st.columns(2)
     a["date_col"] = c1.selectbox("Column with the date", columns, index=None, key=f"s2_date_{fp}")
     a["value_col"] = c2.selectbox("Column with the measurement value", columns, index=None, key=f"s2_value_{fp}")
+    preset = {"decimal": None, "date_format": None}
     if a["date_col"] and a["value_col"] and a["date_col"] != a["value_col"]:
         try:
-            suggestion = response_csv.suggest_format(text, date_column=a["date_col"], value_column=a["value_col"])
+            suggestion = response_csv.suggest_format(text, date_column=a["date_col"], value_column=a["value_col"],
+                                                     delimiter=DELIMITERS[delim_label])
         except response_csv.ResponseCsvError as e:
             _problem(str(e))
             return (fp, ())
-        if suggestion["decimal"]:
-            st.write(f"The numbers of that column look like they use {suggestion['decimal']!r} as the decimal separator.")
+        settled = suggestion["preselect"]
+        preset = {"decimal": _label_of(DECIMALS, settled["decimal"]), "date_format": DATE_FORMATS.get(settled["date_format"])}
+        if settled["decimal"]:
+            st.write(f"The numbers of that column use {settled['decimal']!r} as the decimal separator: it is chosen below.")
+        elif suggestion["decimal"]:
+            st.write(f"The numbers of that column look like they use {suggestion['decimal']!r} as the decimal separator, but the "
+                     "values do not say for certain (every one has three digits after it, as a thousands separator would, or "
+                     "both marks appear): choose it yourself.")
+        else:
+            st.write("The values do not say which decimal separator the file uses: choose it yourself.")
         if suggestion["date_ambiguous"]:
             names = ", ".join(DATE_FORMATS[f] for f in suggestion["date_formats"])
             st.warning(f"The dates in this file fit more than one format ({names}): only you know which one it is.")
-        elif suggestion["date_formats"]:
-            st.write(f"The dates fit {DATE_FORMATS[suggestion['date_formats'][0]]}.")
+        elif settled["date_format"]:
+            st.write(f"The dates fit {DATE_FORMATS[settled['date_format']]} and no other format: it is chosen below.")
         elif suggestion["two_digit_year"]:
             st.warning("The dates have a two-digit year, which is not accepted: export the file with four digits.")
         else:
             st.warning("The dates do not fit any of the formats this version reads.")
-    a["decimal"] = _choose("Decimal separator of the numbers", list(DECIMALS), "s2_decimal", fp, "radio")
-    a["date_format"] = _choose("Format of the dates", list(DATE_FORMATS.values()), "s2_dfmt", fp)
+    a["decimal"] = _choose("Decimal separator of the numbers", list(DECIMALS), "s2_decimal", fp, "radio", preset=preset["decimal"])
+    a["date_format"] = _choose("Format of the dates", list(DATE_FORMATS.values()), "s2_dfmt", fp, preset=preset["date_format"])
+    if a["date_col"] and a["value_col"] and a["date_col"] != a["value_col"] and a["decimal"] and a["date_format"]:
+        _preview(text, a, DELIMITERS[delim_label])
     a["rows"] = _choose("What does one row of the file hold?", list(ROWS), "s2_rows", fp, "radio")
     suspects = []
     if a["decimal"] and a["value_col"]:                       # only with the decimal separator the user chose: nothing is assumed
