@@ -38,7 +38,7 @@ SOURCE = "Where does the response series come from?"
 
 def _real_from_landing():
     at = _app().run()
-    _button(at, demo_real.BUTTON).click().run()
+    _button(at, landing.TRY_BUTTON).click().run()
     assert not at.exception, [e.value for e in at.exception]
     return at
 
@@ -274,7 +274,7 @@ def test_step_1_of_the_real_demo_shows_the_provenance_the_datasets_the_known_iss
 
 def test_step_1_offers_both_demos_before_a_download_and_the_real_one_where_the_download_is_unavailable():
     at = _app().run()
-    _button(at, "Your own data").click().run()
+    _button(at, landing.OWN_BUTTON).click().run()
     labels = [b.label for b in at.button]
     assert step_site.DEMO_BUTTON in labels and demo_real.BUTTON in labels
     _button(at, demo_real.BUTTON).click().run()
@@ -322,7 +322,7 @@ def test_the_test_series_on_the_copy_says_its_environment_is_the_copy_and_declar
 def test_changing_the_choice_leaves_the_real_demo():
     at = _real_from_landing()
     _button(at, "Change").click().run()
-    _button(at, "Your own data").click().run()
+    _button(at, landing.OWN_BUTTON).click().run()
     assert not demo_real.is_real(_ctx(at)) and demo_real.reminder() not in [i.value for i in at.info] and _ctx(at).label is None
 
 
@@ -389,5 +389,5 @@ def test_the_real_demo_module_reads_no_environment_no_network_and_not_data():
 
 def test_the_landing_says_the_real_demo_needs_no_account():
     text = " ".join(e.value for e in _app().run().markdown)
-    assert f"Not needed for *{landing.DEMO_BUTTON}*, which generates synthetic data." in text
-    assert f"Not needed either for *{demo_real.BUTTON}*, which uses a copy of real data" in text
+    assert f"Not needed for *{landing.TRY_BUTTON}*, which uses a copy of real data off Livorno" in text
+    assert f"Not needed either for *{landing.DEMO_BUTTON}*, which generates synthetic data." in text

@@ -179,7 +179,7 @@ def render(out: Path, state: dict) -> None:
                     f"since {s['climatology']['centre_month']}, the middle of the climatology's period.")
     with st.expander("Tables"):
         table = scenario_table(s)
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        st.dataframe(table, hide_index=True, use_container_width=True, column_config=theme.column_help(table))
         st.download_button("Scenarios (CSV)", table.to_csv(index=False), file_name="forecast_scenarios.csv", mime="text/csv",
                            key="forecast_dl_scenarios", on_click="ignore")
         st.download_button("Projections (CSV)", projection.to_csv(index=False), file_name="forecast_projection.csv",

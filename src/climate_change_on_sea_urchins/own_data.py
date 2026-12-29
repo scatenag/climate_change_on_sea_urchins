@@ -2,8 +2,8 @@
 step_run.py). Only functions: the interface runs when `render` is called, at every run, and nothing of a study is kept
 in the module -- the study's context is passed in (docs/roadmap/MILESTONE-M1.md, 5.1).
 
-Above the steps: the progress across them (from what the session has made), and, in the guided example started from the landing
-page, a hint that says what to do next. A step done when the page starts is folded into one line made from what it produced, with
+Above the steps: the progress across them (from what the session has made). In the guided example started from the landing
+page, a hint that says what to do next, drawn inside the step to do just above the button it names (`tour`). A step done when the page starts is folded into one line made from what it produced, with
 its whole content under "Show details" (open when the step warns of something, and the line says how many); the step to do is
 open, so the results come right after the steps that led to them. A demo
 is said once, under the header (and again above its results)."""
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import chrome, demo, demo_real, step_response, step_run, step_site
+from . import chrome, demo, demo_real, step_response, step_run, step_site, tour
 
 STEPS = chrome.STEPS
 TOUR_KEY = "ccsu_tour"
@@ -48,22 +48,22 @@ def tour_hint(status: tuple[str, str, str], download_available: bool = True, is_
                 f"to go through them with a copy of real data, or open the sea-urchin "
                 "case, on the first page, for complete results.")
     if status[1] != "done":
-        return (f"**Guided example, 2 of 3.** In step 2 choose *{step_response.SOURCE_TEST}*, keep the suggested values and "
-                "press *Generate the test series*: the tool makes a response that follows "
+        return (f"**Guided example, 2 of 3.** With *{step_response.SOURCE_TEST}* chosen, keep the suggested values and press "
+                "*Generate the test series*, just below: the tool makes a response that follows "
                 + ("the demo's synthetic temperature" if is_demo else "the real temperature of the copy" if is_real
                    else "your site's temperature") + " with a lag you know.")
     if status[2] != "done":
-        return ("**Guided example, 3 of 3.** In step 3 press *Run the analysis* and wait: the page follows the analysis as it "
-                "runs, step by step.")
+        return ("**Guided example, 3 of 3.** Press *Run the analysis*, just below, and wait: the page follows the analysis as "
+                "it runs, step by step.")
     lag = f" {KNOWN_LAG_HINT}" if known_lag else ""
     if is_demo:
         return (f"**Guided example, done.**{lag} Below, each section of results shows one family of analyses, all on "
-                "synthetic data. To use your own site and measurements, press \"← Change choice\" at the top and choose \"Your own "
-                "data\".")
+                f"synthetic data. To use your own site and measurements, press \"← Change choice\" at the top and choose "
+                f"\"{chrome.OWN_BUTTON}\".")
     if is_real:
         return (f"**Guided example, done.**{lag} Below, each section of results shows one family of analyses, on a "
                 f"copy of real environmental data and {'a test series' if known_lag else 'your series'}. To use your own site and "
-                "measurements, press \"← Change choice\" at the top and choose \"Your own data\".")
+                f"measurements, press \"← Change choice\" at the top and choose \"{chrome.OWN_BUTTON}\".")
     return (f"**Guided example, done.**{lag} Below, each "
             "section of results shows one family of analyses; open the glossary for any word you do not know."
             + (f" To use your own measurements, choose *{step_response.SOURCE_UPLOAD}* in step 2." if known_lag else ""))
@@ -113,6 +113,8 @@ def render(ctx) -> None:
     st.markdown("Your work is not saved: closing the tab loses it. Your files stay in a folder of this session, "
                 "deleted after 6 hours without use or when you press *Delete my data*.")
     top = st.container()                       # filled after the steps: a button of a step may have just changed what is done
+    touring = bool(st.session_state.get(TOUR_KEY))
+    tour.begin(touring)                        # each step marks where its hint goes, above the button the hint names
     before = step_status(ctx)                  # a step done when the page starts is folded; the step to do is open
     for n, module in enumerate((step_site, step_response), start=1):
         if before[n - 1] == "done":
@@ -123,8 +125,17 @@ def render(ctx) -> None:
     status = step_status(ctx)
     with top:
         st.markdown(chrome.progress_html(status), unsafe_allow_html=True)
-        if st.session_state.get(TOUR_KEY):
-            with st.container(border=True):
-                st.info(tour_hint(status, step_site.acquisition_available(), demo.is_demo(ctx), demo_real.is_real(ctx),
-                                  known_lag=(ctx.data.get("step2") or {}).get("kind") == "test"), icon="🧭")
-                st.button(END_TOUR_BUTTON, on_click=_end_tour)
+    if touring:
+        hint_step(status, ctx, top)
+
+
+def hint_step(status: tuple[str, str, str], ctx, top) -> None:
+    """Draw the hint of the guided example in the step to do (the third once all are done), in the place that step marked above
+    its button, or under the progress when it marked none."""
+    n = next((i for i, s in enumerate(status, start=1) if s == "current"), 3)
+    place = tour.place(n)
+    with (place if place is not None else top).container():
+        with st.container(border=True):
+            st.info(tour_hint(status, step_site.acquisition_available(), demo.is_demo(ctx), demo_real.is_real(ctx),
+                              known_lag=(ctx.data.get("step2") or {}).get("kind") == "test"), icon="🧭")
+            st.button(END_TOUR_BUTTON, on_click=_end_tour)

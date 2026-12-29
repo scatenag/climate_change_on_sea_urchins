@@ -10,7 +10,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from .. import analyses, catalog, demo_real
+from .. import analyses, catalog, demo_real, glossary
 from . import theme
 
 SECTION = "Data"
@@ -118,7 +118,7 @@ def render(out: Path, state) -> None:
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Months with a measurement", cov["response"]["months_with_value"])
     c2.metric("Period of the response", f"{cov['response']['first']} → {cov['response']['last']}")
-    c3.metric("Marine heatwaves", cov["mhw"]["events"])
+    c3.metric("Marine heatwaves", cov["mhw"]["events"], help=glossary.help_for("Marine heatwaves"))
     c4.metric("Environmental variables", len(variables))
     st.markdown(f"##### {label}")
     filled = cov["response"]["months_imputed"]
@@ -151,10 +151,10 @@ def render(out: Path, state) -> None:
             table = provenance(run)
             if table.empty:
                 st.caption("No download record: the environmental series were given as files.")
-            else:
-                st.dataframe(table, hide_index=True, use_container_width=True)
-                if not synthetic:                     # no grid cell behind synthetic data
-                    st.caption(f"Monthly and daily means over the sea cells of the box around the site ({grid_words(run)}). Near "
-                               "an island, a lagoon or a strait the grid cell may not represent the water your organisms live in.")
+        if not table.empty:                           # the whole width, and the long cells wrap (a dataset, what a value is)
+            st.table(table.set_index("series"))
+            if not synthetic:                         # no grid cell behind synthetic data
+                st.caption(f"Monthly and daily means over the sea cells of the box around the site ({grid_words(run)}). Near "
+                           "an island, a lagoon or a strait the grid cell may not represent the water your organisms live in.")
     st.download_button("Download the monthly table (CSV)", monthly.to_csv(index=False).encode(), "monthly.csv", "text/csv",
                        key="data_download")

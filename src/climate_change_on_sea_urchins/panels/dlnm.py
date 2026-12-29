@@ -143,7 +143,7 @@ def render(out: Path, state: dict) -> None:
                + (theme.adverse_caption(label, s.get("adverse_direction")) + " " if s.get("adverse_direction") else "")
                + "The slices are columns of the same surface, at the lags named.")
     with st.expander("Tables"):
-        st.dataframe(profile, hide_index=True, use_container_width=True)
+        st.dataframe(profile, hide_index=True, use_container_width=True, column_config=theme.column_help(profile))
         st.download_button("Lag profile (CSV)", profile.to_csv(index=False), file_name="dlnm_lag_profile.csv", mime="text/csv",
                            key="dlnm_dl_profile", on_click="ignore")
         st.download_button("Slices (CSV)", slices.to_csv(index=False), file_name="dlnm_slice_lag.csv", mime="text/csv",

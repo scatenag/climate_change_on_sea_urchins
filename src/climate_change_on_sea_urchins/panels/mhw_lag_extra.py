@@ -192,6 +192,6 @@ def render(out: Path, state: dict) -> None:
     with st.expander("Coefficients of the model"):
         t = coefficients(summary)
         st.dataframe(theme.styled(t, {"coefficient": "{:.4g}", "standard error": "{:.3g}"}),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, use_container_width=True, column_config=theme.column_help(t))
         st.download_button("Download CSV", pred.to_csv(index=False), "mixed_effects_predictions.csv", "text/csv",
                            key="mhw_lag_extra_pred_csv")

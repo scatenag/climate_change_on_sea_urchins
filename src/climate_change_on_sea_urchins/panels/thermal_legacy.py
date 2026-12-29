@@ -13,6 +13,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from .. import glossary
 from . import theme
 
 SECTION = "Heat dose"
@@ -175,7 +176,7 @@ def render(out: Path, state: dict) -> None:
     st.write("Does the heat the site accumulated over the months before each measurement go with the response, once both "
              "are freed of their shared trend in time? " + sentence(summary))
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Threshold", f"{summary['threshold_C']:.1f} °C")
+    c1.metric("Threshold", f"{summary['threshold_C']:.1f} °C", help=glossary.help_for("Threshold"))
     c2.metric("Windows tested", len(summary["windows_tested"]))
     c3.metric("Both tests agree", len(categories(summary)[ROBUST]))
     c4.metric("Years above the threshold", len(summary["years_above_threshold"]))
@@ -208,7 +209,7 @@ def render(out: Path, state: dict) -> None:
         table = window_table(summary)
         st.dataframe(theme.styled(table, {c: "{:.3g}" for c in table.columns if c not in ("window (months)", "status", "months used")}
                                   | {"ΔR² (dose over time)": "{:.1%}"}),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, use_container_width=True, column_config=theme.column_help(table))
         st.download_button("Download the table (CSV)", table.to_csv(index=False).encode(), "thermal_dose_windows.csv", "text/csv",
                            key="thermal_legacy_download")
 

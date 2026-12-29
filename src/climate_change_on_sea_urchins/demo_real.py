@@ -187,7 +187,7 @@ def reminder() -> str:
 def upload_guard() -> str:
     s = provenance()["site"]
     return (f"Only for measurements taken at or near {s['name']} ({s['lat']}, {s['lon']}): the environment of this demo is that "
-            "site's. For another site, use \"Your own data\" with a download (press \"← Change choice\" at the top).")
+            "site's. For another site, press \"← Change choice\" at the top and choose \"Use my own data\", with a download.")
 
 
 def study_note() -> str:

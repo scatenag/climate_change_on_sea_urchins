@@ -381,7 +381,7 @@ def render(out: Path, state: dict) -> None:
         g = pd.DataFrame([{"variable": theme.series_name(v, label),
                            **{k: x.get(k) for k in ("status", "run_start", "run_end", "months", "reason")}}
                           for v, x in s["granger"]["variables"].items()])
-        st.dataframe(g, hide_index=True, use_container_width=True)
+        st.table(g.set_index("variable"))                    # the reasons are sentences: they wrap
         if not gt.empty:
             _download(gt, "granger_results.csv", "dl_granger")
         if d["ardl"] is not None:

@@ -17,10 +17,11 @@ import textwrap
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from pandas.io.formats.style import Styler
 from plotly.colors import get_colorscale
 from plotly.subplots import make_subplots
 
-from .. import catalog
+from .. import catalog, glossary
 
 BACKGROUND = "#f8f9fa"     # the page (backgroundColor of .streamlit/config.toml)
 CAPTION = "#5c636a"        # the text of the captions (chrome.CSS): 4.5:1 or more against BACKGROUND
@@ -177,8 +178,16 @@ def styled(frame: pd.DataFrame, formats: dict | None = None, *, p_missing: str =
     return view
 
 
+def column_help(frame) -> dict:
+    """The tooltip of each column of a table (a frame or its Styler) that a word of the glossary explains: its definition."""
+    columns = frame.data.columns if isinstance(frame, Styler) else frame.columns
+    return {c: st.column_config.Column(help=h) for c in columns if (h := glossary.help_for(c))}
+
+
 def dataframe(frame: pd.DataFrame, **kwargs) -> None:
-    """A table of a panel, with its p values readable."""
+    """A table of a panel, with its p values readable and the glossary's definitions on the headers of the columns it explains (a
+    `column_config` given wins)."""
+    kwargs["column_config"] = column_help(frame) | (kwargs.get("column_config") or {})
     st.dataframe(styled(frame), hide_index=True, use_container_width=True, **kwargs)
 
 

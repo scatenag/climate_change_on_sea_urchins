@@ -27,7 +27,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from . import RERUN_LOCK, chrome, dataset_builder, demo, demo_real, known_truth, response_csv, step_advanced, step_run, step_site
+from . import RERUN_LOCK, chrome, dataset_builder, demo, demo_real, known_truth, response_csv, step_advanced, step_run, step_site, tour
 from .panels import theme
 from .study_spec import StudySpec, StudySpecError, load_study
 
@@ -199,7 +199,8 @@ def _render_test(ctx, step1: dict):
     base["environment"] = [{"catalog_id": e["catalog_id"]} for e in base["environment"]]     # as known_truth writes them
     adv = step_advanced.render(ctx, base, granularity="per_trial", columns=None, known_lag=int(lag), starting=starting)
     key = ("test", int(seed), int(lag), float(share), adv.key)
-    if st.button("Generate the test series"):
+    tour.slot(2)                                 # the guided example's hint names this button: just above it
+    if st.button("Generate the test series", type="primary"):
         ctx.data.pop("step2", None)
         step_run.reset(ctx)
         if adv.errors:
@@ -366,7 +367,7 @@ def _render_upload(ctx, step1: dict):
                                column_check=(lambda c: _column_problem(ctx, text, fp, DELIMITERS[delim_label], DECIMALS[a["decimal"]], c))
                                if a["decimal"] else None)
     key = (fp, tuple(sorted((k, v) for k, v in a.items())), adv.key)
-    if not st.button("Check the file and build the study"):
+    if not st.button("Check the file and build the study", type="primary"):
         return key
     ctx.data.pop("step2", None)
     step_run.reset(ctx)
@@ -485,6 +486,7 @@ def render(ctx, *, title: bool = True) -> None:
     if demo.is_demo(ctx):                         # measurements against a synthetic environment would mean nothing
         st.caption("In the demo the response is a test series too: your own measurements go with the temperature of your site.")
         sources = [SOURCE_TEST]
+    tour.slot(2)                                  # the hint, above the choice when the test series' button is not shown
     source = st.radio("Where does the response series come from?", sources, index=source_index(sources), key="s2_source")
     key = None
     if source == SOURCE_UPLOAD:

@@ -10,6 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from .. import glossary
 from . import theme
 
 SECTION = "Heatwaves and response"
@@ -208,8 +209,9 @@ def render(out: Path, state: dict) -> None:
     if a["status"] == "runs":
         ml = files["ml"]
         c1, c2, c3 = st.columns(3)
-        c1.metric("R² on later months, trend and season", f"{ml['cv_r2_trend_only_mean']:.2f}")
-        c2.metric("… plus heatwaves", f"{ml['cv_r2_with_mhw_mean']:.2f}",
+        c1.metric("R² on later months, trend and season", f"{ml['cv_r2_trend_only_mean']:.2f}",
+                  help=glossary.help_for("R² on later months, trend and season"))
+        c2.metric("… plus heatwaves", f"{ml['cv_r2_with_mhw_mean']:.2f}", help=glossary.help_for("… plus heatwaves"),
                   delta=f"{ml['cv_r2_with_mhw_mean'] - ml['cv_r2_trend_only_mean']:+.2f}")
         c3.metric("Blocks improved", f"{a['blocks_improved']} of {a['blocks']}")
         theme.show(importance_figure(files["importance"]), height=340, title="What the random forest relies on (top 10)",
@@ -237,9 +239,9 @@ def render(out: Path, state: dict) -> None:
     if a["status"] == "runs":
         w = files["wavelet"]
         c1, c2, c3 = st.columns(3)
-        c1.metric("Observed coherence", f"{w['observed_mean_coherence']:.3f}")
+        c1.metric("Observed coherence", f"{w['observed_mean_coherence']:.3f}", help=glossary.help_for("Observed coherence"))
         c2.metric("Shifted series", f"{w['null_mean']:.3f} ± {w['null_sd']:.3f}")
-        c3.metric("p", theme.p_text(w['p_value']))
+        c3.metric("p", theme.p_text(w['p_value']), help=glossary.help_for("p"))
         theme.show(wavelet_figure(w), height=300, title="Observed coherence against the shifted series", key=f"{KEY}_wavelet")
         st.caption(f"On {a['run_start']}–{a['run_end']} ({a['run_months']} consecutive measured months). The response is "
                    f"shifted in time {w['n_surrogates']} times by at least 12 months: each series keeps its own rhythm, the link "

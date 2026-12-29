@@ -15,6 +15,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from ..study_frames import heatwave_year, year_label
+from .. import glossary
 from . import theme
 
 SECTION = "Regime shift"
@@ -190,7 +191,7 @@ def render(out: Path, state: dict) -> None:
     metrics = headline_metrics(summary, break_distance(response, heat, start))
     if metrics:
         for c, (name, value) in zip(st.columns(len(metrics)), metrics):
-            c.metric(name, value)
+            c.metric(name, value, help=glossary.help_for(name))
     distance = distance_sentence(response, heat, label, start)
     if distance:
         st.markdown(distance)
@@ -244,6 +245,6 @@ def render(out: Path, state: dict) -> None:
     with st.expander("All the rank splits (Pettitt, descriptive)"):
         shown = table.rename(columns={"break": "last value before the split", "first_after": "first value after"})
         st.dataframe(theme.styled(shown, {"mean_before": "{:.3g}", "mean_after": "{:.3g}"}),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, use_container_width=True, column_config=theme.column_help(shown))
         st.download_button("Download (CSV)", table.to_csv(index=False).encode(), "regime_shift_changepoints.csv", "text/csv",
                            key="regime_shift_download")

@@ -59,7 +59,8 @@ def render(out: Path, state: dict) -> None:
     st.write("Does each series keep the same mean and spread over time, or does it drift? " + summary(results))
     t = table(results, p["response_label"], p["response_unit"])
     st.dataframe(theme.styled(t).map(lambda v: f"background-color: {COLORS[v]}" if v in COLORS else "", subset=["verdict"]),
-                 hide_index=True, use_container_width=True, column_config={"verdict": st.column_config.TextColumn(width="large")})
+                 hide_index=True, use_container_width=True,
+                 column_config=theme.column_help(t) | {"verdict": st.column_config.TextColumn(width="large")})
     st.caption("Each series is tested on its longest run of consecutive months with a value (the period in the table). "
                "A series is called stationary when ADF rejects a unit root (p < 0.05) and KPSS does not reject stationarity "
                "(p > 0.05); non-stationary when both say the opposite; uncertain when they disagree. A non-stationary series "
