@@ -271,8 +271,8 @@ class ResponseSpec(BaseModel):
         "with natural seawater of the site (the pH of the site is then the pH of the assays); absent: not declared.")
     split_date_basis: Literal["estimated_from_this_series", "external"] | None = Field(
         default=None, description="How the split date was chosen: estimated from this same series (the before/after p values "
-        "are then optimistic, because the date was chosen where the two sides differ most) or external to these data (an event "
-        "known beforehand). Absent: the outputs say it is not declared.")
+        "are then optimistic, because the date was chosen where the two sides differ most) or external to these data (fixed "
+        "without looking at them, such as an event known beforehand). Absent: the outputs say it is not declared.")
 
     @field_validator("split_date")
     @classmethod

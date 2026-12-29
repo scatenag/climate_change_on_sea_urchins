@@ -291,6 +291,7 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
                            "driver_diff_acf1": mhw_analysis.lag1_autocorrelation(frame[DRIVER]),
                            "response_label": response.label, "response_unit": response.unit,
                            "adverse_direction": response.adverse_direction,
+                           "split_date": response.split_date, "split_date_basis": response.split_date_basis,
                            "imputation_declared": None if response.imputation is None else response.imputation.model_dump(),
                            "climatology_baseline": [spec.mhw_climatology.baseline_start_year, spec.mhw_climatology.baseline_end_year],
                            "heatwave_year": dict(zip(("year_start_month", "year_start_basis"), study_run.year_start))},
