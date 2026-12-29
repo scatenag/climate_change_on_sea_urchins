@@ -211,10 +211,10 @@ def test_the_first_hint_says_the_optional_fields_can_stay_empty_and_when_the_dow
 
 
 def test_the_guided_example_says_so_when_this_server_cannot_download():
-    at = _app().run()                                     # acquisition_available is False in these tests
-    _button(at, landing.TRY_BUTTON).click().run()
-    _button(at, app_entry.DELETE_BUTTON).click().run()     # back to step 1, still in the guided example
-    _button(at, app_entry.CONFIRM_DELETE).click().run()
+    at = _app()                                           # acquisition_available is False in these tests
+    at.session_state[app_entry.CHOICE_KEY] = app_entry.OWN  # the own-data way with the guided example on
+    at.session_state[own_data.TOUR_KEY] = True
+    at.run()
     assert own_data.tour_hint(("current", "todo", "todo"), download_available=False) in _texts(at)
 
 

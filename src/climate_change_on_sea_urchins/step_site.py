@@ -55,8 +55,8 @@ VARIABLES_KEY = "s1_variables"
 MAP_KEY = "s1_map"
 MAP_ZOOM = 9                        # with a point: close enough to see the box of BBOX_DELTA degrees, and the coast
 REGION_ZOOM = 4                     # with no point: a sea at a time, not the world (a click at world zoom lands anywhere, on land too)
-DEFAULT_SEA = (38.0, 15.0)          # where the map opens with no point: the central Mediterranean, where the products are finer
-PIN_NOTE = "Check that the pin is on the sea; a land point is refused at the download"
+DEFAULT_SEA = (36.5, 18.0)          # where the map opens with no point: the Ionian Sea, the middle of the finer Mediterranean products
+PIN_NOTE = "Check that the pin is on the sea: a point on land with no sea cell in its box is refused at the download"
 PROPOSED_KEY = "s1_bl_proposed"     # the baseline last proposed: the fields follow the point while they still hold it
 NRT_NOTE = ("Each series is the product's reprocessed (multiyear) series, up to its last month; the near-real-time continuation "
             "(analysis-forecast) is not used.")

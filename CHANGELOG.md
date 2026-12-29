@@ -37,16 +37,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the real environment off Livorno, with the test series already chosen in step 2; then *Use my own data* (the three steps with
   a download, which needs an account) and a smaller button for the synthetic demo. *Take the guided example*, which led
   someone without an account to the form of the credentials, is merged into *Try it now*; no way in without an account opens on
-  that form. The hint of the guided example is drawn inside the step to do, just above the button it names (step 2 above the
-  choice when the test series is not chosen; once all is done, above the result of step 3), and moves with the steps in the
-  same run (`tour.py`). The main button of each step is primary: *Download the sea-surface temperature*, *Generate the test
+  that form, and *Delete my data* after a demo goes back to the landing page. The hint of the guided example is drawn inside the step to do, just above the button it names (step 2 above the
+  choice when the test series is not chosen, and then it says what to do with the choice made; once all is done, above the
+  result of step 3), says what the analysis is doing while it runs, and moves with the steps in the same run (`tour.py`). The main button of each step is primary: *Download the sea-surface temperature*, *Generate the test
   series*, *Check the file and build the study*, *Run the analysis*. The "How it works" drawing is narrow and stacked, its text
-  11 px or more on a 400 px screen; a second drawing shows the kind of chart step 3 gives, labelled "Illustration — not a
-  result", with no number. The glossary's definitions are tooltips on the headers of the result tables and on the panels'
-  metrics whose labels it explains (`glossary.LABEL_TERMS`; fixed text only, never the response's label). The provenance table
+  11 px or more in the width a 400 px screen leaves; a second drawing, across the page, shows the kind of chart step 3 gives,
+  labelled "Illustration — not a result", with no number. The glossary's definitions are tooltips on the headers of the result tables and on the panels'
+  metrics whose labels it explains (`glossary.LABEL_TERMS`; fixed text only, never the response's label; the lag of the
+  superposed epochs gets that analysis's definition, months from the heatwave's peak). The provenance table
   of the Data section and the Granger table of the heatwave lags are drawn as tables that wrap. The map of step 1 opens on the
-  central Mediterranean at a regional zoom (on the pin once there is one), and with a pin it says to check that the pin is on
-  the sea, since a point on land is refused at the download.
+  Ionian Sea at a regional zoom (on the pin once there is one), and with a pin it says to check that the pin is on the sea: a
+  point on land with no sea cell in its box is refused at the download.
 
 ### Fixed
 

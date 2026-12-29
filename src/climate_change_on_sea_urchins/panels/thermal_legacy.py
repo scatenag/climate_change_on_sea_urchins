@@ -176,7 +176,7 @@ def render(out: Path, state: dict) -> None:
     st.write("Does the heat the site accumulated over the months before each measurement go with the response, once both "
              "are freed of their shared trend in time? " + sentence(summary))
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Threshold", f"{summary['threshold_C']:.1f} °C", help=glossary.help_for("Threshold"))
+    c1.metric("Threshold", f"{summary['threshold_C']:.1f} °C", help="The stress threshold above which the heat is accumulated. " + glossary.definition("Thermal dose"))
     c2.metric("Windows tested", len(summary["windows_tested"]))
     c3.metric("Both tests agree", len(categories(summary)[ROBUST]))
     c4.metric("Years above the threshold", len(summary["years_above_threshold"]))

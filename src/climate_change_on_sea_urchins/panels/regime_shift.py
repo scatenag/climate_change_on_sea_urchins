@@ -15,7 +15,6 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from ..study_frames import heatwave_year, year_label
-from .. import glossary
 from . import theme
 
 SECTION = "Regime shift"
@@ -191,7 +190,7 @@ def render(out: Path, state: dict) -> None:
     metrics = headline_metrics(summary, break_distance(response, heat, start))
     if metrics:
         for c, (name, value) in zip(st.columns(len(metrics)), metrics):
-            c.metric(name, value, help=glossary.help_for(name))
+            c.metric(name, value)
     distance = distance_sentence(response, heat, label, start)
     if distance:
         st.markdown(distance)

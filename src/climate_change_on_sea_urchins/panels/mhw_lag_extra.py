@@ -13,6 +13,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from ..study_frames import adverse_sign
+from .. import glossary
 from . import theme
 
 SECTION = "Heatwaves and response"
@@ -168,7 +169,7 @@ def render(out: Path, state: dict) -> None:
                "more than one event), so the events are not independent; the composite describes, it is not a model of the "
                "response.")
     with st.expander("Data of the chart"):
-        theme.dataframe(sea)
+        theme.dataframe(sea, column_config={"lag": st.column_config.Column(help=glossary.definition("Superposed epoch analysis"))})
         st.download_button("Download CSV", sea.to_csv(index=False), "sea_results.csv", "text/csv", key="mhw_lag_extra_sea_csv")
 
     st.markdown("##### After the event: does the response depend on how strong it was?")

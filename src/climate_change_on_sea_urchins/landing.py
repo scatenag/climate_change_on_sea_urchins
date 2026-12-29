@@ -63,7 +63,7 @@ def _path(points, x0, y0, width, height, lo, hi) -> str:
     return "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in xy)
 
 
-SVG_WIDTH = 480          # the width of the drawings' viewBox: with text of 14 or more, 11 px or more on a 400 px screen
+SVG_WIDTH = 480          # the width of the drawings' viewBox: with text of 15 or more, 11 px or more in the ~360 px a phone leaves
 
 
 def how_it_works_svg() -> str:
@@ -82,9 +82,9 @@ def how_it_works_svg() -> str:
         'style="max-width:600px;font-family:sans-serif">'
         f'<rect x="0" y="0" width="{SVG_WIDTH}" height="340" rx="14" fill="white" stroke="#dee2e6"/>'
         f'<text x="20" y="30" font-size="18" font-weight="600" fill="{theme.HEAT_DARK}">Environment</text>'
-        f'<text x="20" y="50" font-size="14" fill="#495057">sea temperature, heatwaves, pH, O₂…</text>'
+        f'<text x="20" y="50" font-size="15" fill="#495057">sea temperature, heatwaves, pH, O₂…</text>'
         f'<rect x="{xp - 16:.1f}" y="62" width="32" height="84" rx="6" fill="{theme.HEAT}" opacity="0.15"/>'
-        f'<text x="{xp + 20:.1f}" y="76" font-size="14" fill="{theme.HEAT_DARK}">heatwave</text>'
+        f'<text x="{xp + 20:.1f}" y="76" font-size="15" fill="{theme.HEAT_DARK}">heatwave</text>'
         f'<path d="{t_path}" fill="none" stroke="{theme.HEAT}" stroke-width="3" stroke-linecap="round"/>'
         f'<line x1="{xp:.1f}" y1="148" x2="{xp:.1f}" y2="306" stroke="#6c757d" stroke-dasharray="4 4"/>'
         f'<line x1="{xr:.1f}" y1="170" x2="{xr:.1f}" y2="306" stroke="#6c757d" stroke-dasharray="4 4"/>'
@@ -92,9 +92,9 @@ def how_it_works_svg() -> str:
         f'<polygon points="{xr - 2:.1f},174 {xr - 12:.1f},168 {xr - 12:.1f},180" fill="{theme.DEEP}"/>'
         f'<text x="{xr + 8:.1f}" y="179" font-size="15" font-weight="600" fill="{theme.DEEP}">delay (lag)</text>'
         f'<text x="20" y="206" font-size="18" font-weight="600" fill="{theme.RESPONSE_DARK}">Response</text>'
-        f'<text x="20" y="226" font-size="14" fill="#495057">what you measured</text>'
+        f'<text x="20" y="226" font-size="15" fill="#495057">what you measured</text>'
         f'<path d="{r_path}" fill="none" stroke="{theme.RESPONSE}" stroke-width="3" stroke-linecap="round"/>'
-        f'<text x="{x0 + w:.1f}" y="328" font-size="14" text-anchor="end" fill="#6c757d">time (months) →</text>'
+        f'<text x="{x0 + w:.1f}" y="328" font-size="15" text-anchor="end" fill="#6c757d">time (months) →</text>'
         '</svg>'
     )
 
@@ -125,15 +125,15 @@ def what_you_get_svg() -> str:
         'test series and marked as passing the correction" style="max-width:600px;font-family:sans-serif">'
         f'<rect x="0" y="0" width="{SVG_WIDTH}" height="300" rx="14" fill="white" stroke="#dee2e6" stroke-dasharray="6 4"/>'
         f'<text x="20" y="28" font-size="16" font-weight="600" fill="#495057">{ILLUSTRATION_LABEL}</text>'
-        '<text x="20" y="48" font-size="14" fill="#495057">the first chart of the results: the correlation, lag by lag</text>'
+        '<text x="20" y="48" font-size="15" fill="#495057">the first chart of the results, lag by lag</text>'
         f'<line x1="{xs:.1f}" y1="64" x2="{xs:.1f}" y2="{low + 4:.1f}" stroke="{theme.DEEP}" stroke-width="2" stroke-dasharray="6 4"/>'
-        f'<text x="{xs + 10:.1f}" y="76" font-size="14" fill="{theme.DEEP}">the lag put into a test series</text>'
+        f'<text x="{xs + 10:.1f}" y="76" font-size="15" fill="{theme.DEEP}">the lag put into a test series</text>'
         f'<line x1="{x0 - 8}" y1="{zero}" x2="{x0 + 12 * step + bar + 8}" y2="{zero}" stroke="#6c757d" stroke-width="1"/>'
         + "".join(parts) +
         f'<text x="{xs:.1f}" y="{low + 20:.1f}" font-size="16" text-anchor="middle" fill="{theme.PASS}">{theme.STAR}</text>'
-        f'<text x="{x0 + 12 * step + bar:.1f}" y="262" font-size="14" text-anchor="end" fill="#6c757d">lag (months) →</text>'
-        f'<text x="20" y="288" font-size="14" fill="{theme.PASS}">{theme.STAR} passes the correction</text>'
-        f'<text x="250" y="288" font-size="14" fill="#495057">grey: does not pass</text>'
+        f'<text x="{x0 + 12 * step + bar:.1f}" y="262" font-size="15" text-anchor="end" fill="#6c757d">lag (months) →</text>'
+        f'<text x="20" y="288" font-size="15" fill="{theme.PASS}">{theme.STAR} passes the correction</text>'
+        f'<text x="250" y="288" font-size="15" fill="#495057">grey: does not pass</text>'
         '</svg>'
     )
 
@@ -204,9 +204,9 @@ def render(on_choose, own: str, case: str, on_try, on_demo) -> None:
             "- **Every other analysis your data allow**, in sections, with charts you can download as images; for each one that "
             "does not run, the reason.\n"
             "- **The study file** (`study.yaml`), so the same analysis can be run again.")
-        st.markdown(what_you_get_svg(), unsafe_allow_html=True)
-        st.caption("Drawn by hand to show the kind of chart step 3 gives, not computed from any data. With a test series, the "
-                   "dashed line marks the lag that was put in; whether a bar passes the correction depends on your data.")
+    st.markdown(what_you_get_svg(), unsafe_allow_html=True)            # the whole width: in a half column its text would be small
+    st.caption("Drawn by hand to show the kind of chart step 3 gives, not computed from any data. With a test series, the "
+               "dashed line marks the lag that was put in; whether a bar passes the correction depends on your data.")
     st.markdown("#### The sections of the results")
     st.caption("An analysis runs only when your data allow it; the results page says which ones ran, how many tests each made, "
                "and why the others did not.")

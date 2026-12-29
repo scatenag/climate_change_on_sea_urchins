@@ -27,7 +27,6 @@ CONTEXT_KEY = "ccsu_ctx"
 CHOICE_KEY = "ccsu_choice"
 KEEP_KEYS = {CONTEXT_KEY, CHOICE_KEY}
 RICCI, OWN = "sea-urchin", "own-data"
-SOURCE_KEY = "s2_source"                 # the key of step 2's choice of the response series (step_response.render)
 
 SESSIONS_ROOT = Path(tempfile.gettempdir()) / "ccsu-sessions"
 ALIVE_FILE = ".alive"
@@ -112,7 +111,7 @@ def _start_try() -> None:
     series chosen in step 2."""
     _start_tour()
     demo_real.start(st.session_state[CONTEXT_KEY])
-    st.session_state[SOURCE_KEY] = step_response.SOURCE_TEST
+    st.session_state[step_response.SOURCE_KEY] = step_response.SOURCE_TEST
 
 
 def _change_choice() -> None:
@@ -146,11 +145,17 @@ def _cancel_delete() -> None:
 
 
 def _delete_my_data() -> None:
+    """Delete the session's files. After a demo, back to the landing page: the steps of the own-data way would open on the form of
+    the credentials, and a demo needs no account."""
     st.session_state[CONFIRM_KEY] = False
     ctx = st.session_state[CONTEXT_KEY]
+    was_demo = demo.is_demo(ctx) or demo_real.is_real(ctx)
     step_run.stop(ctx)
     shutil.rmtree(ctx.workdir, ignore_errors=True)
     st.session_state[CONTEXT_KEY] = SessionContext.new()
+    if was_demo:
+        st.session_state[CHOICE_KEY] = None
+        st.session_state[own_data.TOUR_KEY] = False
 
 
 def delete_control() -> None:

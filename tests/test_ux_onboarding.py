@@ -16,7 +16,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from climate_change_on_sea_urchins import (app_entry, catalog, chrome, demo, demo_real, glossary, landing, own_data, panels,
-                                           step_response, step_run, step_site)
+                                           step_response, step_run, step_site, tour)
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "src" / "climate_change_on_sea_urchins"
@@ -173,6 +173,7 @@ def test_the_hint_of_step_2_is_inside_the_step_just_above_its_button(isolated):
     assert step2 < next(k for k, (kind, what) in enumerate(order) if what == hints[0])        # inside step 2, not at the top
     assert _between(order, hints[0], GENERATE) == [("button", own_data.END_TOUR_BUTTON)]
     assert f"*{GENERATE}*" in hints[0]
+    assert tour.SLOTS_KEY not in at.session_state.filtered_state                          # the places were for that run only
 
 
 def test_after_generating_the_hint_moves_above_run_with_no_stale_hint(isolated):
@@ -196,6 +197,18 @@ def test_with_the_upload_chosen_the_hint_stays_in_step_2_above_the_choice(isolat
     radio = next(k for k, (kind, what) in enumerate(order) if kind == "radio" and what == SOURCE)
     step2 = next(k for k, (kind, what) in enumerate(order) if kind == "subheader" and chrome.STEPS[1][1] in what)
     assert step2 < i < radio
+    assert hint == own_data.tour_hint(("done", "current", "todo"), is_real=True, source=step_response.SOURCE_UPLOAD)
+    assert f"*{CHECK}*" in hint and f"*{GENERATE}*" not in hint                          # it names what the page shows
+
+
+def test_the_hint_of_step_2_says_what_to_do_with_each_choice_and_that_of_step_3_follows_the_run():
+    status = ("done", "current", "todo")
+    test, upload, none = (own_data.tour_hint(status, source=s) for s in (step_response.SOURCE_TEST, step_response.SOURCE_UPLOAD, None))
+    assert f"*{GENERATE}*" in test and f"*{CHECK}*" in upload and f"Choose *{step_response.SOURCE_TEST}*" in none
+    assert f"*{GENERATE}*" not in none and f"*{CHECK}*" not in none
+    three = {r: own_data.tour_hint(("done", "done", "current"), run=r) for r in ("none", "running", "failed", "interrupted")}
+    assert f"*{RUN}*" in three["none"] and "is running" in three["running"] and "*Run" not in three["running"]
+    assert f"*{RUN} again*" in three["failed"] and f"*{RUN} again*" in three["interrupted"]
 
 
 def test_the_guided_example_can_be_ended_and_changing_the_choice_ends_it(isolated):
@@ -208,10 +221,24 @@ def test_the_guided_example_can_be_ended_and_changing_the_choice_ends_it(isolate
     assert not _hints(at)
 
 
-def test_after_deleting_the_data_the_hint_of_step_1_is_at_its_top(isolated):
-    at = _try_now()
+@pytest.mark.parametrize("label", [landing.TRY_BUTTON, landing.DEMO_BUTTON])
+def test_deleting_the_data_of_a_demo_goes_back_to_the_landing_not_to_the_credentials(monkeypatch, tmp_path, label):
+    _downloading(monkeypatch, tmp_path)
+    at = _app().run()
+    _button(at, label).click().run()
     _button(at, app_entry.DELETE_BUTTON).click().run()
     _button(at, app_entry.CONFIRM_DELETE).click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state[app_entry.CHOICE_KEY] is None and not at.session_state[own_data.TOUR_KEY]
+    assert [b for b in at.button if b.label == landing.TRY_BUTTON]
+    assert not [t for t in at.text_input if "Copernicus" in t.label] and not _hints(at)
+
+
+def test_the_hint_of_step_1_is_at_its_top(isolated):
+    at = _app()
+    at.session_state[app_entry.CHOICE_KEY] = app_entry.OWN             # the own-data way with the guided example on
+    at.session_state[own_data.TOUR_KEY] = True
+    at.run()
     assert not at.exception, [e.value for e in at.exception]
     hint = own_data.tour_hint(("current", "todo", "todo"), download_available=False)
     assert _hints(at) == [hint]
@@ -220,15 +247,17 @@ def test_after_deleting_the_data_the_hint_of_step_1_is_at_its_top(isolated):
     assert step1 < next(k for k, (_, what) in enumerate(order) if what == hint) < order.index(("button", step_site.DEMO_BUTTON))
 
 
-def test_the_main_button_of_each_step_is_primary():
-    sources = {m: (PKG / f"{m}.py").read_text() for m in ("step_site", "step_response", "step_run")}
-    for module, call in (("step_response", f'st.button("{GENERATE}", type="primary")'),
-                         ("step_response", f'st.button("{CHECK}", type="primary")'),
-                         ("step_run", 'st.button(label, key="s3_run", type="primary")'),
-                         ("step_site", f'st.form_submit_button("{DOWNLOAD}", on_click=_on_submit, args=(ctx,), type="primary")')):
-        assert call in sources[module], call
-    for module, source in sources.items():                    # a step marks the place of its hint
-        assert "tour.slot(" in source, module
+def test_the_main_button_of_each_step_is_primary(monkeypatch, tmp_path):
+    _downloading(monkeypatch, tmp_path)
+    at = _app().run()
+    _button(at, landing.OWN_BUTTON).click().run()
+    assert _button(at, DOWNLOAD).proto.type == "primary"                                  # the button of the form, step 1
+    at = _try_now()
+    assert _button(at, GENERATE).proto.type == "primary"
+    _button(at, GENERATE).click().run()
+    assert _button(at, RUN).proto.type == "primary"
+    # the upload's button shows only with a file, which streamlit.testing cannot upload: read from the source
+    assert f'st.button("{CHECK}", type="primary")' in (PKG / "step_response.py").read_text()
 
 
 def test_the_hint_goes_to_the_step_to_do_or_under_the_progress(isolated):
@@ -258,7 +287,7 @@ def _svg_sizes(svg: str) -> tuple[float, list[float]]:
 def test_the_text_of_each_drawing_is_readable_on_a_400_px_screen(name):
     svg = getattr(landing, name)()
     width, sizes = _svg_sizes(svg)
-    assert sizes and min(sizes) * 400 / width >= 11, (width, min(sizes))                 # 11 px or more at 400 px wide
+    assert sizes and min(sizes) * 360 / width >= 11, (width, min(sizes))   # 11 px or more in the ~360 px a 400 px phone leaves
     assert 'width="100%"' in svg and svg.startswith("<svg") and svg.endswith("</svg>")
     assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", svg) and "<script" not in svg and "href" not in svg
 
@@ -286,6 +315,16 @@ def test_the_landing_shows_both_drawings(isolated):
     at = _app().run()
     shown = [m.value for m in at.markdown]
     assert landing.how_it_works_svg() in shown and landing.what_you_get_svg() in shown
+
+    def in_column(node, inside=False):
+        for key in sorted(node.children):
+            child = node.children[key]
+            here = inside or getattr(child, "type", "") == "column"
+            if getattr(child, "type", "") == "markdown" and child.value in (landing.how_it_works_svg(), landing.what_you_get_svg()):
+                yield here
+            if hasattr(child, "children"):
+                yield from in_column(child, here)
+    assert list(in_column(at.main)) == [False, False]                                     # the whole width, not half of it
 
 
 # --- B6: the words of the glossary where they are used ----------------------------------------------------------------
@@ -356,7 +395,8 @@ def drawn_panels(tried):
 
 
 def test_the_panels_explain_their_metrics_and_columns_with_the_glossary(drawn_panels):
-    metrics = columns = 0
+    metrics = columns = overridden = 0
+    definitions = {d for _, d in glossary.TERMS}
     for i, at in drawn_panels.items():
         for m in at.metric:
             if m.label in glossary.LABEL_TERMS:
@@ -366,9 +406,10 @@ def test_the_panels_explain_their_metrics_and_columns_with_the_glossary(drawn_pa
             helps = _column_help(d)
             for c in d.value.columns:
                 if c in glossary.LABEL_TERMS:
-                    assert helps.get(c) == glossary.help_for(c), (i, c)
+                    assert helps.get(c) in definitions, (i, c)           # its word's, or a closer one the panel gives
+                    overridden += helps[c] != glossary.help_for(c)
                     columns += 1
-    assert metrics >= 5 and columns >= 10, (metrics, columns)
+    assert metrics >= 5 and columns >= 10 and overridden < columns / 4, (metrics, columns, overridden)
 
 
 def test_no_tooltip_of_the_panels_holds_the_response_label(tried, tmp_path):
@@ -394,7 +435,7 @@ def test_no_tooltip_of_the_panels_holds_the_response_label(tried, tmp_path):
 def test_every_scrolling_table_of_the_panels_gets_the_glossary_tooltips():
     for f in sorted((PKG / "panels").glob("*.py")):
         for call in re.findall(r"st\.dataframe\((?:[^()]|\([^()]*(?:\([^()]*\)[^()]*)*\))*\)", f.read_text()):
-            assert "column_config=" in call or (f.name == "theme.py" and "column_help(frame)" in f.read_text()), (f.name, call[:80])
+            assert "column_help(" in call or (f.name == "theme.py" and "column_help(frame)" in f.read_text()), (f.name, call[:80])
 
 
 # --- E5: long text wraps -----------------------------------------------------------------------------------------------
@@ -437,3 +478,8 @@ def test_with_a_pin_the_map_says_to_check_it_is_on_the_sea(monkeypatch, tmp_path
     marker = next(c for c in fake.calls[-1]["feature_group_to_add"]._children.values() if type(c).__name__ == "Marker")
     assert [t.text for t in marker._children.values() if type(t).__name__ == "Tooltip"] == [step_site.PIN_NOTE]
     assert "sea" in step_site.PIN_NOTE and "land" in step_site.PIN_NOTE and "refused at the download" in step_site.PIN_NOTE
+
+
+def test_the_lag_of_the_superposed_epochs_is_explained_as_months_from_the_peak(drawn_panels):
+    helps = [_column_help(d).get("lag") for d in drawn_panels["mhw_lag_extra"].dataframe if "mean_response" in d.value.columns]
+    assert helps == [glossary.definition("Superposed epoch analysis")]

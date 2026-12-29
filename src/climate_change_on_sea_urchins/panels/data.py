@@ -152,6 +152,7 @@ def render(out: Path, state) -> None:
             if table.empty:
                 st.caption("No download record: the environmental series were given as files.")
         if not table.empty:                           # the whole width, and the long cells wrap (a dataset, what a value is)
+            st.markdown("##### Each series and its source")
             st.table(table.set_index("series"))
             if not synthetic:                         # no grid cell behind synthetic data
                 st.caption(f"Monthly and daily means over the sea cells of the box around the site ({grid_words(run)}). Near "
