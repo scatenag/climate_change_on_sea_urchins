@@ -44,6 +44,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- M1.9, family F3 (ADR-0025, PROVISIONAL, the methodologist's decision of 27/12): in the generic engine the change point of the
+  annual heatwave series is significant when its Bonferroni p over the two metrics is below the study's α (`p_bonferroni < alpha`),
+  no longer when the raw bootstrap p is. The file says it (`correction`: "Bonferroni over the 2 metrics"); the raw p stays in the
+  file and in the sentence, which now gives both and whether the corrected one is below α. The chart, the table of test values and
+  the distance between the breaks of the regime-shift panel follow the flag as before. The engine still declares 2 tests; the two
+  metrics stay side by side, neither primary. Livorno's pipeline (`run()`) writes no flag and is unchanged (golden master).
 - **Which analyses enter the generic engine** (milestone M1, ADR-0023, decision of the project owner): only those that do not depend on
   the Livorno case; acceptance criterion 1 and the row of M1.9 are rewritten. Documents only: no code and no number changes.
 - **The verification of the monthly variables reads in two intervals** (milestone M1.8, ADR-0021). `scripts/verify_download.py` compares

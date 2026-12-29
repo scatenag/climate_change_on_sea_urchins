@@ -104,6 +104,9 @@ Scelte **PROVVISORIE** (M1-9-METODO §8, §9, §11, §14), da confermare:
   lasciati fuori (non coperti per intero dalla SST) sono detti nella didascalia. Con `analysis.annual.years` (il campo di F4)
   dichiarato, solo gli anni completi dentro quell'intervallo, detto nel file e nella didascalia. `regime_shift` non lo legge ancora
   (le sue serie annuali restano sugli anni completi).
+  **PROVVISORIO** (metodologo, 27/12): il flag `significant` usa il p di Bonferroni sulle due metriche (`p_bonferroni < α`,
+  `correction` nel file); il p grezzo resta nel file e nel testo. Il motore dichiara 2 test; le due metriche restano affiancate,
+  nessuna principale. La distanza fra le rotture di `regime_shift` legge lo stesso flag.
 - **regime_shift:** Pettitt **descrittivo** (R5): non tiene conto dell'autocorrelazione, e la misura della revisione su serie AR(1)
   senza rottura dà falsi positivi al 21% con φ = 0.3, al 39% con φ = 0.5, al 75% con φ = 0.7. Si scrive «la divisione dei ranghi più
   marcata è dopo …, p = … (descrittivo)»; nessun numero grande, nessuna linea di rottura, nessun «significativo»; BH sull'insieme resta
