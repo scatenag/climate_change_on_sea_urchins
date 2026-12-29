@@ -376,7 +376,8 @@ def test_the_cards_count_the_analyses_and_their_tests_from_analyses_json(demos):
             assert card["ran"] == sum(s["status"] == "runs" for s in here)
             assert card["off"] == sum(s["status"] == "not_applicable" for s in here)
             assert card["tests"] == sum(int(s.get("tests") or 0) for s in here if s["status"] == "runs")
-            assert [label for label, _ in card["lines"]] == [s["label"] for s in here if s["status"] == "runs"]
+            assert [label for label, _ in card["lines"]] == ([s["label"] for s in here if s["status"] == "runs"]
+                                                           + [s["label"] for s in here if panels.off_hint(s)])
 
 
 def _sections_app(out, states):
