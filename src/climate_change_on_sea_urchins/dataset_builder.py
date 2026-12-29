@@ -212,9 +212,11 @@ def build_dataset(*, sst: pd.DataFrame, response: pd.DataFrame, imputation, base
                    imputation=None if imputation is None else imputation.model_dump())
 
 
-def write_dataset(ds: Dataset, out_dir: str | Path, *, now: Callable[[], dt.datetime] | None = None) -> dict[str, Path]:
+def write_dataset(ds: Dataset, out_dir: str | Path, *, now: Callable[[], dt.datetime] | None = None,
+                  credit: str | None = None) -> dict[str, Path]:
     """Write the monthly table, the heatwave catalogue, the daily SST with its climatology and threshold, and a manifest
-    (coverage, declared choices, file hashes) into `out_dir`: nothing else."""
+    (coverage, declared choices, file hashes, and the credit the source of the data asks for when its manifest gives one) into
+    `out_dir`: nothing else."""
     now = now or (lambda: dt.datetime.now(dt.timezone.utc))
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -235,6 +237,8 @@ def write_dataset(ds: Dataset, out_dir: str | Path, *, now: Callable[[], dt.date
     manifest = {"format": 1, "kind": "dataset", "built_at": now().isoformat(),
                 "baseline": list(ds.baseline), "imputation": ds.imputation, "coverage": ds.coverage,
                 "files": files, "versions": {"climate_change_on_sea_urchins": version}}
+    if credit:
+        manifest["credit"] = credit
     mpath = out / "dataset.manifest.json"
     mpath.write_text(json.dumps(manifest, indent=2) + "\n")
     paths["manifest"] = mpath

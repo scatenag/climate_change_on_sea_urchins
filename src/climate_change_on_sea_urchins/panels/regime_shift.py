@@ -62,6 +62,16 @@ def distance_sentence(response: dict | None, heat: dict | None, label: str, star
     return when + order + " Nearness in time is not a test of cause."
 
 
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the distance between the breaks when the panel gives it, otherwise
+    its verdict; the splits are descriptive, nothing counted."""
+    summary = json.loads((out / "regime_shift_summary.json").read_text())
+    response, heat = qlr_breaks(out)
+    start = summary.get("year_start_month", 1)             # the year start the panel reads
+    return {"headline": distance_sentence(response, heat, summary["response_label"], start) or summary["verdict"], "passing": None,
+            "note": "descriptive: no correction for many tests"}
+
+
 def headline_metrics(summary: dict, distance: int | None) -> list[tuple[str, str]]:
     """The numbers shown big: the distance between two significant breaks of the tests that allow for autocorrelation, and
     the share of the index (not a test). A Pettitt split is descriptive and is never a metric."""

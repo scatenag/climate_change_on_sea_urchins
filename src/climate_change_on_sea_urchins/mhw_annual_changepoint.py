@@ -138,7 +138,7 @@ def run_in_study(run):
     other descriptors. Bootstrap draws from `analysis.breaks.bootstrap`, seed from `analysis.seed`. With
     `analysis.annual.years` declared, only the complete years within it. The years are heatwave years
     (`study_frames.heatwave_year_start`), each named by the year it starts in."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, year_label, year_note
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note, year_label, year_note
     alpha, declared = run.spec.analysis.alpha, run.spec.analysis.annual.years
     start, basis = run.year_start
     ann = annual_table(run.frames, start).set_index("year")
@@ -170,8 +170,8 @@ def run_in_study(run):
     (run.out / "mhw_annual_changepoint.json").write_text(json.dumps(summary, indent=2))
     notes = year_note(run)
     if missing:
-        notes.append(f"{len(missing)} year(s) inside {label} are not complete and are left out: "
-                     f"{', '.join(year_label(y, start) for y in missing)}")
+        notes.append(Note(f"{len(missing)} year(s) inside {label} are not complete and are left out: "
+                     f"{', '.join(year_label(y, start) for y in missing)}", "data"))
     return AnalysisOutcome(files=["mhw_annual_changepoint.json"], tests=len(variants), notes=notes)
 
 

@@ -35,7 +35,7 @@ import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 
 from .common import load_data, default_results_dir, RESPONSE_COL, default_response_spec
-from .study_frames import AnalysisNotApplicable, AnalysisOutcome
+from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note
 
 LAG_MIN, LAG_MAX = -6, 12
 N_BOOT = 999
@@ -455,16 +455,16 @@ def run_in_study(run):
     (run.out / "mixed_effects_summary.json").write_text(json.dumps(summary, indent=2))
     notes = []
     if info["lags_tested"] < len(lags):
-        notes.append(f"superposed epochs: {info['lags_tested']} of {len(lags)} lags tested; the others have fewer than "
-                     f"{MIN_EVENTS_PER_LAG} events with a measurement")
+        notes.append(Note(f"superposed epochs: {info['lags_tested']} of {len(lags)} lags tested; the others have fewer than "
+                          f"{MIN_EVENTS_PER_LAG} events with a measurement", "data"))
     if info["shared_measurements"]:
-        notes.append(f"superposed epochs: {info['shared_measurements']} measurements fall in the window of more than one event "
-                     "(events close in time are not independent)")
+        notes.append(Note(f"superposed epochs: {info['shared_measurements']} measurements fall in the window of more than one event "
+                          "(events close in time are not independent)", "assumption"))
     if predictions is None:
-        notes.append(f"mixed-effects model not fitted: {summary['reason']}")
+        notes.append(Note(f"mixed-effects model not fitted: {summary['reason']}", "data"))
     elif summary["shared_measurements"]:
-        notes.append(f"mixed-effects model: {summary['shared_measurements']} measurements enter after more than one event "
-                     "(the model treats them as separate observations)")
+        notes.append(Note(f"mixed-effects model: {summary['shared_measurements']} measurements enter after more than one event "
+                          "(the model treats them as separate observations)", "assumption"))
     tests = info["lags_tested"] + (len(TESTED_TERMS) if predictions is not None else 0)
     return AnalysisOutcome(files=files, tests=tests, notes=notes)
 

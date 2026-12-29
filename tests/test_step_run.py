@@ -17,7 +17,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from climate_change_on_sea_urchins import app_entry, known_truth, step_run, step_site
+from climate_change_on_sea_urchins import app_entry, known_truth, panels, step_run, step_site
 from test_step_response import (after_step1, _build, _csv, _ctx, _errors, _full_flow, _generate, _pick, _shown, _trials,  # noqa: F401
                                 _start_upload, _fill_answers)
 from test_step_site import _open  # noqa: F401
@@ -245,6 +245,8 @@ def test_changing_the_choice_or_deleting_the_data_stops_the_analysis(after_step1
     _run_button(at2).click().run()
     proc2 = _ctx(at2).data["run"]["proc"]
     next(b for b in at2.button if "Delete my data" in b.label).click().run()
+    assert proc2.poll() is None                                          # the first press only asks
+    next(b for b in at2.button if "Yes, delete my data" in b.label).click().run()
     assert proc2.poll() is not None
 
 
@@ -517,7 +519,7 @@ def test_the_result_page_lists_the_analyses_that_are_off_with_the_same_reasons_a
     for a in doc:
         row = by_label[a["label"]]
         assert row["state"] == step_run.STATE_WORDS[a["status"]]
-        assert row["why"] == "; ".join(a["reasons"])
+        assert row["why"] == "; ".join(panels.user_reason(r) for r in a["reasons"])
     assert table["analysis"].tolist() == [a["label"] for a in doc]                  # the order of the registry
     off = [a for a in doc if a["status"] == "not_applicable"]
     assert off and any("pH" in " ".join(a["reasons"]) for a in off)            # a study with the SST only has no pH

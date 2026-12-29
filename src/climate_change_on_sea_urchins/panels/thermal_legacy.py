@@ -15,7 +15,7 @@ from plotly.subplots import make_subplots
 
 from . import theme
 
-SECTION = "Regime shift"
+SECTION = "Heat dose"
 ROBUST, RANK_ONLY, OPPOSITE, NEITHER = "both tests", "rank test only", "significant, opposite direction", "neither"
 STATUS_COLORS = {ROBUST: theme.GOOD, RANK_ONLY: "#e9c46a", OPPOSITE: "#7b6fb0", NEITHER: theme.NEUTRAL}
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -34,9 +34,16 @@ def plain(text: str) -> str:
     return "".join("\\" + c if c in "\\`*_{}[]()<>#+-=.!|~$" else c for c in " ".join(text.split()))
 
 
+def categories(summary: dict) -> dict[str, list[int]]:
+    """The windows in the categories the analysis writes: both tests agree after the correction, the rank test only, significant in
+    the opposite direction, neither. The sentence, the colours and the card of the results at a glance all read them here."""
+    return {ROBUST: list(summary["windows_robust"]), RANK_ONLY: list(summary["windows_suggestive_rank_only"]),
+            OPPOSITE: list(summary["windows_opposite_direction"]), NEITHER: list(summary["windows_not_surviving"])}
+
+
 def status_of(summary: dict) -> dict[int, str]:
-    robust, rank = set(summary["windows_robust"]), set(summary["windows_suggestive_rank_only"])
-    opposite = set(summary["windows_opposite_direction"])
+    c = categories(summary)
+    robust, rank, opposite = set(c[ROBUST]), set(c[RANK_ONLY]), set(c[OPPOSITE])
 
     def one(w):
         return ROBUST if w in robust else RANK_ONLY if w in rank else OPPOSITE if w in opposite else NEITHER
@@ -61,11 +68,20 @@ def sentence(summary: dict) -> str:
     worse = "lower" if summary["adverse_direction"] == "decrease" else "higher"
     lead = (f"Heat dose above {threshold_text(summary)}. A window counts when more heat goes with a {worse} response "
             f"(the direction the study calls worse), beyond the shared trend in time. ")
-    opposite = summary["windows_opposite_direction"]
-    return (lead + f"Both tests agree after correcting for the windows: {_windows(summary['windows_robust'])}; "
-            f"rank test only: {_windows(summary['windows_suggestive_rank_only'])}; "
-            + (f"significant in the opposite direction, more heat with a better response: {_windows(opposite)}; " if opposite else "")
-            + f"neither: {_windows(summary['windows_not_surviving'])}.")
+    c = categories(summary)
+    return (lead + f"Both tests agree after correcting for the windows: {_windows(c[ROBUST])}; "
+            f"rank test only: {_windows(c[RANK_ONLY])}; "
+            + (f"significant in the opposite direction, more heat with a better response: {_windows(c[OPPOSITE])}; " if c[OPPOSITE] else "")
+            + f"neither: {_windows(c[NEITHER])}.")
+
+
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the panel's sentence, and the windows where both tests agree after the
+    correction (the rank test only, apart), from `categories`."""
+    summary = json.loads((out / "thermal_legacy_summary.json").read_text())
+    c = categories(summary)
+    return {"headline": sentence(summary), "passing": len(c[ROBUST]), "of": len(summary["windows_tested"]),
+            "label": "windows where both tests agree", "corrected": True, "note": f"rank test only: {len(c[RANK_ONLY])}"}
 
 
 def window_table(summary: dict) -> pd.DataFrame:
@@ -161,7 +177,7 @@ def render(out: Path, state: dict) -> None:
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Threshold", f"{summary['threshold_C']:.1f} °C")
     c2.metric("Windows tested", len(summary["windows_tested"]))
-    c3.metric("Both tests agree", len(summary["windows_robust"]))
+    c3.metric("Both tests agree", len(categories(summary)[ROBUST]))
     c4.metric("Years above the threshold", len(summary["years_above_threshold"]))
 
     st.markdown("##### The dose before each measurement, with the response")

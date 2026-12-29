@@ -260,7 +260,7 @@ def test_the_registry_says_the_rule_for_the_three_annual_analyses_and_the_southe
         note = by_id[i].note or ""
         assert "heatwave year" in note and "warmest month" in note and "First month of the year" in note, i
         assert "analysis.annual" not in note                       # the label of the app, not the path in the file
-    [_, south] = step_site.assumption_notes(-33.9, 18.4)
+    [south] = step_site.assumption_notes(-33.9, 18.4)                    # the copper note: in its panel (D4 of #109)
     assert all(f"“{by_id[i].label}”" in south for i in ("mhw_lag_annual", "mhw_annual_changepoint", "regime_shift"))
 
 
@@ -369,6 +369,35 @@ def test_the_southern_run_has_no_failed_analysis_and_its_panels_name_the_years_f
     assert f"every year from {study_frames.year_label(first, 7)} to {study_frames.year_label(last, 7)}" in text
     assert "A year runs from July to June" in text
     assert f"Complete years only ({study_frames.year_label(first, 7)} to " in text
+
+
+def test_on_a_southern_site_the_cards_and_the_panels_name_the_same_years_from_july(south):
+    # The results at a glance read the year start the panel reads: the same July-June labels on the card as in the panel.
+    import re
+    from streamlit.testing.v1 import AppTest
+    from climate_change_on_sea_urchins import panels
+    from climate_change_on_sea_urchins.panels import glance
+    script = (f"from pathlib import Path\nimport json\nfrom climate_change_on_sea_urchins import panels\n"
+              f"out = Path({str(south)!r})\nstates = json.loads((out / 'analyses.json').read_text())['analyses']\n"
+              f"panels.render_sections(out, states)\n")
+    at = AppTest.from_string(script, default_timeout=120).run()
+    text = []
+    for section in at.radio[0].options:
+        at.radio[0].set_value(section).run()
+        text += [str(m.value) for m in (*at.markdown, *at.caption, *at.info, *at.warning)]
+    text = " ".join(text)
+    labelled = []
+    for analysis_id in ("mhw_annual_changepoint", "mhw_lag_annual", "regime_shift"):
+        g = panels.glance_of(analysis_id, south)
+        assert not g.get("error") and g["headline"] in text, analysis_id         # the card's sentence is the panel's
+        labelled += [analysis_id] * bool(re.search(r"\b\d{4}–\d{2}\b", g["headline"]))
+    assert {"mhw_annual_changepoint", "mhw_lag_annual"} <= set(labelled), labelled
+    states = json.loads((south / "analyses.json").read_text())["analyses"]
+    grouped = panels.by_section(states)
+    for name in reversed(panels.DATA_PANELS):
+        grouped[panels.panel(name).SECTION].insert(0, {"id": name})
+    for card in glance.section_cards(south, grouped):
+        assert not card["headline"] or card["headline"] in text, card["section"]
 
 
 # --- the seasonal null of the superposed epoch analysis, by heatwave year ---------------------------------------------------

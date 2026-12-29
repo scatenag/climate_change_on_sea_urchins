@@ -44,6 +44,12 @@ def summary_sentence(s: dict) -> str:
             f"\u201c{s['most_adverse_at_the_end']}\u201d.")
 
 
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: its sentence; a projection, not a test."""
+    return {"headline": summary_sentence(json.loads((out / "forecast_summary.json").read_text())), "passing": None,
+            "note": "not counted: a projection under scenarios, not a test"}
+
+
 def skill_sentence(s: dict) -> tuple[str, bool]:
     """The check of skill in words, and whether it must be read as a warning (no better than the monthly averages)."""
     k, label = s["skill"], s["response_label"]

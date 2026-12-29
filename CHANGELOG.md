@@ -64,6 +64,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The results come first in the generic app** (the UX review of 27/12 and its independent review; layout and flow only, no
+  number of an analysis changes). A step that is done folds into one line made from its values (site, years, series, heatwaves or
+  that their detection failed; the test series or the measured months), with its content under *Show details*; the line says how
+  many warnings the step holds and the step opens when it has one (baseline, later start, assumptions at the point, a series step 3
+  cannot test, values that look like codes for "missing"); the known issues of the real-data copy are marked on the line ("⚠ 3
+  known data issues") without opening the step, and the Data section of the results says them. The results open with *Results at a
+  glance*: one card per section with the analyses that ran and are off, the tests performed, and for each analysis what its own
+  panel counts, read from the panel's `glance()` so that card and panel agree (for the lag analysis, only the lags of the response;
+  for the heat dose, the windows where both tests agree; the exploratory annual analysis said so and counted only for the pair its
+  sentence speaks of; descriptive analyses and those with one test say why nothing is counted), with the first headline of the
+  section whole; an error of a panel stays on its card. In a section of several analyses each one folds under its name and what its
+  card says, the first open. Thermal dose and copper speciation have sections of their own ("Heat dose", "Chemistry"), also in the
+  advanced options. Each note an analysis writes now has a kind declared where it is written (`analyses.json` `note_kinds`; the
+  registry's `note_kind`): what the data did not allow, what the analysis assumes and what is exploratory are shown with the panel,
+  the provenance and the choice fixed in this version are under *Technical notes*; the table of all analyses keeps its note
+  column. The forecast that is off says how to turn it on. A demo is said once under the header and again above its results; the
+  real-data demo shows one line per series, its known issues under one warning-coloured label, the datasets, scripts and study file
+  under *Where the copy comes from*; the dataset manifest of the copy carries its credit. The copper speciation's assumption is said
+  in its panel, no longer at step 1. The page names no internal document. While the analysis runs the page lists its steps; when it
+  ends the page goes to the result (where the installed Streamlit allows the script). *Download all results (ZIP)*, built when
+  pressed and named after the study and the day (run and study folders, the session path hidden, nothing named like a
+  credential); *Delete my data* asks first.
 - M1.9, family F3 (ADR-0025, PROVISIONAL, the methodologist's decision of 27/12): in the generic engine the change point of the
   annual heatwave series is significant when its Bonferroni p over the two metrics is below the study's α (`p_bonferroni < alpha`),
   no longer when the raw bootstrap p is. The file says it (`correction`: "Bonferroni over the 2 metrics"); the raw p stays in the

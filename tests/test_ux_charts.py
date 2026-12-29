@@ -166,7 +166,7 @@ def test_a_lag_not_tested_says_the_reason_of_run_json_and_falls_back_without_one
 
 def test_the_running_message_says_running_once():
     for step in ("analysis:stationarity", "correlate", None):
-        assert f"Running: {step_run.step_label(step)}".lower().count("running") == 1, step
+        assert f"Running: {step_run.step_words(step)}".lower().count("running") == 1, step
 
 
 def test_a_found_lag_is_said_without_repeating_its_number():

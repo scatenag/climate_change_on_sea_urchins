@@ -475,9 +475,9 @@ DRIVER_LABEL = "monthly peak heatwave intensity (°C above the heatwave threshol
 MIN_EVENTS = 5              # fewer heatwaves: a correlation would measure a handful of months
 MIN_DRIVER_SHARE = 0.10     # share of the months with a heatwave value above 0
 MIN_PAIRS = 10              # a lag with fewer pairs is not tested (the rule of ccf_at_lags)
+# Measured in docs/adr/0000-decisioni-rimandate.md (item 10) and issue #9; the text is shown to the user, so it names neither.
 PREWHITENING_REASON = ("not performed in the generic engine: the ARIMA order chosen for the driver, and so the ranks of the "
-                       "residuals, are not reproducible across machines (docs/adr/0000 item 10, issue #9); the first "
-                       "differences are the detrended result")
+                       "residuals, are not reproducible across machines; the first differences are the detrended result")
 
 
 def heatwave_minimums(full: pd.DataFrame, events: pd.DataFrame) -> dict:
@@ -631,7 +631,7 @@ def run_in_study(run):
     - the ARIMA pre-whitened correlation is not performed (PREWHITENING_REASON).
     What ran and why a part did not is in `mhw_analysis_summary.json`."""
     from .run_study import consecutive_real_difference
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, longest_contiguous_run
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, Note, longest_contiguous_run
     f, L = run.frames, run.spec.analysis.max_lag_months
     sign, alpha = run.adverse_sign, run.spec.analysis.alpha
     full = f.full.sort_values("Datetime").reset_index(drop=True)
@@ -748,7 +748,7 @@ def run_in_study(run):
         notes.append("The monthly temperature is " + TEMPERATURE_REASON + ".")
     untested = sum(1 for x in not_performed if x["family"].startswith("first differences"))
     if untested:
-        notes.append(f"{untested} lag(s) of the first differences not tested (the reasons are in the summary file).")
+        notes.append(Note(f"{untested} lag(s) of the first differences not tested (the reasons are in the summary file).", "data"))
     return AnalysisOutcome(files=files, tests=summary["tests"]["performed"], notes=notes)
 
 

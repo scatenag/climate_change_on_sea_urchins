@@ -34,14 +34,19 @@ def _months(n: int) -> str:
     return f"{n} month{'s' if n != 1 else ''}"
 
 
+def sea_counts(sea: pd.DataFrame, alpha: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(lags tested, lags below the corrected threshold) of the composite: what its sentence and the card count."""
+    tested = sea[sea["tested"].astype(bool)]
+    return tested, tested[tested["p_bh"] < alpha]
+
+
 def sea_sentence(sea: pd.DataFrame, info: dict, unit: str, sign: int, alpha: float) -> str:
     """What the composite says, from the values: events, lags tested, lags below the corrected threshold, and the lag where the
     composite is farthest from what chance gives (said in the adverse direction or not)."""
-    tested = sea[sea["tested"].astype(bool)]
+    tested, sig = sea_counts(sea, alpha)
     if tested.empty:
         return (f"{info['events_used']} heatwave events have a measurement in their window, but no lag has at least "
                 f"{info['min_events_per_lag']} of them: nothing was tested.")
-    sig = tested[tested["p_bh"] < alpha]
     pick = (sig if not sig.empty else tested).assign(gap=lambda d: (d["mean_response"] - d["null_mean"]).abs())
     # among significant lags the strongest evidence; with none, the largest departure (what the sentence says)
     top = (pick.sort_values(["p_bh", "gap"], ascending=[True, False]) if not sig.empty
@@ -57,6 +62,18 @@ def sea_sentence(sea: pd.DataFrame, info: dict, unit: str, sign: int, alpha: flo
                 f"{'above' if gap > 0 else 'below'} what the same calendar months of other years give ({way}).")
     return (f"{head} The strongest is {when}: the response is {abs(gap):.3g}{_unit(unit)} {'above' if gap > 0 else 'below'} "
             f"what the same calendar months of other years give ({way}).")
+
+
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the sentence of the composite around the heatwaves (the first of the
+    panel), and its lags below the corrected threshold. The mixed-effects model is in the panel, not on the card."""
+    p = _parameters(out)
+    sea, summary = pd.read_csv(out / "sea_results.csv"), json.loads((out / "mixed_effects_summary.json").read_text())
+    tested, sig = sea_counts(sea, summary["alpha"])
+    head = sea_sentence(sea, summary["sea"], p["response_unit"], adverse_sign(p["adverse_direction"]), summary["alpha"])
+    if tested.empty:
+        return {"headline": head, "passing": None, "note": "no lag around the heatwaves could be tested"}
+    return {"headline": head, "passing": len(sig), "of": len(tested), "label": "months around the heatwaves", "corrected": True}
 
 
 def model_sentence(summary: dict, unit: str, sign: int) -> str:

@@ -164,7 +164,7 @@ def _decompose_run(frame: pd.DataFrame, col: str, model: str):
 def run_in_study(run):
     """The generic engine (M1.9): decomposition, trend test and PCA anomaly of the study's series. Writes the files of
     TIMESERIES_FILES (and the individual determinations when the response has them) into `run.out`."""
-    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, IMPUTED, RESPONSE, catalog_units, longest_contiguous_run
+    from .study_frames import AnalysisNotApplicable, AnalysisOutcome, IMPUTED, Note, RESPONSE, catalog_units, longest_contiguous_run
     f, spec, response = run.frames, run.spec, run.response
     model, alpha = spec.analysis.decomposition, spec.analysis.alpha
     full = f.full.copy()
@@ -180,7 +180,7 @@ def run_in_study(run):
         entry = {"unit": units.get(col), "values": int(full[col].notna().sum())}
         if dec is None:
             series[col] = {**entry, "decomposed": False, "reason": why}
-            notes.append(f"{'the response' if col == RESPONSE else col}: not decomposed, {why}")
+            notes.append(Note(f"{'the response' if col == RESPONSE else col}: not decomposed, {why}", "data"))
             continue
         observed = seg[col].to_numpy()
         deseason = observed - dec.seasonal.to_numpy() if model == "additive" else observed / dec.seasonal.to_numpy()
@@ -256,7 +256,7 @@ def run_in_study(run):
                    last=f"{anomaly['Datetime'].iloc[-1]:%Y-%m}")
     if not pca["performed"]:
         anomaly = pd.DataFrame(columns=["Datetime", "reconstruction_error"])
-        notes.append(f"PCA anomaly not computed: {pca['reason']}")
+        notes.append(Note(f"PCA anomaly not computed: {pca['reason']}", "data"))
 
     # the monthly series as measured, with the centred moving average drawn over them
     shown = full[["Datetime", *f.variables]].copy()

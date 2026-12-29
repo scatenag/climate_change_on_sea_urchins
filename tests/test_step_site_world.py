@@ -88,10 +88,9 @@ def test_a_first_day_that_cannot_be_read_is_said_not_hidden():
 
 def test_what_the_analyses_assume_is_said_where_it_does_not_hold():
     assert step_site.assumption_notes(43.4278, 10.3956) == []
-    [med] = step_site.assumption_notes(36.6, -122.2)
-    assert "outside the Mediterranean" in med and "Copper speciation" in med
-    notes = step_site.assumption_notes(-33.9, 18.4)
-    assert len(notes) == 2 and "southern hemisphere" in notes[1] and "July to June" in notes[1]
+    assert step_site.assumption_notes(36.6, -122.2) == []                  # the copper's alkalinity: in its panel, not at step 1
+    [south] = step_site.assumption_notes(-33.9, 18.4)
+    assert "southern hemisphere" in south and "July to June" in south
 
 
 # --- the page --------------------------------------------------------------------------------------------------------
@@ -115,7 +114,8 @@ def test_a_click_on_another_copy_of_the_world_gives_the_longitude_in_180():
 def test_a_pacific_point_shows_its_products_and_its_baseline_is_checked_on_the_global_sst(world):
     at = _fill(_open(), lat="36.6", lon="-122.2", start=1991, end=2020).run()
     text = _text(at)
-    assert "SST_GLO_SST_L4_REP_OBSERVATIONS_010_011" in text and "1981-10-01" in text and "outside the Mediterranean" in text
+    assert "SST_GLO_SST_L4_REP_OBSERVATIONS_010_011" in text and "1981-10-01" in text and "global" in text
+    assert "alkalinity" not in text                                     # the copper's assumption is said in its panel only
     _submit(at)
     assert not at.exception and not _errors(at), _errors(at)
     assert {d for kind, d in world.datasets if kind == "subset"} == {OSTIA}
@@ -252,7 +252,7 @@ def test_in_the_southern_hemisphere_the_analyses_by_heatwave_year_are_named():
         assert "heatwave year" in by_id[analysis_id].note and "from July" in by_id[analysis_id].note
     season = by_id["mhw_lag_extra"].note
     assert "averaged over" in season and "Dec–Feb" in season and "hemisphere" not in season
-    [_, south] = step_site.assumption_notes(-33.9, 18.4)
-    assert all(f"“{by_id[i].label}”" in south for i in ("mhw_lag_annual", "mhw_annual_changepoint"))
+    [south] = step_site.assumption_notes(-33.9, 18.4)
+    assert all(f"“{by_id[i].label}”" in south for i in ("mhw_lag_annual", "mhw_annual_changepoint", "regime_shift"))
     assert f"“{by_id['mhw_lag_extra'].label}”" not in south          # its seasons are named by their months: nothing to warn
-    assert step_site.assumption_notes(36.6, -122.2)[-1].startswith("This point is outside the Mediterranean")
+    assert step_site.assumption_notes(36.6, -122.2) == []                  # the copper's alkalinity: in its panel, not at step 1

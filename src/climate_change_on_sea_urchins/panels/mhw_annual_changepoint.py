@@ -19,12 +19,23 @@ NAMES = {"total_mhw_days_only": "heatwave days per year",
 BAND = "rgba(231, 111, 81, 0.15)"
 
 
+# What `changed` reads: the flag the analysis writes for each metric, its p after Bonferroni over the two metrics against α
+# (the raw bootstrap p is said in the sentence). The card says it in these words: when the flag changes, so do they.
+SIGNIFICANCE_WORDS = "after Bonferroni over the two metrics"
+
+
+def changed(v: dict) -> bool:
+    """Whether the analysis calls the change of level of one metric significant: its own flag, read by the sentence, the figure,
+    the table and the card alike."""
+    return bool(v["significant"])
+
+
 def summary(v: dict, start_month: int = 1) -> str:
     """The sentence of one metric, from its values. A break is significant when its Bonferroni p over the two metrics is below α
     (`significant` in the file); one that is not is not given as a result. Years are heatwave years, written as
     `study_frames.year_label` does."""
     name, y = NAMES[v["metric"]], lambda year: year_label(year, start_month)
-    if v["significant"]:
+    if changed(v):
         before = v["years"][v["years"].index(v["break_year"]) - 1]
         span = (f"{v['ci90_lo_year']}–{v['ci90_hi_year']}" if start_month == 1 else
                 f"{y(v['ci90_lo_year'])} to {y(v['ci90_hi_year'])}")
@@ -40,7 +51,7 @@ def figure(v: dict, start_month: int = 1) -> go.Figure:
     trace = (go.Bar(x=v["years"], y=v["values"], marker_color=theme.HEAT, name=NAMES[v["metric"]]) if days else
              go.Scatter(x=v["years"], y=v["values"], mode="lines+markers", line=dict(color=theme.HEAT_DARK, width=2), name=NAMES[v["metric"]]))
     fig = go.Figure(trace)
-    if v["significant"]:
+    if changed(v):
         fig.add_shape(type="rect", xref="x", yref="paper", x0=v["ci90_lo_year"] - 0.5, x1=v["ci90_hi_year"] - 0.5, y0=0, y1=1,
                       fillcolor=BAND, line_width=0, layer="below")
         x = v["break_year"] - 0.5
@@ -64,7 +75,7 @@ PLACE = ("break_year", "ci90_lo_year", "ci90_hi_year")
 def values_row(v: dict) -> dict:
     """The row of the table of test values; the place of a break that is not significant is left empty, as in the sentence."""
     row = {k: v[k] for k in ("metric", "year_range", "n", "phi", "F_max", *PLACE, "bootstrap_p", "p_bonferroni", "B", "seed", "trim")}
-    if not v["significant"]:
+    if not changed(v):
         row.update({k: None for k in PLACE})
     return row
 
@@ -87,6 +98,15 @@ def years_caption(res: dict) -> str:
         text += (f" Left out, because the temperature does not cover them in full: {', '.join(y(x) for x in left)} "
                  f"({len(left)} year{'s' if len(left) > 1 else ''}).")
     return text
+
+
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the sentence of each metric, and how many the analysis calls changed
+    (`changed`, as the panel)."""
+    res = json.loads((out / "mhw_annual_changepoint.json").read_text())
+    variants, start = res["variants"], res.get("year_start_month", 1)     # the year start the panel reads
+    return {"headline": " ".join(summary(v, start) for v in variants), "passing": sum(changed(v) for v in variants), "of": len(variants),
+            "label": "annual heatwave series with a change of level", "corrected": True, "note": SIGNIFICANCE_WORDS}
 
 
 def render(out: Path, state: dict) -> None:

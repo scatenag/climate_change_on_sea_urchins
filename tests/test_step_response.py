@@ -698,3 +698,19 @@ def test_a_chosen_variable_whose_file_is_missing_stops_the_study_from_being_writ
     ctx = types.SimpleNamespace(workdir=tmp_path)
     with pytest.raises(FileNotFoundError):
         step_response.write_study(ctx, _step1({"ph_monthly": {}}), {"id": "response"}, b"d,v\n")
+
+
+# --- the folded step 2 says its warnings and opens (review of #109) -----------------------------------------------------------
+
+def test_a_folded_step_2_says_its_suspect_values_and_opens(after_step1, monkeypatch):
+    from climate_change_on_sea_urchins import own_data
+    at = _full_flow(after_step1, monkeypatch, CODED)
+    at.run()
+    ctx = _ctx(at)
+    warnings = step_response.step_warnings(ctx)
+    assert warnings and all(w in [x.value for x in at.warning] for w in warnings) and any("-999" in w for w in warnings)
+    lines = [t.value for t in at.text if t.value.startswith("✓ ")]
+    assert own_data.done_line(step_response.summary_line(ctx), warnings) in lines
+    assert own_data.done_line(step_site.summary_line(ctx), step_site.step_warnings(ctx)) in lines
+    details = [e for e in at.expander if e.label == own_data.DETAILS]
+    assert len(details) == 2 and details[1].proto.expanded

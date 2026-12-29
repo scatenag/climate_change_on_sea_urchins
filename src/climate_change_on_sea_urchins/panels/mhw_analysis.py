@@ -145,13 +145,19 @@ def headline(diff: pd.DataFrame, label: str, direction: str, alpha: float) -> st
         text += f" Of the {len(sig)} that pass within their variable, " + "; ".join(parts) + "."
     return text
 
+def lag_counts(rows: pd.DataFrame, alpha: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(lags tested, lags that pass the Benjamini-Hochberg correction within the variable) of one variable's rows: what its
+    sentence and the card of the results at a glance count."""
+    tested = rows[rows["p_value"].notna()]
+    return tested, tested[tested["p_bh"] < alpha]
+
+
 def variable_sentence(rows: pd.DataFrame, variable: str, label: str, direction: str, alpha: float) -> str:
     """The lag profile of one variable in a sentence: the lags that pass, or what the pairs could have detected."""
     name = theme.series_name(variable, label)
-    tested = rows[rows["p_value"].notna()]
+    tested, sig = lag_counts(rows, alpha)
     if tested.empty:
         return f"{name}: no lag has enough pairs to be tested."
-    sig = tested[tested["p_bh"] < alpha]
     if sig.empty:
         n = int(tested["n"].median())
         r_min = tested["min_detectable_r"].median()
@@ -172,6 +178,20 @@ def variable_sentence(rows: pd.DataFrame, variable: str, label: str, direction: 
         text += (f"; lag{'s' if len(unchecked) > 1 else ''} {and_list(unchecked)} could not be checked (the partial correlation "
                  "could not be computed)")
     return text + "."
+
+def glance(out: Path) -> dict:
+    """What the results at a glance say of this analysis: the response only (the sentence the panel writes under the lag profile
+    of the response, its first choice), and its lags that pass the correction within the response. The other variables, the
+    Granger test and the ARDL are in the panel, not on the card."""
+    d = read(out)
+    params, alpha = d["params"], d["summary"]["alpha"]
+    rows = d["diff"][d["diff"]["variable"] == RESPONSE]
+    tested, sig = lag_counts(rows, alpha)
+    head = variable_sentence(rows, RESPONSE, params["response_label"], params["adverse_direction"], alpha)
+    if tested.empty:
+        return {"headline": head, "passing": None, "note": "no lag of the response could be tested"}
+    return {"headline": head, "passing": len(sig), "of": len(tested), "label": "lags of the response", "corrected": True}
+
 
 def granger_table(granger: dict, label: str) -> pd.DataFrame:
     rows = [{"variable": theme.series_name(v, label), "lag": int(lag), "p_value": p, "p_bh": g["p_fdr"][lag]}

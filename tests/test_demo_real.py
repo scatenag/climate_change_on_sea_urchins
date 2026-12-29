@@ -44,9 +44,14 @@ def _real_from_landing():
 
 
 def _banners(at):
-    """(the full banner, shown in step 1; the one-line reminder, in steps 2 and 3)."""
-    infos = [i.value for i in at.info]
-    return infos.count(demo_real.banner(_ctx(at).data["step1"])), infos.count(demo_real.reminder())
+    """(the text of the full banner, said in step 1; the badge under the header, in a box)."""
+    return ([m.value for m in at.markdown].count(demo_real.banner(_ctx(at).data["step1"])),
+            [i.value for i in at.info].count(demo_real.reminder()))
+
+
+def _where(at):
+    """The text of the expander "Where the copy comes from" of step 1."""
+    return " ".join(m.value for e in at.expander if e.label == "Where the copy comes from" for m in e.markdown)
 
 
 def _copy_script():
@@ -218,24 +223,25 @@ def test_the_landing_offers_the_real_demo_and_it_fills_step_1_with_no_download_a
     assert demo_real.is_real(ctx) and not demo.is_demo(ctx) and own_data.step_status(ctx)[0] == "done"
     assert {p.name for p in (ctx.workdir / "inputs").iterdir()} == {
         n for i in ("sst_daily", *MONTHLY) for n in download.series_files(i)}
-    assert _banners(at) == (1, 2)                                            # the full banner in step 1, a reminder in 2 and 3
+    assert _banners(at) == (1, 1)                                            # the text in step 1, the badge under the header
     assert not [t for t in at.text_input if "Copernicus" in t.label]         # no credentials asked
     said = [s.value for s in at.success]
     assert len(said) == 1 + len(MONTHLY) and not [s for s in said if "downloaded" in s]
-    assert all(demo_real.HOW in s and "cells used are not recorded" in s for s in said)
-    assert all(catalog.get(i).dataset_multiyear in " ".join(said) for i in ("sst_daily", *MONTHLY))
+    assert all("Copernicus Marine" in s for s in said)                       # one line each; the rest one level down
+    assert "cells used are not recorded" in _where(at)
+    assert all(catalog.get(i).dataset_multiyear in _where(at) for i in ("sst_daily", *MONTHLY))
     assert ctx.label == demo_real.label() and at.session_state[own_data.TOUR_KEY]
     assert demo_real.provenance()["site"]["name"] in ctx.label
 
 
 def test_step_1_says_how_the_monthly_means_were_made_from_the_month_of_the_issue():
     at = _real_from_landing()
-    said = [s.value for s in at.success]
+    lines = next(m.value for e in at.expander if e.label == "Where the copy comes from" for m in e.markdown).split("\n")
     r = next(r for r in demo_real.provenance()["known_issues"] if r["issue"] == 84)
     sentence = f"from {r['from_month']} {r['mean_note']}"
     assert "one dimension at a time" in sentence
-    assert sentence not in said[0]                                                    # not for the daily temperature
-    assert all(sentence in s and "/issues/84" in s for s in said[1:])
+    assert sentence not in lines[0]                                                   # not for the daily temperature
+    assert all(sentence in s and "/issues/84" in s for s in lines[1:1 + len(MONTHLY)])
 
 
 def test_the_banner_of_step_1_says_the_site_the_periods_of_the_series_the_copy_and_the_credit():
@@ -252,11 +258,12 @@ def test_the_banner_of_step_1_says_the_site_the_periods_of_the_series_the_copy_a
 def test_step_1_of_the_real_demo_shows_the_provenance_the_datasets_the_known_issues_and_the_heatwave_method():
     at = _real_from_landing()
     prov = demo_real.provenance()
-    warnings = " ".join(w.value for w in at.warning)
+    issues = " ".join(m.value for e in at.expander if e.label == step_site.KNOWN_ISSUES_LABEL.format(n=len(prov["known_issues"]))
+                      for m in e.markdown)
     for r in prov["known_issues"]:
-        assert demo_real.issue_line(r) in warnings, r["issue"]
+        assert demo_real.issue_line(r) in issues, r["issue"]
     text = _shown(at)
-    expander = " ".join(m.value for m in at.markdown)
+    expander = _where(at)
     for catalog_id in ("sst_daily", *MONTHLY):
         assert prov["files"]["env_copernicus.csv" if catalog_id != "sst_daily" else "sst_daily.csv"]["datasets"][catalog_id][
             "analysis_forecast"] in expander, catalog_id
