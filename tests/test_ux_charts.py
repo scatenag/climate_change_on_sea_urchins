@@ -541,9 +541,10 @@ def _lag_annual(p_raw, p_bh):
 def test_the_annual_lag_sentence_says_its_p_values_through_the_shared_formatter():
     from climate_change_on_sea_urchins.panels import mhw_lag_annual
     kept = mhw_lag_annual.sentence(_lag_annual(2e-6, 3e-5))
-    assert "p < 0.001, 20 years" in kept and "tests (p < 0.001)" in kept and "e-0" not in kept
+    assert "p < 0.001, 20 years" in kept and "e-0" not in kept
+    assert "It survives the Benjamini-Hochberg correction over the 12 tests (p < 0.001)" in kept
     lost = mhw_lag_annual.sentence(_lag_annual(0.004, 0.0612))
-    assert "p = 0.004, 20 years" in lost and "(p = 0.0612)" in lost
+    assert "p = 0.004, 20 years" in lost and "does not survive the correction over the 12 tests (p = 0.0612)" in lost
 
 
 def _change(significant, p_boot, p_bonf):
