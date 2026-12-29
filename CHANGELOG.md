@@ -76,15 +76,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Advanced options › Forecast (variables, horizon, scenarios)" on its card and in its section. The landing and step 1 promise
   "every section that your data allow; for each section that is off, the results page says why". The CSV wizard preselects only the
   answers the file settles beyond doubt (a single separator in the header; one decimal mark used by every decimal value, not when all
-  have three digits after it; exactly one date format that reads every date, never with a two-digit year), each with "detected from
-  the file — check it", and shows the first 5 rows as they will be read (`response_csv.preview_rows`); the columns and the
+  have three digits after it nor when it is the separator of the columns; exactly one date format that reads every date, which a
+  two-digit year never does), each with "detected from the file — check it", and shows the first 5 rows as they will be read
+  (`response_csv.preview_rows`, with the reader's reason for a cell or a row it refuses); the columns and the
   specification's questions stay unanswered. PROVISIONAL amendment to ADR-0017, pending the owner's confirmation. The step-3 limit of
   the p values gives the null rate measured nearer the run's `driver_diff_acf1` (6–8% at −0.17 on a Livorno-like series; 12–14% at
-  −0.37 on the demo temperature; both without it), from one table (`step_run.NULL_RATES`). Demo outputs that change (seed 1, lag 3,
+  −0.37 on the demo temperature; both when the run does not say it or it is not a number), from one table (`step_run.NULL_RATES`). Demo outputs that change (seed 1, lag 3,
   share 0.5): the decomposition, trend test and correlations of the response (now off with their reason: its longest run of measured
   months is 13), so `timeseries_*`, `decomposition.csv`, `corr_pairs.csv`, `correlations_summary.json`, the dataset's `monthly.csv`
   and manifest, `analyses.json`, `run.json`; the wording of `period_tests.json`; in the real-environment demo the before/after files
   (new) and the per-period parts of the time series and correlations. `ccf.csv`, the verdict and every other file are byte-identical.
+  `docs/schema/study.schema.json` is re-exported for the new wording of the basis.
 
 - **The results come first in the generic app** (the UX review of 27/12 and its independent review; layout and flow only, no
   number of an analysis changes). A step that is done folds into one line made from its values (site, years, series, heatwaves or
