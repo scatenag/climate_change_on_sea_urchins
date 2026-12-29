@@ -524,3 +524,8 @@ def test_the_thermal_bars_say_their_p_values_are_bonferroni_and_the_caption_stat
     text = thermal_legacy.bars_figure(summary).data[0].text[0]
     assert text == "rank p (Bonf.) = 0.02<br>partial p (Bonf.) < 0.001"
     assert "this panel's own key" in (PKG / "panels" / "thermal_legacy.py").read_text()
+
+
+def test_no_text_calls_the_response_green_now_that_green_means_passes():
+    for path in (PKG / "panels").glob("*.py"):
+        assert "the green line" not in path.read_text(), path.name
