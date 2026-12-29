@@ -289,14 +289,35 @@ def test_the_heatwaves_and_response_card_counts_only_the_response(tmp_path):
 
 
 def test_the_card_of_the_annual_change_point_reads_the_flag_of_the_panel(tmp_path):
+    # Since #111 the flag is the Bonferroni p over the two metrics below alpha; the card reads the flag, not the p values.
     from climate_change_on_sea_urchins.panels import mhw_annual_changepoint as acp
     v = {"metric": "total_mhw_days_only", "years": [2000, 2001, 2002], "values": [1, 2, 9], "break_year": 2002, "ci90_lo_year": 2001,
-         "ci90_hi_year": 2002, "alpha": 0.05, "bootstrap_p": 0.03, "p_bonferroni": 0.06, "B": 999, "significant": True}
-    (tmp_path / "mhw_annual_changepoint.json").write_text(json.dumps({"variants": [v, {**v, "significant": False}]}))
+         "ci90_hi_year": 2002, "alpha": 0.05, "bootstrap_p": 0.01, "p_bonferroni": 0.02, "B": 999, "significant": True}
+    w = {**v, "metric": "composite_zscore_4_descriptors", "bootstrap_p": 0.03, "p_bonferroni": 0.06, "significant": False}
+    (tmp_path / "mhw_annual_changepoint.json").write_text(json.dumps({"variants": [v, w]}))
     g = acp.glance(tmp_path)
-    assert g["passing"] == 1 == sum(acp.changed(x) for x in (v, {**v, "significant": False}))
-    assert "a change of level after 2001" in g["headline"]
-    assert "after the correction" not in panels.count_line(g)                 # the flag is the bootstrap p: the card says so
+    assert g["passing"] == 1 == sum(acp.changed(x) for x in (v, w))
+    assert "a change of level after 2001" in g["headline"] and "no significant change of level" in g["headline"]
+    assert panels.count_line(g) == ("1 of 2 annual heatwave series with a change of level significant after the correction for "
+                                    "many tests · after Bonferroni over the two metrics")
+
+
+def test_a_raw_p_below_alpha_that_bonferroni_does_not_keep_is_no_change_on_the_card_as_on_the_panel(demos, tmp_path):
+    import shutil
+    out = tmp_path / "run"
+    shutil.copytree(demos["synthetic"], out)
+    res = json.loads((out / "mhw_annual_changepoint.json").read_text())
+    for v in res["variants"]:                                  # raw p below alpha, Bonferroni over the two metrics not
+        v.update(bootstrap_p=0.03, p_bonferroni=0.06, significant=False)
+    (out / "mhw_annual_changepoint.json").write_text(json.dumps(res))
+    g = panels.glance_of("mhw_annual_changepoint", out)
+    text = _all_text(_state_app(out, "mhw_annual_changepoint"))
+    assert g["headline"] in text and "a change of level after" not in g["headline"]
+    assert all(f"p = 0.03 with {v['B']} bootstrap draws, 0.06 after Bonferroni" in g["headline"] for v in res["variants"])
+    assert (g["passing"], g["of"]) == (0, 2) == (text.count("a change of level after"), len(res["variants"]))
+    cards = {c["section"]: c for c in glance.section_cards(out, _grouped(out)[1])}
+    section = panels.panel("mhw_annual_changepoint").SECTION
+    assert any(line.startswith("0 of 2 annual heatwave series") for _, line in cards[section]["lines"])
 
 
 def test_the_card_keeps_the_whole_headline_with_its_caveats(demos):

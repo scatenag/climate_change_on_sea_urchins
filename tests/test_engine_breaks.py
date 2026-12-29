@@ -8,6 +8,7 @@ from __future__ import annotations
 import calendar
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -15,7 +16,7 @@ import pytest
 import yaml
 from scipy import stats
 
-from climate_change_on_sea_urchins import analyses, panels, run_study
+from climate_change_on_sea_urchins import analyses, mhw_annual_changepoint, panels, run_study, study_frames
 from climate_change_on_sea_urchins.changepoint import qlr_ar1_changepoint
 from climate_change_on_sea_urchins.panels import changepoint as cp_panel, mhw_annual_changepoint as annual_panel
 from climate_change_on_sea_urchins.panels import negative_control as nc_panel, regime_shift as rs_panel
@@ -246,6 +247,52 @@ def test_the_composite_is_the_mean_of_the_z_scores_with_no_intensity_in_a_quiet_
     cols = ["event_count", "total_mhw_days", "max_intensity", "cum_intensity_sum"]
     z = (ann[cols] - ann[cols].mean()) / ann[cols].std(ddof=1)
     assert v["values"] == pytest.approx(z.mean(axis=1).to_list())
+
+
+def _annual_at(long_run, tmp_path, alpha):
+    """`mhw_annual_changepoint.run_in_study` alone, at the level `alpha`, on the dataset and the SST of the long run (the
+    same series and seed, so the same p as there)."""
+    out, _, root = long_run
+    ds = SimpleNamespace(**{name: pd.read_csv(out / "dataset" / f"{f}.csv", **({"parse_dates": ["Datetime"]} if f in ("monthly", "mhw_monthly") else {}))
+                            for name, f in (("monthly", "monthly"), ("mhw_monthly", "mhw_monthly"), ("mhw_events", "mhw_events"),
+                                            ("mhw_annual", "mhw_annual"))})
+    sst = pd.read_csv(root / "inputs" / "sst_daily.csv")
+    spec = load_study(_write_long_study(tmp_path / "study", alpha=alpha))
+    run = study_frames.StudyRun(spec=spec, frames=study_frames.frames_from_dataset(ds, sst), out=tmp_path)
+    outcome = mhw_annual_changepoint.run_in_study(run)
+    return _json(tmp_path, "mhw_annual_changepoint.json"), outcome
+
+
+def test_the_annual_flag_is_the_bonferroni_p_over_the_two_metrics_not_the_raw_p(long_run, tmp_path):
+    # PROVISIONAL (ADR-0025, methodologist 27/12): a raw p below the level whose Bonferroni p over the two metrics is not
+    res, outcome = _annual_at(long_run, tmp_path, alpha=0.003)
+    assert outcome.tests == 2 and res["correction"] == "Bonferroni over the 2 metrics"
+    for v in res["variants"]:
+        assert v["bootstrap_p"] < 0.003 <= v["p_bonferroni"] == pytest.approx(2 * v["bootstrap_p"])      # the case under test
+        assert not v["significant"]
+        text = annual_panel.summary(v)
+        assert "no significant change of level" in text and str(v["break_year"]) not in text
+        assert (f"p = {v['bootstrap_p']:.3g} with {v['B']} bootstrap draws, {v['p_bonferroni']:.3g} after Bonferroni over the two "
+                "metrics, not below α = 0.003" in text)
+        assert annual_panel.values_row(v)["break_year"] is None and not annual_panel.figure(v).layout.shapes
+    response = _json(long_run[0], "changepoint_response.json")["monthly_series"]
+    assert response["significant"] and response["p_value"] < 0.003                   # the response's break stays significant
+    heat = next(v for v in res["variants"] if v["metric"] == "total_mhw_days_only")
+    assert rs_panel.break_distance(response, heat) is None
+    assert rs_panel.distance_sentence(response, heat, "Fertility") == (
+        "No distance between the breaks is given: the change-point test finds no significant break in the heatwave days.")
+
+
+def test_a_bonferroni_p_below_the_level_flags_the_break(long_run, tmp_path):
+    res, _ = _annual_at(long_run, tmp_path, alpha=0.005)
+    for v in res["variants"]:
+        assert v["p_bonferroni"] < 0.005 and v["significant"]
+        text = annual_panel.summary(v)
+        assert "a change of level after" in text
+        assert f"p = {v['bootstrap_p']:.3g} with {v['B']} bootstrap draws ({v['p_bonferroni']:.3g} after Bonferroni over the two metrics, below α)." in text
+        assert annual_panel.values_row(v)["break_year"] == v["break_year"] and annual_panel.figure(v).layout.shapes
+    heat = next(v for v in res["variants"] if v["metric"] == "total_mhw_days_only")
+    assert rs_panel.break_distance(_json(long_run[0], "changepoint_response.json")["monthly_series"], heat) is not None
 
 
 def test_a_short_study_has_the_annual_change_point_off_with_the_count_of_years(tmp_path):

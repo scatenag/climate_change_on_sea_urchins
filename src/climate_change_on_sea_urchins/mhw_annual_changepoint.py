@@ -133,7 +133,8 @@ def run_in_study(run):
 
     One year range: the years the daily SST covers in full (study_frames.complete_years, a quiet year counts 0 events and 0
     days), instead of the pipeline's fixed ranges. The same two metrics, neither primary; a Bonferroni p over the two is
-    reported next to each. In the composite a year without an event has no maximum intensity: its mean is over the three
+    reported next to each, and a break is significant when that p is below `analysis.alpha` (PROVISIONAL, ADR-0025); the raw
+    p stays in the file. In the composite a year without an event has no maximum intensity: its mean is over the three
     other descriptors. Bootstrap draws from `analysis.breaks.bootstrap`, seed from `analysis.seed`. With
     `analysis.annual.years` declared, only the complete years within it. The years are heatwave years
     (`study_frames.heatwave_year_start`), each named by the year it starts in."""
@@ -156,12 +157,13 @@ def run_in_study(run):
     for metric in METRICS:
         series = _composite_zscore(ann, lo, hi) if metric == METRICS[0] else ann.loc[lo:hi, "total_mhw_days"]
         v = _variant(series, metric, label, B, seed)
-        v.update(p_bonferroni=min(1.0, 2 * v["bootstrap_p"]), alpha=alpha, significant=bool(v["bootstrap_p"] < alpha),
+        p_bonferroni = min(1.0, 2 * v["bootstrap_p"])
+        v.update(p_bonferroni=p_bonferroni, alpha=alpha, significant=bool(p_bonferroni < alpha),
                  years=[int(y) for y in series.index], values=[float(x) for x in series.values])
         variants.append(v)
     missing = sorted(set(range(lo, hi + 1)) - set(int(y) for y in ann.index))
     summary = {"variants": variants, "years": [lo, hi], "years_left_out": missing,
-               "declared_years": None if declared is None else list(declared),
+               "declared_years": None if declared is None else list(declared), "correction": "Bonferroni over the 2 metrics",
                "year_start_month": start, "year_start_basis": basis,
                "note": ("The years the daily sea-surface temperature covers in full; a year without a heatwave counts 0. "
                         "Both metrics are reported side by side, none is primary; the Bonferroni p is over the two.")}

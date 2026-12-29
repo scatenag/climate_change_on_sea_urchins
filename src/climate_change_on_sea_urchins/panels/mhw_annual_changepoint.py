@@ -19,9 +19,9 @@ NAMES = {"total_mhw_days_only": "heatwave days per year",
 BAND = "rgba(231, 111, 81, 0.15)"
 
 
-# What `changed` reads: the flag the analysis writes for each metric, today its bootstrap p against the level (the p after
-# Bonferroni over the two metrics is said in the sentence). The card says it in these words: when the flag changes, so do they.
-SIGNIFICANCE_WORDS = "bootstrap p of each series, not corrected over the series"
+# What `changed` reads: the flag the analysis writes for each metric, its p after Bonferroni over the two metrics against α
+# (the raw bootstrap p is said in the sentence). The card says it in these words: when the flag changes, so do they.
+SIGNIFICANCE_WORDS = "after Bonferroni over the two metrics"
 
 
 def changed(v: dict) -> bool:
@@ -31,18 +31,19 @@ def changed(v: dict) -> bool:
 
 
 def summary(v: dict, start_month: int = 1) -> str:
-    """The sentence of one metric, from its values. A break that is not significant is not given as a result. Years are
-    heatwave years, written as `study_frames.year_label` does."""
+    """The sentence of one metric, from its values. A break is significant when its Bonferroni p over the two metrics is below α
+    (`significant` in the file); one that is not is not given as a result. Years are heatwave years, written as
+    `study_frames.year_label` does."""
     name, y = NAMES[v["metric"]], lambda year: year_label(year, start_month)
     if changed(v):
         before = v["years"][v["years"].index(v["break_year"]) - 1]
         span = (f"{v['ci90_lo_year']}–{v['ci90_hi_year']}" if start_month == 1 else
                 f"{y(v['ci90_lo_year'])} to {y(v['ci90_hi_year'])}")
         return (f"{name.capitalize()}: a change of level after {y(before)}, first year of the new level {y(v['break_year'])} "
-                f"(90% interval {span}); p = {v['bootstrap_p']:.3g} with {v['B']} bootstrap draws, "
-                f"{v['p_bonferroni']:.3g} after Bonferroni over the two metrics.")
+                f"(90% interval {span}); p = {v['bootstrap_p']:.3g} with {v['B']} bootstrap draws "
+                f"({v['p_bonferroni']:.3g} after Bonferroni over the two metrics, below α).")
     return (f"{name.capitalize()}: no significant change of level (p = {v['bootstrap_p']:.3g} with {v['B']} bootstrap draws, "
-            f"significance level {v['alpha']:g}).")
+            f"{v['p_bonferroni']:.3g} after Bonferroni over the two metrics, not below α = {v['alpha']:g}).")
 
 
 def figure(v: dict, start_month: int = 1) -> go.Figure:
@@ -105,7 +106,7 @@ def glance(out: Path) -> dict:
     res = json.loads((out / "mhw_annual_changepoint.json").read_text())
     variants, start = res["variants"], res.get("year_start_month", 1)     # the year start the panel reads
     return {"headline": " ".join(summary(v, start) for v in variants), "passing": sum(changed(v) for v in variants), "of": len(variants),
-            "label": "annual heatwave series with a change of level", "corrected": False, "note": SIGNIFICANCE_WORDS}
+            "label": "annual heatwave series with a change of level", "corrected": True, "note": SIGNIFICANCE_WORDS}
 
 
 def render(out: Path, state: dict) -> None:
