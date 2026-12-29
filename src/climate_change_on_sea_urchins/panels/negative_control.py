@@ -119,8 +119,7 @@ def render(out: Path, state: dict) -> None:
                "change point. Determinations with a control may not be a random subset: a test is usually kept only when its "
                "control passes a validity criterion.")
     tests = tests_table(res)
-    st.dataframe(tests.assign(p=[theme.p_text(p) if pd.notna(p) else "not computable" for p in tests["p"]]), hide_index=True,
-                 use_container_width=True)
+    st.dataframe(theme.styled(tests, p_missing="not computable"), hide_index=True, use_container_width=True)
     for why in res["not_performed"]:
         st.caption(f"Not performed: {why}.")
     out_flags = res["replicate_outliers"]

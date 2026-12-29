@@ -133,8 +133,9 @@ def render(out: Path, state: dict) -> None:
                title="Change against the exposure, at a few lags")
     theme.show(surface_figure(surface, s), height=420, key="dlnm_surface", title="The whole surface: exposure x lag")
     st.caption("Red: the response is higher at that exposure and lag; blue: it is lower; white: no change, compared with a month "
-               "without a heatwave (the same colours as the correlation maps: red up, blue down). The slices are columns of the same "
-               "surface, at the lags named.")
+               "without a heatwave (the same colours as the correlation maps: red up, blue down). "
+               + (theme.adverse_caption(label, s.get("adverse_direction")) + " " if s.get("adverse_direction") else "")
+               + "The slices are columns of the same surface, at the lags named.")
     with st.expander("Tables"):
         st.dataframe(profile, hide_index=True, use_container_width=True)
         st.download_button("Lag profile (CSV)", profile.to_csv(index=False), file_name="dlnm_lag_profile.csv", mime="text/csv",

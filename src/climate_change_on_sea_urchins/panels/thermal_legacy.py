@@ -100,7 +100,8 @@ def bars_figure(summary: dict) -> go.Figure:
             continue
         fig.add_trace(go.Bar(x=[f"{int(r['window_months'])} months" for r in part], y=[r["detrended_spearman_r"] for r in part],
                              name=s, marker_color=STATUS_COLORS[s],
-                             text=[f"rank p {theme.fmt_p(r['p_bonferroni'])}<br>partial p {theme.fmt_p(r['partial_p_bonferroni'])}" for r in part],
+                             text=[f"rank p (Bonf.) {theme.fmt_p(r['p_bonferroni'])}"
+                                   f"<br>partial p (Bonf.) {theme.fmt_p(r['partial_p_bonferroni'])}" for r in part],
                              textposition="outside", cliponaxis=False))
     fig.add_hline(y=0, line_color="#495057", line_width=1)
     fig.update_xaxes(categoryorder="array", categoryarray=[f"{int(r['window_months'])} months" for r in rows], title_text="window")
@@ -172,6 +173,7 @@ def render(out: Path, state: dict) -> None:
     st.markdown("##### Each window, two tests")
     theme.show(bars_figure(summary), height=360, key="thermal_legacy_windows")
     st.caption("Bars: the rank correlation between dose and response after removing the linear trend in time from both. "
+               "The colours are this panel's own key (two tests per window), not the ★ key of the lag charts. "
                "Green: both the rank test and the regression test (the dose added to time in a linear model) stay "
                f"below {summary['alpha']} after the Bonferroni correction over the windows, with more heat going with a worse "
                "response; yellow: the rank test only, a fragile result; purple: significant the other way round, more heat "
@@ -188,9 +190,8 @@ def render(out: Path, state: dict) -> None:
 
     with st.expander("Per-window table"):
         table = window_table(summary)
-        st.dataframe(theme.readable(table).style.format({c: "{:.3g}" for c in table.columns
-                                                         if c not in ("window (months)", "status", "months used") and not theme.is_p_column(c)}
-                                                        | {"ΔR² (dose over time)": "{:.1%}"}, na_rep="—"),
+        st.dataframe(theme.styled(table, {c: "{:.3g}" for c in table.columns if c not in ("window (months)", "status", "months used")}
+                                  | {"ΔR² (dose over time)": "{:.1%}"}),
                      hide_index=True, use_container_width=True)
         st.download_button("Download the table (CSV)", table.to_csv(index=False).encode(), "thermal_dose_windows.csv", "text/csv",
                            key="thermal_legacy_download")

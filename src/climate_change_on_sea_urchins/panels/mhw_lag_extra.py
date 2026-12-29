@@ -88,16 +88,16 @@ def sea_figure(sea: pd.DataFrame, label: str, unit: str, alpha: float) -> go.Fig
                              line=dict(color=theme.RESPONSE, width=2.5),
                              error_y=dict(type="data", symmetric=False, array=sea["ci_upper"] - sea["mean_response"],
                                           arrayminus=sea["mean_response"] - sea["ci_lower"], color="rgba(42,157,143,0.4)"),
-                             marker=dict(size=[12 if s else 7 for s in sig], color=[theme.PASS if s else theme.RESPONSE for s in sig],
-                                         line=dict(color="white", width=1)),
-                             customdata=np.c_[sea["n"], sea["p_bh"]],
-                             hovertemplate="lag %{x}<br>%{y:.3g}<br>%{customdata[0]} events<br>p (BH) %{customdata[1]:.3g}<extra></extra>"),
+                             marker=dict(size=[12 if s else 7 for s in sig],
+                                         **theme.state_marker([theme.PASS if s else theme.NOT_PASS for s in sig])),
+                             customdata=np.c_[sea["n"], sea["p_bh"].map(theme.p_text)],
+                             hovertemplate="lag %{x}<br>%{y:.3g}<br>%{customdata[0]} events<br>p (BH): %{customdata[1]}<extra></extra>"),
                   row=1, col=1)
     fig.add_trace(go.Bar(x=sea["lag"], y=sea["n"], marker_color=[theme.HEAT if t else theme.NEUTRAL for t in sea["tested"]],
                          name="events with a measurement", showlegend=False), row=2, col=1)
     for yref in ("y domain", "y2 domain"):
         fig.add_shape(type="line", x0=0, x1=0, y0=0, y1=1, xref="x", yref=yref, line=dict(color=theme.HEAT_DARK, dash="dot"))
-    fig.update_yaxes(title_text=f"{label}{f' ({unit})' if _unit(unit) else ''}", row=1, col=1)
+    fig.update_yaxes(title_text=theme.with_unit(label, unit), row=1, col=1)
     fig.update_yaxes(title_text="events", row=2, col=1)
     fig.update_xaxes(title_text="months from the heatwave peak (0 = the month of the peak)", dtick=1, row=2, col=1)
     return fig
@@ -110,7 +110,7 @@ def predictions_figure(pred: pd.DataFrame, label: str, unit: str) -> go.Figure:
                                  name=f"{inten:.2f} °C ({int(pct)}th percentile of the events)",
                                  line=dict(color=INTENSITY_COLORS.get(int(pct), theme.HEAT), width=2.5)))
     fig.update_xaxes(title_text="months after the end of the event", dtick=1)
-    fig.update_yaxes(title_text=f"predicted {label}{f' ({unit})' if _unit(unit) else ''}")
+    fig.update_yaxes(title_text=theme.with_unit(f"predicted {label}", unit))
     return fig
 
 
@@ -137,8 +137,9 @@ def render(out: Path, state: dict) -> None:
              "of other years give, picked at random: where the line leaves the band, the months around heatwaves differ from "
              "ordinary months of the same season. " + sea_sentence(sea, info, unit, sign, alpha))
     theme.show(sea_figure(sea, label, unit, alpha), height=460, key="mhw_lag_extra_sea")
-    st.caption(f"Superposed epoch analysis (lag 0 = the calendar month of the peak). Larger dark-blue points: lags below p = {alpha:g} "
-               f"after the Benjamini-Hochberg correction over the {int(sea['tested'].sum())} lags tested; whiskers: 95% interval "
+    st.caption(f"Superposed epoch analysis (lag 0 = the calendar month of the peak). Larger dark-green points: lags below p = {alpha:g} "
+               f"after the Benjamini-Hochberg correction over the {int(sea['tested'].sum())} lags tested, light grey the "
+               "others; whiskers: 95% interval "
                f"of the mean; bars below: how many events have a measurement at each lag (a lag with fewer than "
                f"{info['min_events_per_lag']} is not tested, grey). The chance band comes from {info['bootstrap']} random draws "
                f"(seed {info['seed']}) of the same calendar months in another year, up to {info['null_window_years']} years "
@@ -173,7 +174,7 @@ def render(out: Path, state: dict) -> None:
                   "the model treats them as separate observations." if summary.get("shared_measurements") else ""))
     with st.expander("Coefficients of the model"):
         t = coefficients(summary)
-        st.dataframe(theme.readable(t).style.format({"coefficient": "{:.4g}", "standard error": "{:.3g}"}, na_rep="—"),
+        st.dataframe(theme.styled(t, {"coefficient": "{:.4g}", "standard error": "{:.3g}"}),
                      hide_index=True, use_container_width=True)
         st.download_button("Download CSV", pred.to_csv(index=False), "mixed_effects_predictions.csv", "text/csv",
                            key="mhw_lag_extra_pred_csv")

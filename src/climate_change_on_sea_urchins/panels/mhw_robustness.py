@@ -102,11 +102,11 @@ def battery_table(arms: dict, files: dict, label: str, direction: str, alpha: fl
 def lag_figure(table: pd.DataFrame, r: str, p_bh: str, alpha: float, levels: str | None = None) -> go.Figure:
     sig = table[p_bh] < alpha
     fig = go.Figure(go.Bar(x=table["lag"], y=table[r], name="month-to-month changes" if levels else "Spearman r",
-                           marker_color=np.where(sig, theme.PASS, theme.NOT_PASS), text=np.where(sig, STAR, ""),
+                           marker=theme.state_marker(np.where(sig, theme.PASS, theme.NOT_PASS)), text=np.where(sig, STAR, ""),
                            textposition="outside"))
     if levels:
         fig.add_trace(go.Scatter(x=table["lag"], y=table[levels], name="levels (descriptive)", mode="lines+markers",
-                                 line=dict(color=theme.DEEP, dash="dot", width=1.5), marker=dict(symbol="diamond", size=7)))
+                                 line=dict(color=theme.DESCRIPTIVE, dash="dot", width=1.5), marker=dict(symbol="diamond", size=7)))
     fig.add_hline(y=0, line_color="#495057", line_width=0.8)
     fig.update_xaxes(title_text="lag (months)", dtick=1)
     fig.update_yaxes(title_text="Spearman r")

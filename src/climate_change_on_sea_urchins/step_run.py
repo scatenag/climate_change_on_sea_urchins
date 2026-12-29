@@ -401,14 +401,15 @@ def ccf_figure(ccf: pd.DataFrame, alpha: float = 0.05, *, adverse_direction: str
                known_lag: int | None = None) -> go.Figure:
     """Spearman r by lag, with the key of the theme (`theme.key_caption`): the lags that pass the Benjamini-Hochberg correction
     saturated and marked ★ (not by colour alone), those that pass and are marked as a probable echo of a stronger lag lighter and
-    marked ≈, with the lag they echo in the hover, those whose partial could not be computed lighter and marked ?; the others in
-    grey; a lag not tested has no bar (the table says why). The y axis says which side of 0 goes toward the declared adverse
-    direction; for a test series, a dashed line marks the lag it was generated with."""
+    marked ≈, with the lag they echo in the hover, those whose partial could not be computed lighter and marked ?; the others
+    light grey, outlined; a lag not tested has no bar (the table says why). The y axis says which side of 0 goes toward the
+    declared adverse direction; for a test series, a dashed line marks the lag it was generated with."""
     tested = ccf[ccf["p_value"].notna()].copy()
     state = lag_panel.echo_state(tested)
     tested["echo_lag"] = tested["echo_of"] if "echo_of" in tested.columns else pd.NA
     up = tested["lag"].isin(set(significant_lags(ccf, alpha)["lag"]))
-    hover = "lag %{x}: r = %{y:+.2f}, p corrected = %{customdata[0]:.3g}, %{customdata[1]} pairs"
+    tested["p_shown"] = tested["p_bh"].map(theme.p_text)
+    hover = "lag %{x}: r = %{y:+.2f}, p corrected: %{customdata[0]}, %{customdata[1]} pairs"
     fig = go.Figure()
     for name, color, mark, rows, extra in (
             (f"{theme.STAR} passes the Benjamini-Hochberg correction (p corrected < {alpha:g})", theme.PASS, theme.STAR,
@@ -419,9 +420,9 @@ def ccf_figure(ccf: pd.DataFrame, alpha: float = 0.05, *, adverse_direction: str
              tested[up & (state == "not checked")], "<br>partial correlation could not be computed"),
             ("does not pass it", theme.NOT_PASS, None, tested[~up], "")):
         if len(rows):
-            fig.add_bar(x=rows["lag"], y=rows["spearman_r"], name=name, marker_color=color,
+            fig.add_bar(x=rows["lag"], y=rows["spearman_r"], name=name, marker=theme.state_marker([color] * len(rows)),
                         text=[mark] * len(rows) if mark else None, textposition="outside",
-                        customdata=rows[["p_bh", "n", "echo_lag"]].astype(object).to_numpy(),
+                        customdata=rows[["p_shown", "n", "echo_lag"]].astype(object).to_numpy(),
                         hovertemplate=hover + extra + "<extra></extra>")
     fig.add_hline(y=0, line_color="#6c757d", line_width=1)
     if known_lag is not None:
@@ -453,21 +454,35 @@ RESULT_HELP = {
 }
 
 
-NOT_TESTED = "— (too few pairs)"
+NOT_TESTED = "— (too few pairs)"      # when run.json gives no reason for a lag not tested
+
+
+def not_tested_text(lag: int, run: dict | None) -> str:
+    """What the p columns of a lag not tested show: the reason `run.json` gives for it (`tests.not_performed`), else NOT_TESTED."""
+    reasons = {int(x["lag"]): x.get("reason") for x in ((run or {}).get("tests") or {}).get("not_performed") or []}
+    return f"— ({reasons[int(lag)]})" if reasons.get(int(lag)) else NOT_TESTED
 
 
 def result_table(ccf: pd.DataFrame) -> pd.DataFrame:
-    """The table of step 3: one row per lag, with the echo mark in words and the p values as text (`theme.p_text`); a lag that was
-    not tested says why."""
+    """The table of step 3: one row per lag, with the echo mark in words; the p values stay numbers (`result_view` shows them)."""
     state = lag_panel.echo_state(ccf)
     echo_of = ccf["echo_of"] if "echo_of" in ccf.columns else pd.Series(pd.NA, index=ccf.index)
     words = [f"probable echo of lag {int(e)}" if st_ == "echo" else
              "not checked: partial correlation could not be computed" if st_ == "not checked" else "" for e, st_ in zip(echo_of, state)]
     table = ccf.rename(columns={"n": "pairs", "spearman_r": "r", "r_toward_adverse": "r toward adverse", "p_value": "p",
                                 "p_bh": "p corrected"}).assign(**{"echo of": words})
-    for c in ("p", "p corrected"):
-        table[c] = [theme.p_text(v) if pd.notna(v) else NOT_TESTED for v in table[c]]
     return table[["lag", "pairs", "r", "r toward adverse", "p", "p corrected", "echo of"]]
+
+
+def result_view(ccf: pd.DataFrame, run: dict | None = None):
+    """The table as step 3 shows it: p values through `theme.p_text`, r with its sign, and in the p columns of a lag not tested
+    the reason (`not_tested_text`). The columns stay numbers, so they sort as numbers."""
+    table = result_table(ccf)
+    view = theme.styled(table, {"r": "{:+.2f}", "r toward adverse": "{:+.2f}"})
+    for i in table.index[table["p"].isna()]:
+        text = not_tested_text(table.at[i, "lag"], run)
+        view = view.format(lambda _, t=text: t, subset=pd.IndexSlice[[i], ["p", "p corrected"]])
+    return view
 
 
 def _show_result(ctx) -> None:
@@ -493,9 +508,8 @@ def _show_result(ctx) -> None:
     theme.show(ccf_figure(ccf, run_alpha(run), adverse_direction=p.get("adverse_direction"), known_lag=known_lag), height=340,
                key="s3_ccf")
     st.caption(theme.key_caption())
-    st.dataframe(result_table(ccf), hide_index=True,
-                 column_config={c: (st.column_config.NumberColumn(help=h, format="%+.2f") if c.startswith("r") else
-                                    st.column_config.Column(help=h)) for c, h in RESULT_HELP.items()})
+    st.dataframe(result_view(ccf, run), hide_index=True,
+                 column_config={c: st.column_config.Column(help=h) for c, h in RESULT_HELP.items()})
     st.caption(f"Driver: {p['driver']} against the climatology {p['climatology_baseline'][0]}–{p['climatology_baseline'][1]}; "
                f"response: `{p['response_label']}` (adverse direction: {p['adverse_direction']}); lags 0 to {p['max_lag_months']}; "
                f"transform: {p['transform']}; pairs: {p['pairs']}; correction: {p['correction']}.")

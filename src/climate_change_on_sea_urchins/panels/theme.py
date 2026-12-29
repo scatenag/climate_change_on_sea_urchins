@@ -1,11 +1,14 @@
 """One look for every chart of the results page: the colours of the app's theme (.streamlit/config.toml), a clean background,
 readable fonts, and the same colour for the same thing in every panel (the response, the temperature, the heatwaves).
 
-One meaning per colour. Whether a test passes its correction is said by one key, the same in every panel (`key_caption`):
-saturated with ★ when it passes, light with ≈ when it passes but is marked as a probable echo of a stronger lag (light with ?
-when that could not be checked), grey when it does not pass. A direction (a positive or negative r, a response that goes up or
-down) is said by one diverging scale only, `DIVERGING`, blue for lower and red for higher. Every colour that carries a meaning
-has at least 3:1 contrast against the page's background, and the captions 4.5:1 (WCAG 2.1, tests/test_ux_charts.py)."""
+Two keys that do not share a hue. Whether a test passes its correction is said by one key in the panels that mark a lag (step 3,
+the heatwave lags, the robustness checks, the superposed epochs; `key_caption`): dark green with ★ when it passes, light green with
+≈ when it passes but is marked as a probable echo of a stronger lag (? when that could not be checked), light grey when it does
+not pass. A direction (a positive or negative r, a value that goes up or down) is said by one diverging scale, `DIVERGING`, blue
+for lower and red for higher, and by its two ends (`LOWER`, `HIGHER`) where a bar has a direction; green is in neither. Other
+colours name things (the response, the temperature, the heatwave categories); the thermal-legacy panel keeps a key of its own,
+stated in its caption. The marks of the three states differ by 1.5:1 or more from each other and keep 3:1 against the page
+(the light ones with an outline), the captions 4.5:1 (WCAG 2.1, tests/test_ux_charts.py)."""
 from __future__ import annotations
 
 import re
@@ -14,6 +17,7 @@ import textwrap
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from plotly.colors import get_colorscale
 from plotly.subplots import make_subplots
 
 from .. import catalog
@@ -27,11 +31,12 @@ RESPONSE = "#2a9d8f"       # the response series, everywhere
 IMPUTED = "#7d8895"        # a filled (not measured) value
 HEAT = "#e76f51"           # warm: temperature and heatwaves
 HEAT_DARK = "#9d0208"
-OCEAN_LIGHT = "#4a8fc4"    # the app colour with less weight: a lag that passes but carries a reading mark (≈ or ?)
 GOOD, BAD, NEUTRAL = "#2a9d8f", "#e63946", "#adb5bd"
 VARIABLE_COLORS = {"response": RESPONSE, "Temperature": HEAT, "Salinity": "#6a4c93", "O2": OCEAN, "pH": "#f4a261", "CO2": "#495057"}
 CATEGORY_COLORS = {"Moderate": "#ffd166", "Strong": "#f4a261", "Severe": "#e76f51", "Extreme": "#9d0208"}
 DIVERGING = "RdBu_r"       # the one scale of a direction: blue = lower or negative, red = higher or positive
+LOWER, HIGHER = get_colorscale(DIVERGING)[0][1], get_colorscale(DIVERGING)[-1][1]   # its two ends, for a bar with a direction
+DESCRIPTIVE = "#343a40"    # a descriptive line drawn with a test (not part of either key)
 TITLE_WIDTH = 50           # characters per line of a chart's title: it wraps instead of being cut on a narrow screen
 
 
@@ -62,10 +67,8 @@ def color_of(variable: str) -> str:
 
 # --- names and units of the series (the monthly heatwave metrics, the catalogue's unit strings) --------------------------
 SERIES_NAMES = {"mhw_peak_intensity": "Heatwave peak intensity", "mhw_days": "Heatwave days", "mhw_cum_intensity": "Heatwave cumulative intensity"}
-SERIES_UNITS = {"mhw_peak_intensity": "°C", "mhw_days": "days", "mhw_cum_intensity": "°C·days"}      # what dataset_builder computes
 UNIT_TEXT = {"degC": "°C", "1": "", "0.001": "PSU", "mmol m-3": "mmol/m³"}
 FEATURE_NAMES = {"mhw_peak": "peak intensity", "mhw_days": "heatwave days"}            # the lagged features of the random forest
-FEATURE_UNITS = {"mhw_peak": "°C", "mhw_days": "days"}
 OTHER_FEATURES = {"time_index": "time (years since the first month)", "month_sin": "season (sine of the month)",
                   "month_cos": "season (cosine of the month)"}
 _LAGGED = re.compile(r"(mhw_peak|mhw_days)_lag(\d+)")
@@ -83,6 +86,11 @@ def series_name(column: str, response_label: str) -> str:
 
 def unit_text(unit: str | None) -> str:
     return UNIT_TEXT.get(unit, unit or "") if unit is not None else ""
+
+
+_SST = unit_text(catalog.get("sst_daily").unit_analysis)   # the heatwaves' unit
+SERIES_UNITS = {"mhw_peak_intensity": _SST, "mhw_days": "days", "mhw_cum_intensity": f"{_SST}·days"}  # what dataset_builder computes
+FEATURE_UNITS = {"mhw_peak": SERIES_UNITS["mhw_peak_intensity"], "mhw_days": SERIES_UNITS["mhw_days"]}
 
 
 def unit_after(unit: str | None) -> str:
@@ -106,11 +114,6 @@ def with_unit(name: str, unit: str | None) -> str:
     """'name (unit)', or the name alone for a dimensionless value ('1' in a study or the catalogue)."""
     shown = unit_text(unit)
     return f"{name} ({shown})" if shown else name
-
-
-def series_label(column: str, response_label: str, response_unit: str | None = None) -> str:
-    """The name of a column with its unit: 'Heatwave days (days)', 'CO2 (µatm)', the response's label and unit."""
-    return with_unit(series_name(column, response_label), column_unit(column, response_unit))
 
 
 def feature_name(feature: str) -> str:
@@ -139,7 +142,7 @@ def p_text(p) -> str:
 
 def fmt_p(p) -> str:
     """A p value in a sentence: '= 0.0123' (3 significant digits) or '< 0.001', 'not computed' when there is none."""
-    if p is None or p != p:
+    if p is None or pd.isna(p):
         return "not computed"
     return "< 0.001" if p < 0.001 else f"= {p:.3g}"
 
@@ -149,30 +152,67 @@ def is_p_column(name) -> bool:
     return isinstance(name, str) and bool(_P_COLUMN.search(name))
 
 
-def readable(frame: pd.DataFrame) -> pd.DataFrame:
-    """The table as a reader sees it: every p column in words through `p_text` (the numbers of the files are not changed)."""
-    return frame.assign(**{c: frame[c].map(p_text) for c in frame.columns if is_p_column(c)})
+def number_text(v) -> str:
+    """Another number of a table: up to 4 decimals (3 significant digits below 0.001), '—' when there is none."""
+    if v is None or pd.isna(v):
+        return "—"
+    if not isinstance(v, float):
+        return str(v)
+    return f"{v:.3g}" if v != 0 and abs(v) < 0.001 else f"{v:.4f}".rstrip("0").rstrip(".")
+
+
+def styled(frame: pd.DataFrame, formats: dict | None = None, *, p_missing: str = "—"):
+    """The table as a reader sees it: every p column shown through `p_text` ('< 0.001', 3 significant digits; `p_missing` when
+    there is none), the other numbers through `number_text` or the `formats` given. Only the display changes: the columns stay
+    numbers, so they sort as numbers, and the files and downloads keep the values."""
+    formats, floats = formats or {}, set(frame.select_dtypes("float").columns)
+    view = frame.style.format(na_rep="—")
+    for c in frame.columns:                 # one column at a time: a format without `subset` resets the columns it does not name
+        if is_p_column(c):
+            view = view.format(lambda v: p_missing if v is None or pd.isna(v) else p_text(v), subset=[c])
+        elif c in formats:
+            view = view.format(formats[c], subset=[c], na_rep="—")
+        elif c in floats:
+            view = view.format(number_text, subset=[c])
+    return view
 
 
 def dataframe(frame: pd.DataFrame, **kwargs) -> None:
     """A table of a panel, with its p values readable."""
-    st.dataframe(readable(frame), hide_index=True, use_container_width=True, **kwargs)
+    st.dataframe(styled(frame), hide_index=True, use_container_width=True, **kwargs)
 
 
 # --- the key of the marks: one meaning per colour ---------------------------------------------------------------------
 RESPONSE_DARK = "#1f7a70"  # the response's colour for text on white (contrast)
-MUTED = "#868e96"          # a bar or mark that did not pass a test
-PASS, PASS_LIGHT, NOT_PASS = OCEAN, OCEAN_LIGHT, MUTED
+PASS = "#1b6e2e"           # passes the correction: a hue in neither end of DIVERGING nor among the series' colours
+PASS_LIGHT = "#66b874"     # passes, with a reading mark (≈ or ?): the same hue, lighter, outlined in PASS
+NOT_PASS = "#ced4da"       # does not pass: light grey, outlined in NOT_PASS_LINE
+NOT_PASS_LINE = "#6c757d"
+OUTLINE = {PASS: PASS, PASS_LIGHT: PASS, NOT_PASS: NOT_PASS_LINE}
 STAR, ECHO, UNCHECKED = "★", "≈", "?"
+
+
+def state_marker(colors) -> dict:
+    """The marker of bars or points coloured by the key: each with the outline of its state, so a light one keeps 3:1."""
+    colors = list(colors)
+    return dict(color=colors, line=dict(color=[OUTLINE.get(c, c) for c in colors], width=1.5))
 
 
 def key_caption(*, echoes: bool = True) -> str:
     """The key of the colours and marks, the same in every panel that marks a test."""
-    text = f"{STAR} dark blue: passes the correction"
+    text = f"{STAR} dark green: passes the correction"
     if echoes:
-        text += (f"; {ECHO} light blue: passes, but probably an echo of a stronger lag; {UNCHECKED} light blue: passes, whether it "
-                 "is an echo could not be checked")
-    return text + "; grey: does not pass."
+        text += (f"; {ECHO} light green: passes, but probably an echo of a stronger lag; {UNCHECKED} light green: passes, whether "
+                 "it is an echo could not be checked")
+    return text + "; light grey: does not pass."
+
+
+def adverse_caption(label: str, direction: str | None, *, where: str = "") -> str:
+    """Which colour of `DIVERGING` goes toward the adverse direction the study declared ('' when it declared none)."""
+    if direction not in ("decrease", "increase"):
+        return ""
+    worse, colour = ("lower", "blue") if direction == "decrease" else ("higher", "red")
+    return f"For this study a {worse} {label} is worse: {where}{colour} cells go toward the adverse direction."
 
 
 # --- small multiples: one series per row, each on its own scale --------------------------------------------------------
@@ -186,5 +226,4 @@ def small_multiples(series: list[pd.Series], titles: list[str]) -> go.Figure:
         fig.add_trace(go.Scatter(x=s.index, y=s.to_numpy(), mode="lines", name=title, showlegend=False,
                                  line=dict(color=color_of(str(s.name)), width=1.2)), row=i, col=1)
     fig.update_yaxes(autorange=True, rangemode="normal")
-    fig.update_layout(hovermode="x")
     return fig

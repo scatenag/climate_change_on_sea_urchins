@@ -57,11 +57,12 @@ def heatmap(m: dict, names: dict) -> go.Figure:
     r = m["spearman_r"]
     labels = [names[s] for s in r.index]
     text = [[cell_text(r.iloc[i, j]) if i != j else "1" for j in range(len(r))] for i in range(len(r))]
-    custom = np.dstack([m["n"].to_numpy(), m["n_eff"].to_numpy(), m["p_value"].to_numpy()])
-    fig = go.Figure(go.Heatmap(z=r.to_numpy(), x=labels, y=labels, zmin=-1, zmax=1, colorscale="RdBu_r", text=text,
+    custom = np.dstack([m["n"].to_numpy(dtype=object), m["n_eff"].to_numpy(dtype=object),
+                        m["p_value"].map(theme.p_text).to_numpy(dtype=object)])
+    fig = go.Figure(go.Heatmap(z=r.to_numpy(), x=labels, y=labels, zmin=-1, zmax=1, colorscale=theme.DIVERGING, text=text,
                                texttemplate="%{text}", customdata=custom, colorbar=dict(title="r"),
                                hovertemplate="%{y} × %{x}<br>r = %{z:.2f}<br>months in common %{customdata[0]}<br>"
-                                             "effective pairs %{customdata[1]:.1f}<br>p %{customdata[2]:.3g}<extra></extra>"))
+                                             "effective pairs %{customdata[1]:.1f}<br>p: %{customdata[2]}<extra></extra>"))
     fig.update_yaxes(autorange="reversed")
     fig.update_layout(hovermode="closest")
     return fig

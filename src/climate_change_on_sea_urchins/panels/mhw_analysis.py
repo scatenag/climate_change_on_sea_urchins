@@ -220,13 +220,15 @@ def profile_figure(diff_rows: pd.DataFrame, level_rows: pd.DataFrame, alpha: flo
                      for e, a, u in zip(echo_of, echo, unchecked)], dtype=object)
     fig = go.Figure()
     fig.add_trace(go.Bar(x=diff_rows["lag"], y=diff_rows["spearman_r"], name="month-to-month changes",
-                         marker_color=np.where(echo | unchecked, theme.PASS_LIGHT, np.where(sig, theme.PASS, theme.NOT_PASS)),
+                         marker=theme.state_marker(np.where(echo | unchecked, theme.PASS_LIGHT,
+                                                            np.where(sig, theme.PASS, theme.NOT_PASS))),
                          text=np.where(echo, ECHO, np.where(unchecked, UNCHECKED, np.where(sig, STAR, ""))), textposition="outside",
-                         customdata=np.c_[diff_rows["n"], diff_rows["p_value"], diff_rows["p_bh"], said],
-                         hovertemplate="lag %{x}: r = %{y:+.2f}<br>%{customdata[0]} pairs, p = %{customdata[1]:.3g}, "
-                                       "corrected p = %{customdata[2]:.3g}%{customdata[3]}<extra></extra>"))
+                         customdata=np.c_[diff_rows["n"],
+                                          diff_rows["p_value"].map(theme.p_text), diff_rows["p_bh"].map(theme.p_text), said],
+                         hovertemplate="lag %{x}: r = %{y:+.2f}<br>%{customdata[0]} pairs, p: %{customdata[1]}, "
+                                       "corrected p: %{customdata[2]}%{customdata[3]}<extra></extra>"))
     fig.add_trace(go.Scatter(x=level_rows["lag"], y=level_rows["spearman_r"], name="levels (descriptive)", mode="lines+markers",
-                             line=dict(color=theme.DEEP, dash="dot", width=1.5), marker=dict(symbol="diamond", size=7)))
+                             line=dict(color=theme.DESCRIPTIVE, dash="dot", width=1.5), marker=dict(symbol="diamond", size=7)))
     rmin = diff_rows["min_detectable_r"]
     if rmin.notna().any():
         for sign in (1, -1):
@@ -244,8 +246,10 @@ def profile_figure(diff_rows: pd.DataFrame, level_rows: pd.DataFrame, alpha: flo
 def heatmap_figure(diff: pd.DataFrame, label: str, alpha: float, value: str = "spearman_r", marks: str = "p_bh") -> go.Figure:
     order = list(dict.fromkeys(diff["variable"]))
     z = diff.pivot(index="variable", columns="lag", values=value).reindex(order)
-    p = diff.pivot(index="variable", columns="lag", values=marks).reindex(order)
-    text = np.where(p.to_numpy() < alpha, STAR, "")
+    state = echo_state(diff)
+    sig = diff[marks] < alpha
+    mark = np.where(sig & (state == "echo"), ECHO, np.where(sig & (state == "not checked"), UNCHECKED, np.where(sig, STAR, "")))
+    text = diff.assign(_mark=mark).pivot(index="variable", columns="lag", values="_mark").reindex(order).fillna("").to_numpy()
     lim = float(np.nanmax(np.abs(z.to_numpy()))) if np.isfinite(z.to_numpy()).any() else 1.0
     fig = go.Figure(go.Heatmap(z=z.to_numpy(), x=[str(c) for c in z.columns], y=[theme.series_name(v, label) for v in z.index],
                                text=text, texttemplate="%{text}", textfont=dict(size=16, color="black"), colorscale=theme.DIVERGING,
@@ -277,7 +281,7 @@ def ardl_figure(ardl: pd.DataFrame) -> go.Figure:
                              fillcolor="rgba(42,157,143,0.18)", line=dict(width=0), name="95% interval", hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=ardl["lag"], y=ardl["cumul"], mode="lines+markers", name="cumulative effect",
                              line=dict(color=theme.RESPONSE, width=2.5)))
-    fig.add_trace(go.Bar(x=ardl["lag"], y=ardl["coef"], name="effect at each lag", marker_color=theme.SEA, opacity=0.6))
+    fig.add_trace(go.Bar(x=ardl["lag"], y=ardl["coef"], name="effect at each lag", marker_color=theme.RESPONSE, opacity=0.35))
     fig.add_hline(y=0, line_color="#495057", line_width=0.8)
     fig.update_xaxes(title_text="lag (months)", dtick=1)
     return fig
@@ -317,8 +321,10 @@ def render(out: Path, state: dict) -> None:
 
     theme.show(heatmap_figure(d["diff"], label, alpha), height=110 + 38 * len(variables),
                title="Every variable at every lag (month-to-month changes)", key=f"{KEY}_heatmap")
-    st.caption(f"Red: heatwaves go with an increase k months later; blue: with a decrease. {STAR}: passes the correction "
-               "within its row. Empty cells had too few pairs to be tested.")
+    adverse = theme.adverse_caption(label, direction, where=f"in the row of {label}, ")
+    st.caption("Red: heatwaves go with an increase k months later; blue: with a decrease." + (f" {adverse}" if adverse else "")
+               + f" {STAR}: passes the correction within its row; {ECHO}: passes, but probably an echo of a stronger lag; "
+               f"{UNCHECKED}: passes, whether it is an echo could not be checked. Empty cells had too few pairs to be tested.")
 
     st.markdown("**Granger causality**: do past heatwaves help to predict a variable beyond its own past?")
     gt = granger_table(d["granger"], label)
