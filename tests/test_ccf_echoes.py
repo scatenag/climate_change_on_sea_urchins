@@ -267,9 +267,9 @@ def test_a_lag_whose_partial_cannot_be_computed_is_not_checked_and_conditions_no
     assert "lag 3 (r = " not in text and ("Lag 3 also passes the correction; whether it is an echo was not checked: the partial "
                                           "correlation could not be computed.") in text
     fig = step_run.ccf_figure(ccf, 0.05)
-    unchecked = next(t for t in fig.data if t.name == "passes, partial correlation could not be computed")
+    unchecked = next(t for t in fig.data if t.name == "? passes, partial correlation could not be computed")
     assert list(unchecked.x) == [3] and list(unchecked.text) == ["?"]
-    kept = next(t for t in fig.data if t.name.startswith("✓ passes"))
+    kept = next(t for t in fig.data if t.name.startswith("★ passes"))
     assert 3 not in list(kept.x)
 
 
@@ -277,13 +277,13 @@ def test_the_chart_marks_the_echoes_apart_and_not_by_colour_alone(demo_out):
     ccf = pd.read_csv(demo_out / "ccf.csv")
     fig = step_run.ccf_figure(ccf, 0.05, adverse_direction="decrease", known_lag=3)
     traces = {t.name: t for t in fig.data}
-    echo = traces["passes, probable echo of a stronger lag"]
-    assert echo.marker.color == theme.OCEAN_LIGHT and echo.marker.color != theme.SEA     # SEA is "does not pass" in the panel
+    echo = traces["≈ passes, probable echo of a stronger lag"]
+    assert set(echo.marker.color) == {theme.PASS_LIGHT} != {theme.NOT_PASS}
     assert sorted(echo.x) == [2, 4, 5] and list(echo.text) == ["≈"] * 3
     assert "echo of lag" in echo.hovertemplate and [c[-1] for c in echo.customdata] == [3, 3, 3]
-    kept = next(t for n, t in traces.items() if n.startswith("✓ passes"))
-    assert list(kept.x) == [3] and list(kept.text) == ["✓"]
-    assert echo.marker.color != kept.marker.color
+    kept = next(t for n, t in traces.items() if n.startswith("★ passes"))
+    assert list(kept.x) == [3] and list(kept.text) == ["★"]
+    assert set(echo.marker.color) != set(kept.marker.color)
 
 
 def test_the_verdict_lists_the_echoes_and_the_other_lags_apart():
@@ -396,7 +396,7 @@ def test_the_panel_says_and_draws_the_echoes():
     bars = fig.data[0]
     assert list(bars.text) == ["≈", lag_panel.STAR, "≈"]
     assert [c[-1] for c in bars.customdata] == ["<br>probable echo of lag 3", "", "<br>probable echo of lag 3"]
-    assert "%{customdata[3]}" in bars.hovertemplate and bars.marker.color[0] == theme.HEAT_LIGHT != bars.marker.color[1]
+    assert "%{customdata[3]}" in bars.hovertemplate and bars.marker.color[0] == theme.PASS_LIGHT != bars.marker.color[1]
     none = _rows([None, None, None]).assign(echo_check=["kept", "kept", "kept"])
     assert "echo" not in lag_panel.headline(none, "Fertility", "decrease", 0.05)
     assert "echo" not in lag_panel.variable_sentence(none, "response", "Fertility", "decrease", 0.05)

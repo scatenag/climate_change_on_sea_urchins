@@ -40,10 +40,10 @@ def summary(v: dict, start_month: int = 1) -> str:
         span = (f"{v['ci90_lo_year']}–{v['ci90_hi_year']}" if start_month == 1 else
                 f"{y(v['ci90_lo_year'])} to {y(v['ci90_hi_year'])}")
         return (f"{name.capitalize()}: a change of level after {y(before)}, first year of the new level {y(v['break_year'])} "
-                f"(90% interval {span}); p = {v['bootstrap_p']:.3g} with {v['B']} bootstrap draws "
-                f"({v['p_bonferroni']:.3g} after Bonferroni over the two metrics, below α).")
-    return (f"{name.capitalize()}: no significant change of level (p = {v['bootstrap_p']:.3g} with {v['B']} bootstrap draws, "
-            f"{v['p_bonferroni']:.3g} after Bonferroni over the two metrics, not below α = {v['alpha']:g}).")
+                f"(90% interval {span}); p {theme.fmt_p(v['bootstrap_p'])} with {v['B']} bootstrap draws "
+                f"({theme.p_text(v['p_bonferroni'])} after Bonferroni over the two metrics, below α).")
+    return (f"{name.capitalize()}: no significant change of level (p {theme.fmt_p(v['bootstrap_p'])} with {v['B']} bootstrap draws, "
+            f"{theme.p_text(v['p_bonferroni'])} after Bonferroni over the two metrics, not below α = {v['alpha']:g}).")
 
 
 def figure(v: dict, start_month: int = 1) -> go.Figure:
@@ -126,6 +126,6 @@ def render(out: Path, state: dict) -> None:
                "split a steady trend in two, so a break here can be a trend read as a step.")
     with st.expander("Test values"):
         t = pd.DataFrame([values_row(v) for v in res["variants"]])
-        st.dataframe(t, hide_index=True, use_container_width=True)
+        theme.dataframe(t)
         st.download_button("Download (CSV)", t.to_csv(index=False).encode(), "mhw_annual_changepoint.csv", "text/csv",
                            key="mhw_annual_changepoint_download")

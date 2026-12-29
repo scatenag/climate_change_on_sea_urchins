@@ -12,11 +12,12 @@ from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from plotly.subplots import make_subplots
 
 from . import theme
 
 SECTION = "Heatwaves and response"
-SLICE_COLORS = ("#ffd166", "#f4a261", "#e76f51", "#9d0208", "#370617")
+SLICE_COLUMNS = 3              # small panels to a row: readable on a narrow screen too
 
 
 def _fmt(x: float) -> str:
@@ -31,7 +32,7 @@ def test_sentence(s: dict) -> str:
     return (f"Over {s['months_used']} measured months ({s['first_month']} to {s['last_month']}), the model with the {s['exposure_label']} "
             f"of the month and of the {s['max_lag_months']} before it {better} {s['response_label']}{detect} better than the same "
             f"model without it (likelihood ratio {t['statistic']:.2f}; {t['surrogates_at_least_as_large']} of {t['surrogates']} "
-            f"shifts of the exposure in time give one at least as large, p = {t['p_value']:.3g}, at the level {s['alpha']:g}).")
+            f"shifts of the exposure in time give one at least as large, p {theme.fmt_p(t['p_value'])}, at the level {s['alpha']:g}).")
 
 
 def glance(out: Path) -> dict:
@@ -55,7 +56,7 @@ def profile_sentence(s: dict) -> str:
     where = (f"The interval of the cumulative change excludes 0 at lag{'s' if len(lags) > 1 else ''} {', '.join(map(str, lags))}"
              if lags else "The interval of the cumulative change includes 0 at every lag")
     return (f"At {s['intensity_ref']:.3g}, the mean exposure of the months with a heatwave, the change in {label} summed over lags "
-            f"0 to {s['max_lag_months']} is {_fmt(s['final_cumulative_effect'])} {unit} ({s['ci_level']:.0%} interval "
+            f"0 to {s['max_lag_months']} is {_fmt(s['final_cumulative_effect'])}{theme.unit_after(unit)} ({s['ci_level']:.0%} interval "
             f"{_fmt(lo)} to {_fmt(hi)}){direction}. {where} (descriptive: {s['max_lag_months'] + 1} intervals, not corrected).")
 
 
@@ -71,7 +72,7 @@ def profile_figure(profile: pd.DataFrame, s: dict) -> go.Figure:
                                 line=dict(color=theme.OCEAN, width=2))])
     fig.add_hline(y=0, line_dash="dash", line_color="grey")
     fig.update_xaxes(title_text="lag (months)", dtick=1 if s["max_lag_months"] <= 24 else None)
-    fig.update_yaxes(title_text=f"cumulative change in {s['response_label']} ({s['response_unit']})")
+    fig.update_yaxes(title_text=theme.with_unit(f"cumulative change in {s['response_label']}", s["response_unit"]))
     return fig
 
 
@@ -82,20 +83,27 @@ def lag_figure(profile: pd.DataFrame, s: dict) -> go.Figure:
                                         arrayminus=profile["effect"] - profile["effect_low"], color="#495057")))
     fig.add_hline(y=0, line_color="grey")
     fig.update_xaxes(title_text="lag (months)", dtick=1 if s["max_lag_months"] <= 24 else None)
-    fig.update_yaxes(title_text=f"change in {s['response_label']} ({s['response_unit']})")
+    fig.update_yaxes(title_text=theme.with_unit(f"change in {s['response_label']}", s["response_unit"]))
     return fig
 
 
 def slice_figure(slices: pd.DataFrame, s: dict) -> go.Figure:
-    """The change against the exposure, one curve per chosen lag, with intervals."""
-    fig = go.Figure()
-    for i, (lag, sub) in enumerate(slices.groupby("lag")):
-        c = SLICE_COLORS[i % len(SLICE_COLORS)]
-        fig.add_trace(_band(sub["intensity"], sub["low"], sub["high"], c, f"lag {lag} interval"))
-        fig.add_trace(go.Scatter(x=sub["intensity"], y=sub["fit"], mode="lines", name=f"lag {lag}", line=dict(color=c, width=2)))
-    fig.add_hline(y=0, line_dash="dash", line_color="grey")
-    fig.update_xaxes(title_text=s["exposure_label"])
-    fig.update_yaxes(title_text=f"change in {s['response_label']} ({s['response_unit']})")
+    """The change against the exposure, one small panel per chosen lag (SLICE_COLUMNS to a row, the same y scale), with its
+    interval."""
+    groups = list(slices.groupby("lag"))
+    cols = min(SLICE_COLUMNS, len(groups))
+    rows = -(-len(groups) // cols)
+    fig = make_subplots(rows=rows, cols=cols, shared_yaxes="all", horizontal_spacing=0.04, vertical_spacing=0.18,
+                        subplot_titles=[f"lag {lag}" for lag, _ in groups])
+    for i, (lag, sub) in enumerate(groups):
+        r, c = i // cols + 1, i % cols + 1
+        fig.add_trace(_band(sub["intensity"], sub["low"], sub["high"], theme.RESPONSE, f"lag {lag} interval"), row=r, col=c)
+        fig.add_trace(go.Scatter(x=sub["intensity"], y=sub["fit"], mode="lines", name=f"lag {lag}", showlegend=False,
+                                 line=dict(color=theme.RESPONSE, width=2)), row=r, col=c)
+        fig.add_hline(y=0, line_dash="dash", line_color="grey", row=r, col=c)
+    for r in range(1, rows + 1):
+        fig.update_yaxes(title_text=theme.with_unit(f"change in {s['response_label']}", s["response_unit"]), row=r, col=1)
+    fig.update_xaxes(title_text=s["exposure_label"], row=rows, col=(cols + 1) // 2)
     return fig
 
 
@@ -103,8 +111,9 @@ def surface_figure(surface: pd.DataFrame, s: dict) -> go.Figure:
     """The whole surface: the change at each exposure (rows) and lag (columns), centred at 0 (no heatwave)."""
     grid = surface.pivot(index="intensity", columns="lag", values="fit")
     top = float(grid.abs().max().max()) or 1.0
-    fig = go.Figure(go.Heatmap(z=grid.to_numpy(), x=grid.columns, y=grid.index, colorscale="RdBu", zmid=0, zmin=-top, zmax=top,
-                               colorbar=dict(title=s["response_unit"]),
+    unit = theme.unit_text(s["response_unit"])
+    fig = go.Figure(go.Heatmap(z=grid.to_numpy(), x=grid.columns, y=grid.index, colorscale=theme.DIVERGING, zmid=0, zmin=-top,
+                               zmax=top, colorbar=dict(title=theme.with_unit("change", unit)),
                                hovertemplate="lag %{x}<br>exposure %{y:.2f}<br>change %{z:.3g}<extra></extra>"))
     fig.update_xaxes(title_text="lag (months)")
     fig.update_yaxes(title_text=s["exposure_label"])
@@ -126,10 +135,13 @@ def render(out: Path, state: dict) -> None:
     st.caption(f"The first chart adds up the change from lag 0 to each lag; the second shows each lag on its own. Both are at "
                f"{s['intensity_ref']:.3g}, the mean exposure of the months with a heatwave, against a month without any "
                f"(exposure 0), with {s['ci_level']:.0%} intervals.")
-    theme.show(slice_figure(slices, s), height=380, key="dlnm_slices", title="Change against the exposure, at a few lags")
+    theme.show(slice_figure(slices, s), height=120 + 220 * -(-slices["lag"].nunique() // SLICE_COLUMNS), key="dlnm_slices",
+               title="Change against the exposure, at a few lags")
     theme.show(surface_figure(surface, s), height=420, key="dlnm_surface", title="The whole surface: exposure x lag")
-    st.caption("Red: the response goes down at that exposure and lag; blue: it goes up; white: no change, compared with a month "
-               "without a heatwave. The slices are rows of the same surface, at the lags named.")
+    st.caption("Red: the response is higher at that exposure and lag; blue: it is lower; white: no change, compared with a month "
+               "without a heatwave (the same colours as the correlation maps: red up, blue down). "
+               + (theme.adverse_caption(label, s.get("adverse_direction")) + " " if s.get("adverse_direction") else "")
+               + "The slices are columns of the same surface, at the lags named.")
     with st.expander("Tables"):
         st.dataframe(profile, hide_index=True, use_container_width=True)
         st.download_button("Lag profile (CSV)", profile.to_csv(index=False), file_name="dlnm_lag_profile.csv", mime="text/csv",

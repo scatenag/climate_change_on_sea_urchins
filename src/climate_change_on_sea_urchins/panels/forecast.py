@@ -40,7 +40,7 @@ def summary_sentence(s: dict) -> str:
     return (f"A projection of {label} under {len(names)} scenarios ({', '.join(names)}) for {h['years']} years, "
             f"{h['first']} to {h['last']}, from a model fitted on {t['months']} consecutive months ({t['first']} to {t['last']}, "
             f"{t['measured_months']} of them measured). In {h['last']} the projected {label} ranges from {_fmt(min(finals))} to "
-            f"{_fmt(max(finals))} {unit} across the scenarios; the {worst}, the most adverse for this response, is under "
+            f"{_fmt(max(finals))}{theme.unit_after(unit)} across the scenarios; the {worst}, the most adverse for this response, is under "
             f"\u201c{s['most_adverse_at_the_end']}\u201d.")
 
 
@@ -105,7 +105,7 @@ def projection_figure(monthly: pd.DataFrame, projection: pd.DataFrame, s: dict, 
                                  line=dict(color=c, width=2, dash="dot" if name in REFERENCE_COLORS else "solid")))
     end = pd.Timestamp(s["training"]["last"] + "-01")
     fig.add_shape(type="line", x0=end, x1=end, xref="x", y0=0, y1=1, yref="paper", line=dict(dash="dash", color="grey"))
-    fig.update_yaxes(title_text=f"{s['response_label']} ({s['response_unit']})")
+    fig.update_yaxes(title_text=theme.with_unit(s["response_label"], s["response_unit"]))
     return fig
 
 

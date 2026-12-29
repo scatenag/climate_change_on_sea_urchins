@@ -46,12 +46,13 @@ def response_figure(monthly: pd.DataFrame, label: str, unit: str) -> go.Figure:
     if not filled.empty:
         fig.add_trace(go.Scatter(x=filled["Datetime"], y=filled["response"], mode="markers", name="filled (declared imputation)",
                                  marker=dict(size=6, color="white", line=dict(color=theme.IMPUTED, width=1.5))))
-    fig.update_yaxes(title_text=f"{label} ({unit})")
+    fig.update_yaxes(title_text=theme.with_unit(label, unit))
     return fig
 
 
 def variables_figure(monthly: pd.DataFrame, variables: list[str]) -> go.Figure:
-    fig = make_subplots(rows=len(variables), cols=1, shared_xaxes=True, vertical_spacing=0.04, subplot_titles=variables)
+    fig = make_subplots(rows=len(variables), cols=1, shared_xaxes=True, vertical_spacing=0.04,
+                        subplot_titles=[theme.with_unit(v, theme.column_unit(v)) for v in variables])
     for i, v in enumerate(variables, start=1):
         fig.add_trace(go.Scatter(x=monthly["Datetime"], y=monthly[v], mode="lines", name=v, showlegend=False,
                                  line=dict(color=theme.color_of(v), width=1.4)), row=i, col=1)
@@ -69,14 +70,15 @@ def provenance(run: dict) -> pd.DataFrame:
         depth, product = d.get("depth_m"), m.get("product")
         row = {"series": m.get("catalog_id", m.get("kind", "—"))}
         if product:                       # recorded since ADR-0026: which product, Mediterranean or global, and its grid
-            row.update({"product": product.get("id", "—"), "resolution": product.get("resolution", "—")})
+            row.update({"product": product.get("id", "—"), "resolution": product.get("resolution")
+                        or ("— (synthetic: no grid)" if product.get("kind") == "synthetic" else "—")})
             if "kind" in product:         # model or satellite, and what the value is (recorded since the review of ADR-0026)
                 row.update({"kind": product["kind"], "what the value is": product.get("description", "—")})
         row.update({"dataset (Copernicus Marine)": d.get("id", "—"), "version": d.get("version", "—"), "variable": d.get("variable", "—"),
                     "depth (m)": ("surface" if depth[0] is None else f"{depth[0]:g}–{depth[1]:g}") if depth else "—",
                     "from": period.get("start", "—"), "to": period.get("end", "—")})
         rows.append(row)
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows).fillna("—")
 
 
 def grid_words(run: dict) -> str:
@@ -121,7 +123,7 @@ def render(out: Path, state) -> None:
     st.markdown(f"##### {label}")
     filled = cov["response"]["months_imputed"]
     has_ci = monthly["response_ci_upper"].notna().any()
-    st.caption(f"Monthly values of the response ({unit})" + ("; bars: the interval the data give. " if has_ci else ". ")
+    st.caption(theme.with_unit("Monthly values of the response", unit) + ("; bars: the interval the data give. " if has_ci else ". ")
                + (f"{filled} month(s) were filled as the study declares (hollow points): the tests use measured months only."
                   if filled else "No month is filled: a month without a measurement stays empty."))
     theme.show(response_figure(monthly, label, unit), height=300, key="data_response")

@@ -83,7 +83,7 @@ def series_figure(table: pd.DataFrame, s: dict, label: str, unit: str) -> go.Fig
         fig.add_trace(go.Scatter(x=[first, split, None, split, last], y=[pre, pre, None, post, post], mode="lines",
                                  line=dict(color=color, width=2.5, dash=dash), showlegend=False, hoverinfo="skip"))
     fig.add_vline(x=split, line_color="#6c757d", line_dash="dot")
-    fig.update_yaxes(title_text=f"{label} ({unit})")
+    fig.update_yaxes(title_text=theme.with_unit(label, unit))
     return fig
 
 

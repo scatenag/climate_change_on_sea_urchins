@@ -87,7 +87,7 @@ def box_figure(part: pd.DataFrame, name: str, unit: str) -> go.Figure:
 
 def change_figure(means: pd.DataFrame, names: dict) -> go.Figure:
     m = means.dropna(subset=["change_pct"])
-    colors = [theme.HEAT if v > 0 else theme.OCEAN for v in m["change_pct"]]
+    colors = [theme.HIGHER if v > 0 else theme.LOWER for v in m["change_pct"]]   # the ends of the one scale of a direction
     fig = go.Figure(go.Bar(x=[names.get(s, s) for s in m["series"]], y=m["change_pct"], marker_color=colors,
                            text=[f"{v:+.1f}%" for v in m["change_pct"]], textposition="outside",
                            hovertemplate="%{x}: %{y:+.2f}%<extra></extra>"))
@@ -126,7 +126,7 @@ def render(out: Path, state: dict) -> None:
 
     st.markdown(f"##### Change of the mean, before → after {tests['split_date']}")
     theme.show(change_figure(means, names), height=380, key=f"{KEY}_change")
-    st.caption("Each bar: (mean after − mean before) / |mean before|. Warm: the mean went up; blue: it went down. The heatwave "
+    st.caption("Each bar: (mean after − mean before) / |mean before|. Red: the mean went up; blue: it went down. The heatwave "
                "metrics are shown for their means only. How to read it: a series with a trend always differs between an early "
                "and a late period, so a difference here does not date a change; the box plots show every month, to see whether "
                "the two sides overlap.")
@@ -137,7 +137,7 @@ def render(out: Path, state: dict) -> None:
                  "Mann-Whitney p": e.get("mannwhitney_p"), "p after BH": e.get("p_bh"), "why not": e.get("reason", "")}
                 for s, e in tests["series"].items()]
         table = pd.DataFrame(rows)
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        theme.dataframe(table)
         st.download_button("Before/after tests (CSV)", table.to_csv(index=False).encode(), "before_after_tests.csv", "text/csv",
                            key=f"{KEY}_dl_tests")
         st.download_button("Values of each side (CSV)", dist.assign(series=dist["series"].map(names.get)).to_csv(index=False).encode(),

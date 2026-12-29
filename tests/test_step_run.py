@@ -505,8 +505,8 @@ def test_an_independent_test_series_is_reported_as_not_found(after_step1):
 # --- the other analyses of the tool, which this study allows or not (M1.7) -------------------------------------------
 
 def _analyses_table(at):
-    """The table of analyses on the result page: the dataframe with an 'analysis' column."""
-    return next(d.value for d in at.dataframe if "analysis" in d.value.columns)
+    """The table of analyses on the result page: the table (it wraps its text) indexed by the analysis."""
+    return next(t.value for t in at.table if t.value.index.name == "analysis").reset_index()
 
 
 def test_the_result_page_lists_the_analyses_that_are_off_with_the_same_reasons_as_the_file(after_step1):
@@ -594,9 +594,9 @@ def test_the_chart_of_the_lags_marks_those_that_pass_the_correction():
                         "r_toward_adverse": [-0.1, 0.5, -0.45, float("nan")], "p_value": [0.5, 0.001, 0.004, float("nan")],
                         "p_bh": [0.5, 0.003, 0.006, float("nan")]})
     fig = step_run.ccf_figure(ccf, adverse_direction="decrease", known_lag=2)
-    colors = {t.marker.color: t for t in fig.data}
-    assert set(colors[theme.OCEAN].x) == {1, 2} and set(colors[theme.MUTED].x) == {0}
-    assert list(colors[theme.OCEAN].text) == ["✓", "✓"] and not colors[theme.MUTED].text      # not colour alone
+    colors = {t.marker.color[0]: t for t in fig.data}
+    assert set(colors[theme.PASS].x) == {1, 2} and set(colors[theme.NOT_PASS].x) == {0}
+    assert list(colors[theme.PASS].text) == ["★", "★"] and not colors[theme.NOT_PASS].text      # not colour alone
     assert all("passes" in t.name or "does not" in t.name for t in fig.data)
     assert "decrease" in fig.layout.yaxis.title.text
     assert [s.x0 for s in fig.layout.shapes if s.line.dash == "dash"] == [2]                   # the known lag

@@ -31,9 +31,11 @@ def step_status(ctx) -> tuple[str, str, str]:
     return tuple("done" if d else "current" if i == first_open else "todo" for i, d in enumerate(done))
 
 
-def tour_hint(status: tuple[str, str, str], download_available: bool = True, is_demo: bool = False, is_real: bool = False) -> str:
+def tour_hint(status: tuple[str, str, str], download_available: bool = True, is_demo: bool = False, is_real: bool = False,
+              known_lag: bool = True) -> str:
     """What to do next in the guided example (`is_demo`: on the synthetic data of the demo; `is_real`: on the copy of the real
-    environment of Livorno). A name in *stars* is the label of a button or choice of the steps."""
+    environment of Livorno; `known_lag`: the study's response is a test series, generated with a lag the page can check). A
+    name in *stars* is the label of a button or choice of the steps."""
     if status[0] != "done" and not download_available:
         return ("**Guided example, 1 of 3.** The download of the sea temperature is not available on this server: press "
                 f"*{step_site.DEMO_BUTTON}* to go on with synthetic data, or *{demo_real.BUTTON}*. The sea-urchin case, on the first page, shows complete "
@@ -53,17 +55,18 @@ def tour_hint(status: tuple[str, str, str], download_available: bool = True, is_
     if status[2] != "done":
         return ("**Guided example, 3 of 3.** In step 3 press *Run the analysis* and wait: the page follows the analysis as it "
                 "runs, step by step.")
+    lag = f" {KNOWN_LAG_HINT}" if known_lag else ""
     if is_demo:
-        return (f"**Guided example, done.** {KNOWN_LAG_HINT} Below, each section of results shows one family of analyses, all on "
+        return (f"**Guided example, done.**{lag} Below, each section of results shows one family of analyses, all on "
                 "synthetic data. To use your own site and measurements, press \"← Change choice\" at the top and choose \"Your own "
                 "data\".")
     if is_real:
-        return (f"**Guided example, done.** {KNOWN_LAG_HINT} Below, each section of results shows one family of analyses, on a "
-                "copy of real environmental data and a test series. To use your own site and measurements, press \"← Change "
-                "choice\" at the top and choose \"Your own data\".")
-    return (f"**Guided example, done.** {KNOWN_LAG_HINT} Below, each "
-            "section of results shows one family of analyses; open the glossary for any word you do not know. To use your own "
-            f"measurements, choose *{step_response.SOURCE_UPLOAD}* in step 2.")
+        return (f"**Guided example, done.**{lag} Below, each section of results shows one family of analyses, on a "
+                f"copy of real environmental data and {'a test series' if known_lag else 'your series'}. To use your own site and "
+                "measurements, press \"← Change choice\" at the top and choose \"Your own data\".")
+    return (f"**Guided example, done.**{lag} Below, each "
+            "section of results shows one family of analyses; open the glossary for any word you do not know."
+            + (f" To use your own measurements, choose *{step_response.SOURCE_UPLOAD}* in step 2." if known_lag else ""))
 
 
 def _end_tour() -> None:
@@ -122,5 +125,6 @@ def render(ctx) -> None:
         st.markdown(chrome.progress_html(status), unsafe_allow_html=True)
         if st.session_state.get(TOUR_KEY):
             with st.container(border=True):
-                st.info(tour_hint(status, step_site.acquisition_available(), demo.is_demo(ctx), demo_real.is_real(ctx)), icon="🧭")
+                st.info(tour_hint(status, step_site.acquisition_available(), demo.is_demo(ctx), demo_real.is_real(ctx),
+                                  known_lag=(ctx.data.get("step2") or {}).get("kind") == "test"), icon="🧭")
                 st.button(END_TOUR_BUTTON, on_click=_end_tour)
