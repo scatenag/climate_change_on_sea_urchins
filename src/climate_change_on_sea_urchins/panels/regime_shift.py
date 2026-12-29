@@ -35,7 +35,8 @@ def qlr_breaks(out: Path) -> tuple[dict | None, dict | None]:
 
 def break_distance(response: dict | None, heat: dict | None, start_month: int = 1) -> int | None:
     """Years from the heatwave break to the break of the response (positive: the heatwaves changed first), each the first
-    (heatwave) year of the new level; only when both tests ran and both breaks are significant."""
+    (heatwave) year of the new level; only when both tests ran and both breaks are significant (the heatwave one significant
+    after Bonferroni over its two metrics, `mhw_annual_changepoint`)."""
     if response is None or heat is None or not (response["significant"] and heat["significant"]):
         return None
     return int(heatwave_year([response["break_date"]], start_month).iloc[0]) - int(heat["break_year"])

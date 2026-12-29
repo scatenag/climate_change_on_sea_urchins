@@ -20,18 +20,19 @@ BAND = "rgba(231, 111, 81, 0.15)"
 
 
 def summary(v: dict, start_month: int = 1) -> str:
-    """The sentence of one metric, from its values. A break that is not significant is not given as a result. Years are
-    heatwave years, written as `study_frames.year_label` does."""
+    """The sentence of one metric, from its values. A break is significant when its Bonferroni p over the two metrics is below α
+    (`significant` in the file); one that is not is not given as a result. Years are heatwave years, written as
+    `study_frames.year_label` does."""
     name, y = NAMES[v["metric"]], lambda year: year_label(year, start_month)
     if v["significant"]:
         before = v["years"][v["years"].index(v["break_year"]) - 1]
         span = (f"{v['ci90_lo_year']}–{v['ci90_hi_year']}" if start_month == 1 else
                 f"{y(v['ci90_lo_year'])} to {y(v['ci90_hi_year'])}")
         return (f"{name.capitalize()}: a change of level after {y(before)}, first year of the new level {y(v['break_year'])} "
-                f"(90% interval {span}); p {theme.fmt_p(v['bootstrap_p'])} with {v['B']} bootstrap draws, "
-                f"{theme.p_text(v['p_bonferroni'])} after Bonferroni over the two metrics.")
+                f"(90% interval {span}); p {theme.fmt_p(v['bootstrap_p'])} with {v['B']} bootstrap draws "
+                f"({theme.p_text(v['p_bonferroni'])} after Bonferroni over the two metrics, below α).")
     return (f"{name.capitalize()}: no significant change of level (p {theme.fmt_p(v['bootstrap_p'])} with {v['B']} bootstrap draws, "
-            f"significance level {v['alpha']:g}).")
+            f"{theme.p_text(v['p_bonferroni'])} after Bonferroni over the two metrics, not below α = {v['alpha']:g}).")
 
 
 def figure(v: dict, start_month: int = 1) -> go.Figure:
