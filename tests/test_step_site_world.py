@@ -98,7 +98,7 @@ def test_what_the_analyses_assume_is_said_where_it_does_not_hold():
 def test_the_map_shows_the_world_the_mediterranean_box_the_seas_it_excludes_and_the_limit_of_the_models(world, fake_map):
     _open()
     fig = fake_map.calls[-1]["fig"]
-    assert fig.location == [25.0, 10.0] and fig.options["zoom"] == 2
+    assert fig.location == list(step_site.DEFAULT_SEA) and fig.options["zoom"] == step_site.REGION_ZOOM   # a sea, not the world (UX review E6)
     rectangles = [c for c in _children(fig) if type(c).__name__ == "Rectangle"]
     d = catalog.get("sst_daily").domain
     assert [r.locations for r in rectangles] == [[[d.lat_min, d.lon_min], [d.lat_max, d.lon_max]]] + \
