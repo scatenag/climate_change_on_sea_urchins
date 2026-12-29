@@ -133,7 +133,7 @@ def render(out: Path, state: dict) -> None:
     info, alpha = summary["sea"], summary["alpha"]
     st.markdown("##### What happens to the response around a heatwave?")
     st.write("Each heatwave is lined up on the month of its peak, and the response is averaged month by month, from "
-             f"{info['lags'][0]} to +{info['lags'][-1]} months (the green line). The grey band is what the same calendar months "
+             f"{info['lags'][0]} to +{info['lags'][-1]} months (the teal line). The grey band is what the same calendar months "
              "of other years give, picked at random: where the line leaves the band, the months around heatwaves differ from "
              "ordinary months of the same season. " + sea_sentence(sea, info, unit, sign, alpha))
     theme.show(sea_figure(sea, label, unit, alpha), height=460, key="mhw_lag_extra_sea")
