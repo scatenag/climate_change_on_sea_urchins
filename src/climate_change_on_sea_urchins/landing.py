@@ -17,6 +17,9 @@ DEMO_BUTTON = step_site.DEMO_BUTTON
 SECTIONS_PROMISE = step_site.SECTIONS_PROMISE
 
 SECTION_ICONS = panels.SECTION_ICONS
+# The card of the case, in the words of the generic app: its response, its analyses, its results (it says nothing the case found).
+CASE_CARD = ("A study already run: the response is a long series of sea-urchin bioassays, with the analyses of the case computed "
+             "in advance and shown in its own dashboard. No account needed: a way to see what results look like.")
 
 # One line per analysis (and per data panel). A section's card is made of the lines of the analyses that the command runs now and that
 # have a panel (`result_sections`): a line written here for an analysis that does not run yet is never shown.
@@ -42,7 +45,7 @@ ANALYSIS_LINES = {
     "thermal_legacy": "The heat accumulated above a stress threshold, against your response.",
     "cu_speciation": "For studies that declare copper and tests in natural water of the site: the part of a change that pH could "
                      "explain through copper speciation.",
-    "forecast": "For studies that ask for it (step 2, Advanced options): a projection of the response under environmental "
+    "forecast": f"For studies that ask for it ({panels.FORECAST_WAY}): a projection of the response under environmental "
                 "scenarios that you declare (not a prediction), with its skill on the past.",
     "dlnm": "How the effect of heatwave exposure spreads over lags (a distributed-lag non-linear model, when R is on the server).",
 }
@@ -174,8 +177,7 @@ def render(on_choose, own: str, case: str, on_try, on_demo) -> None:
                        f"download; {SECTIONS_PROMISE}.")
     with right.container(border=True):
         st.markdown("#### 🌊 The sea-urchin case")
-        st.caption("A complete worked example: a long series of sea-urchin bioassays with every analysis already computed. "
-                   "No account needed: a good way to see what the results look like.")
+        st.caption(CASE_CARD)
         st.button("The sea-urchin case", on_click=on_choose, args=(case,), use_container_width=True)
 
     st.markdown("### How it works")
