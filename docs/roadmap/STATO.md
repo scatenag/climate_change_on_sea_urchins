@@ -20,7 +20,7 @@ grafici e tabelle con colori, unità e p coerenti (#110); demo e CSV (#113): la 
 con ogni mese misurato e senza imputazione, data prima/dopo «per illustrazione» nella demo reale, formati del CSV proposti solo
 quando non ambigui (emendamento **provvisorio** di ADR-0017, che il proprietario aveva confermato: va riconfermato), riga dei limiti
 del passo 3 con il tasso nullo misurato più vicino all'autocorrelazione della corsa (6–8% su una serie come Livorno, 12–14% sulla
-temperatura della demo). In corso: primo ingresso e tutorial (#112). Dopo: Livorno nel motore.
+temperatura della demo); primo ingresso e tutorial (#112): un solo pulsante principale «Try it now» che porta alla demo reale senza account, suggerimento della guida sopra il pulsante d'azione di ogni passo, illustrazione di un risultato marcata come tale, schema leggibile a 400 px, definizioni del glossario al passaggio del mouse, mappa che si apre sul Mar Ionio a scala regionale con l'avviso di controllare che il punto sia in mare. «About 1 minute» non è ancora misurato su Streamlit Cloud (MA.5). Dopo: Livorno nel motore.
 
 **24–26/12, le sedici analisi sono nel motore generico.** Fuse, ognuna dopo una rilettura indipendente, sabotaggi visti fallire
 e golden master invariato: mappa del passo 1 (#93), contratto del motore e pagina a sezioni (#94), F2 descrittive (#95), F4 eventi e
@@ -170,7 +170,7 @@ su `main` con la #44 e sul branch del lavoro). Difetto noto non ancora in una is
 del prodotto `202611` pubblicato il 24/11 (#88). Difetti noti non ancora in una issue (29/12, app generica): alcune tabelle dei
 pannelli mostrano ancora NaN/None grezzi e nomi grezzi delle colonne (note della stazionarietà, eventi delle ondate); la demo
 sintetica ha una data di separazione scritta a mano (`demo.SPLIT_DATE`, coincide con la regola ma non dice «per illustrazione»);
-in «Advanced options» la data prima/dopo che l'app fissa nella demo reale non compare (lo dice una didascalia del passo 2).
+in «Advanced options» la data prima/dopo che l'app fissa nella demo reale non compare (lo dice una didascalia del passo 2). La demo reale mostra ancora l'intestazione «Synthetic response»; le chiavi di `LABEL_TERMS` (glossario al passaggio del mouse) sono generiche.
 
 ## Prossimo passo
 
