@@ -300,7 +300,8 @@ def compute_granger(df: pd.DataFrame, driver: str, targets: list[str]) -> dict:
 def granger_pvalues(data: pd.DataFrame, max_lag: int) -> dict:
     """Granger F-test (ssr) of `x` on `y` (columns of `data`, already differenced, no gap) at lags 1..max_lag, with
     Benjamini-Hochberg over those lags: {"p": {lag: p}, "p_fdr": {lag: p}}. The one implementation behind the pipeline's
-    compute_granger and the generic engine."""
+    compute_granger and the generic engine. Its printed tables are silenced by swapping sys.stdout for the whole process: it runs
+    in the pipeline and in the `ccsu-run-study` subprocess, never inside the Streamlit process, where other threads print."""
     with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
         warnings.simplefilter("ignore")
         # No verbose= kwarg: removed in recent statsmodels, and passing
