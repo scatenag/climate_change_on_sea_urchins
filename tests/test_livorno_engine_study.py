@@ -11,14 +11,15 @@ Nothing here touches the case's pipeline, data/, results/ or the golden master: 
 folder.
 """
 import importlib.util
+import inspect
 import json
 from pathlib import Path
 
 import pandas as pd
 import pytest
-import yaml
 
-from climate_change_on_sea_urchins import catalog, run_study
+from climate_change_on_sea_urchins import (analyses, catalog, changepoint, common, mhw_lag_annual, mhw_lag_extra,
+                                      mhw_robustness, run_study, thermal_legacy)
 from climate_change_on_sea_urchins.study_spec import load_study
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,8 +36,8 @@ RUNS = {"ccf_sst_anomaly", "timeseries", "period_split", "correlations", "statio
 NOT_APPLICABLE = {
     "cu_speciation": ["the study does not declare in which water the assays were run (assay_water): the pH of the site is the pH "
                       "of the assays only in natural seawater of the site"],
-    "forecast": ["it runs only when the study asks for it (analysis.forecast), and this study does not"],
-    "dlnm": ["it needs R (Rscript) with the packages dlnm and mgcv, which are not available here"],
+    "forecast": [analyses.DECLARED_REASON.format("forecast")],
+    "dlnm": [analyses.R_REASON],
 }
 LONGEST_RUN = 10        # measured consecutive months of the response in the fixture (2010-09 -> 2011-06)
 
@@ -71,15 +72,35 @@ def test_the_study_declares_what_the_pipeline_does_and_leaves_out_what_waits_for
         assert getattr(r, field) == getattr(c, field), field
     assert r.assay_water is None                           # until the co-authors answer
     assert engine.analysis.forecast is None                # the case's forecast is not reproduced by the engine
-    assert engine.analysis.max_lag_months == case.analysis.max_lag_months
+    assert engine.analysis.max_lag_months == case.analysis.max_lag_months == common.TAU_MAX
     listed = [e.catalog_id for e in engine.environment]
     assert len(listed) == len(set(listed)) and set(listed) == {"sst_daily", *catalog.monthly_ids()}
+
+
+def test_the_parameters_declared_are_the_constants_of_the_pipeline():
+    """The parameters the pipeline keeps as module constants or defaults; the literals inside its functions (warm season, cross
+    mapping embedding, permutation repeats, ARDL lags, the trims of the negative control, the pre-smoothing) are read, not tested."""
+    a = load_study(STUDY).analysis
+    assert a.thermal_dose.threshold.value_degC == thermal_legacy.THRESHOLD_C
+    assert a.thermal_dose.windows_months == thermal_legacy.DOSE_WINDOWS_MONTHS
+    assert [thermal_legacy.THRESHOLD_C + o for o in a.thermal_dose.sensitivity_offsets_degC] == thermal_legacy.THRESHOLD_SENSITIVITY_C
+    assert (a.breaks.bootstrap, a.seed) == (changepoint.DEFAULT_B, changepoint.DEFAULT_SEED)
+    assert (a.sea.bootstrap, -a.sea.lags_before_months) == (mhw_lag_extra.N_BOOT, mhw_lag_extra.LAG_MIN)
+    assert tuple(a.annual.years) == (mhw_lag_annual.YEAR_MIN, mhw_lag_annual.YEAR_MAX)
+    assert list(range(a.annual.max_lag_years + 1)) == mhw_lag_annual.LAGS
+    assert a.mhw_lags.wavelet_surrogates == inspect.signature(mhw_robustness.run_wavelet_coherence).parameters["n_surrogates"].default
 
 
 # --- the script -----------------------------------------------------------------------------------------------------
 
 def test_the_script_copies_the_values_unchanged_into_the_folder_it_is_given(tmp_path):
-    written = prepare.prepare(FIXTURE, tmp_path / "inputs")
+    # the trials shuffled: the order of ties (by date, then ID) must come from the script, not from the file
+    data = tmp_path / "data"
+    data.mkdir()
+    for name in ("sst_daily.csv", "env_copernicus.csv"):
+        (data / name).write_bytes((FIXTURE / name).read_bytes())
+    pd.read_csv(FIXTURE / "ec50_raw.csv").sample(frac=1, random_state=0).to_csv(data / "ec50_raw.csv", index=False)
+    written = prepare.prepare(data, tmp_path / "inputs")
     names = {p.name for p in written}
     assert names == {"ec50_trials.csv", "sst_daily.csv", *(f"{i}.csv" for i in catalog.monthly_ids())}
     assert {p.name for p in (tmp_path / "inputs").iterdir()} == names
@@ -88,6 +109,7 @@ def test_the_script_copies_the_values_unchanged_into_the_folder_it_is_given(tmp_
     assert len(trials) == len(raw)
     expected = raw.sort_values(["Datetime", "ID"]).reset_index(drop=True)[list(trials.columns)]
     pd.testing.assert_frame_equal(trials, expected)                    # the order of ties: by date, then ID
+    assert trials.duplicated("Datetime").any()                         # the fixture has ties to order
     sst = pd.read_csv(tmp_path / "inputs" / "sst_daily.csv")
     assert sst["Temperature"].equals(pd.read_csv(FIXTURE / "sst_daily.csv")["Temperature"])
     env = pd.read_csv(FIXTURE / "env_copernicus.csv")
@@ -98,7 +120,7 @@ def test_the_script_copies_the_values_unchanged_into_the_folder_it_is_given(tmp_
         assert series[catalog.get(i).column].equals(env[prepare.SOURCE_COLUMNS[i]]), i
 
 
-def test_the_script_refuses_to_write_into_the_data_folder(tmp_path):
+def test_the_script_refuses_to_write_into_the_data_folder_or_over_another_folder(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     for name in ("ec50_raw.csv", "sst_daily.csv", "env_copernicus.csv"):
@@ -109,6 +131,13 @@ def test_the_script_refuses_to_write_into_the_data_folder(tmp_path):
             prepare.prepare(data, out)
         assert prepare.main(["--data", str(data), "--out", str(out)]) == 1
     assert sorted(p.name for p in data.rglob("*")) == before
+    # another data folder (data/ from the fixture, or the reverse): not empty, refused, nothing overwritten
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "sst_daily.csv").write_text("kept")
+    with pytest.raises(ValueError, match="not empty"):
+        prepare.prepare(data, other)
+    assert [p.name for p in other.iterdir()] == ["sst_daily.csv"] and (other / "sst_daily.csv").read_text() == "kept"
 
 
 # --- the run --------------------------------------------------------------------------------------------------------
@@ -136,6 +165,7 @@ def test_every_variable_the_study_lists_reaches_the_dataset_and_the_analyses(eng
         assert f"{i}.csv" in run["inputs"], i
     # the monthly variables the analyses read (the 0-10 m temperature stays in the dataset only: ADR-0022)
     assert {"CO2", "O2", "pH", "Salinity", "Temperature"} <= tested
+    assert catalog.get("temperature_monthly").column not in tested
 
 
 def test_the_parts_that_need_a_continuous_response_are_off_with_the_reason(engine_run):
