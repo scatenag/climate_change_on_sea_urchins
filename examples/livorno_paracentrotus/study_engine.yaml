@@ -1,0 +1,146 @@
+# The Livorno case as a study of the generic engine (format 2, `ccsu-run-study`), next to study.yaml (format 1), which stays:
+# the case's pipeline (`ccsu-run-pipeline`) reads that one, and nothing reads this one but the command and its tests.
+# It declares what the case's pipeline does today, as far as format 2 can say it. It changes no result of the case:
+# results/livorno-paracentrotus/ and the golden master come from the pipeline.
+#
+# The inputs come from the files of a data folder (data/, or the frozen fixture) through
+#   python scripts/prepare_livorno_engine_inputs.py --data data --out <inputs folder>
+#   ccsu-run-study examples/livorno_paracentrotus/study_engine.yaml --inputs <inputs folder> --out <results folder>
+# Always give --out: the default folder is results/<id>.
+#
+# Not declared, on purpose:
+# - assay_water: the water of the assays is not declared until the co-authors answer (MILESTONE-M1 §6); without it the
+#   copper speciation is not applicable in the engine, and its files stay the pipeline's.
+# - forecast: the method of the case's forecast is not reproduced by the engine (ADR-0025, decision 2); without the block
+#   the forecast is off.
+#
+# What the pipeline does and this format cannot say (the gaps measured in the A/B comparison of the case's pipeline with the
+# engine of 30/12/2026, §4 of that comparison; §3 gives the effect of each on the numbers):
+# - source: the pipeline reads the source sheet; the engine reads a CSV, one row per trial, made by the script above from
+#   ec50_raw.csv. Confidence limits per trial are not in the repository (only the monthly ones), so none is declared.
+# - order of ties: the pipeline orders the trials of one date by ID; here only through the order of the file
+#   (tie_order: file_order), which the script writes by date and then ID.
+# - temperature covariate: the pipeline's monthly temperature is the 0-10 m series (study.yaml, temperature_covariate);
+#   format 2 refuses that field and the engine reads the monthly mean of the daily SST (ADR-0022). temperature_monthly is
+#   listed, so the dataset carries it, but no analysis of the engine reads it.
+# - heatwaves: the pipeline's own detection (mhw_detection.py) against the engine's Hobday et al. (2016) climatology,
+#   with the same baseline years. Not a gap to close: the case moves to Hobday by decision (ADR-0019).
+# - seeds: the pipeline seeds each module (42 for the superposed epoch analysis, 0 elsewhere); the engine has one seed.
+# - wavelet band: the pipeline's starts at 1 month, the engine's at 2 at least: declared [2, 8].
+# - thermal dose: the pipeline divides a partly covered window by its nominal length, the engine rescales it; the pipeline's
+#   threshold sensitivity is at the 24-month window only, and its ordinary tests are not selectable here.
+# - annual heatwave change point: the pipeline tries four ranges of years (eight variants), the engine one range.
+# - negative control: the extra pre/post contrast at the earlier split date (2016-01-01) has no field.
+# - correlations: the pipeline's trend is one-sided with interpolation (ADR-0025, family F2), the engine's two-sided on the
+#   longest contiguous run; the PCA blocks (the pipeline's 20 blocks of 11 months) have no field.
+# - DLNM: the pipeline fills months without a heatwave value with 0 and reads the imputed response (#38); the engine
+#   reads measured months only, with no fill.
+# - continuity of the response: the imputation below is declared as the pipeline applies it, but no analysis of the engine
+#   reads the filled months (ADR-0025, family F1). The longest run of measured consecutive months is 10, so the parts
+#   that need a continuous response (Granger and ARDL on the response, cross mapping, wavelet, early-warning signals,
+#   stationarity of the response) are off in the engine, each with its reason in analyses.json.
+# - ARIMA pre-whitening: not in the engine (#9).
+# - superposed epoch analysis: the pipeline matches events within 20 days against a non-seasonal null; the engine matches by
+#   calendar month against a seasonal null (ADR-0025).
+
+format_version: 2
+id: livorno-paracentrotus-engine
+description: >
+  Paracentrotus lividus gamete EC50 sensitivity to copper, North Tyrrhenian Sea off Livorno, through the generic engine:
+  the choices of the case's pipeline, as far as format 2 can declare them.
+
+mhw_climatology:
+  baseline_start_year: 2003
+  baseline_end_year: 2012
+
+sites:
+  - id: livorno-sud
+    lat: 43.4278
+    lon: 10.3956
+    name: Livorno Sud
+    bbox_delta: 0.1
+
+responses:
+  - id: plividus-cu-ec50
+    label: EC50
+    nature: population_proxy
+    adverse_direction: decrease
+    unit: ug/L
+    split_date: "2016-06-01"          # as in study.yaml (docs/adr/0001)
+    split_date_basis: estimated_from_this_series
+    source:
+      type: csv
+      file: ec50_trials.csv
+      temporal_resolution: month
+      granularity: per_trial
+      column_map:
+        date: Datetime
+        value: EC50
+      control_columns:
+        - ctrl_neg_rep1
+        - ctrl_neg_rep2
+        - ctrl_neg_rep3
+      control_label: malformed larvae
+      control_unit: "%"
+      tie_order: file_order
+    aggregation:
+      period: month
+      method: mean
+      count_field: n_assays
+    imputation:                       # as in study.yaml
+      method: centered_rolling_mean
+      window_months: 12
+      min_periods: 3
+      passes: 2
+    contaminant:
+      name: copper
+      cas: "7440-50-8"
+
+environment:
+  - catalog_id: sst_daily
+  - catalog_id: temperature_monthly
+  - catalog_id: salinity_monthly
+  - catalog_id: o2_monthly
+  - catalog_id: ph_monthly
+  - catalog_id: co2_monthly
+
+analysis:
+  max_lag_months: 12                  # common.TAU_MAX
+  seed: 0
+  alpha: 0.05
+  decomposition: multiplicative
+  thermal_dose:
+    threshold:
+      method: declared
+      value_degC: 24.0
+      source: the threshold of the case's pipeline (thermal_legacy.py)
+    windows_months: [12, 24, 36, 48, 60]
+    min_window_coverage: 0.5
+    sensitivity_offsets_degC: [-2.0, -1.0, 0.0, 1.0, 2.0]
+  correlations:
+    response_presmoothing_months: 12
+  mhw_lags:
+    ardl_response_lags: 3
+    warm_season_months: [6, 7, 8]
+    ccm_embedding:
+      E: 3
+      tau: 1
+    wavelet_band_months: [2, 8]
+    ml_permutation_repeats: 100
+    wavelet_surrogates: 100
+  breaks:
+    bootstrap: 3000
+    negative_control_qlr_trims: [0.10, 0.15]
+  sea:
+    lags_before_months: 6
+    bootstrap: 999
+  annual:
+    years: [2004, 2025]
+    year_start_month: 1
+    min_response_months: 1
+    max_lag_years: 3
+  dlnm:
+    exposure: mhw_peak_intensity
+    var_df: 4
+    lag_df: 4
+    surrogates: 199
