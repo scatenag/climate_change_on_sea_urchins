@@ -147,7 +147,7 @@ unità del CO₂ in `fetch_copernicus.py` · #84 media dello script di aggiornam
 prodotto di oggi (entrambe da correggere in M1.9) · #88 ritiro dell'analysis-forecast il 12/1/2027 · #41 interpolazione dei buchi della SST · #42 rimandi a
 documenti non versionati · #43 percorsi risolti all'import negli script · #74 `update_ec50.yml` su `ubuntu-latest` (tutte, tranne la #9, difetti
 noti che non bloccano M1). Chiuse l'8/10: #23 (esercitazione) e #45 (data di fine della SST, corretta
-su `main` con la #44 e sul branch del lavoro). Difetto noto non ancora in una issue (aggiunto il 16/10): `ccsu-dashboard` (`_launch_dashboard.py`) lancia `dashboard.py` come script e fallisce con un import relativo, già prima di MA.1; funziona solo `streamlit run app.py`. Difetti noti non ancora in una issue (28/11): i riquadri «Environment shifts» e «Years between breaks» della dashboard mostrano anno e distanza anche quando il verdetto li dice non significativi. L'identificativo di ripiego di `fetch_copernicus_daily.py` (`…phy-temp_anfc…`), segnalato in passato come inesistente, è quello
+su `main` con la #44 e sul branch del lavoro). Difetti noti non ancora in una issue (28/11): i riquadri «Environment shifts» e «Years between breaks» della dashboard mostrano anno e distanza anche quando il verdetto li dice non significativi. L'identificativo di ripiego di `fetch_copernicus_daily.py` (`…phy-temp_anfc…`), segnalato in passato come inesistente, è quello
 del prodotto `202611` pubblicato il 24/11 (#88).
 
 ## Prossimo passo
