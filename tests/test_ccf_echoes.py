@@ -334,7 +334,7 @@ def test_the_result_table_has_the_echo_column_with_its_help():
     table = step_run.result_table(ccf)
     assert table["echo of"].tolist() == ["probable echo of lag 3", "", "not checked: partial correlation could not be computed", ""]
     assert "reading aid, not a test" in step_run.RESULT_HELP["echo of"]
-    assert list(table.columns) == ["lag", "pairs", "r", "r toward adverse", "p", "p corrected", "echo of"]
+    assert list(table.columns) == ["lag", "pairs", "r", "r toward adverse", "p", "p corrected", "passes", "echo of"]
 
 
 # --- the study's alpha ---------------------------------------------------------------------------------------------------
