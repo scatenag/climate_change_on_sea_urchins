@@ -164,6 +164,10 @@ def glance(out: Path) -> dict:
             "note": "not counted: five checks, each answering on its own (the table of the panel says each result)"}
 
 
+# The glossary's word of a short label of one table (`theme.column_help`): the summer table's bare "r" and "p" are Spearman's
+TABLE_TERMS = {"summer": {"r": "Correlation (Spearman's r)", "p": "p value"}}
+
+
 def render(out: Path, state: dict) -> None:
     s = _read_json(out, "mhw_robustness_summary.json")
     params = json.loads((out / "run.json").read_text())["parameters"]
@@ -241,7 +245,7 @@ def render(out: Path, state: dict) -> None:
         c1, c2, c3 = st.columns(3)
         c1.metric("Observed coherence", f"{w['observed_mean_coherence']:.3f}", help=glossary.help_for("Observed coherence"))
         c2.metric("Shifted series", f"{w['null_mean']:.3f} ± {w['null_sd']:.3f}")
-        c3.metric("p", theme.p_text(w['p_value']), help=glossary.help_for("p"))
+        c3.metric("p", theme.p_text(w['p_value']), help=glossary.definition("p value"))
         theme.show(wavelet_figure(w), height=300, title="Observed coherence against the shifted series", key=f"{KEY}_wavelet")
         st.caption(f"On {a['run_start']}–{a['run_end']} ({a['run_months']} consecutive measured months). The response is "
                    f"shifted in time {w['n_surrogates']} times by at least 12 months: each series keeps its own rhythm, the link "
@@ -254,5 +258,5 @@ def render(out: Path, state: dict) -> None:
         for key, name in (("severe", "robustness_severe_ccf.csv"), ("summer", "robustness_summer_temp.csv"),
                           ("importance", "robustness_ml_importance.csv"), ("ccm", "robustness_ccm.csv")):
             if files[key] is not None:
-                theme.dataframe(files[key])
+                theme.dataframe(files[key], TABLE_TERMS.get(key))
                 _download(files[key], name, f"dl_{key}")

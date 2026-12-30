@@ -60,6 +60,7 @@ class Source(_Strict):
     conversion: Conversion | None = None
     depth_min_m: float | None
     depth_max_m: float | None
+    depth_axis: bool = True
     resolution: str
     grid_step_deg: float
     kind: Literal["model", "satellite"]
@@ -84,6 +85,9 @@ class CatalogVariable(_Strict):
         default=None, description="From unit_native to unit_analysis; absent when they are the same.")
     depth_min_m: float | None = Field(..., description="None (with depth_max_m) when the product has no depth axis: no depth is requested.")
     depth_max_m: float | None
+    depth_axis: bool = Field(default=True, description="False when the product has no depth coordinate: its value is at the surface "
+                             "whatever depth range is requested. Shown to the user only; the download sends depth_min_m and "
+                             "depth_max_m as they are.")
     product: str = Field(..., description="The Copernicus Marine product the datasets belong to.")
     resolution: str = Field(..., description="The grid spacing, as shown to the user.")
     grid_step_deg: float = Field(..., description="The grid spacing in degrees: the box around a site is at least half of it wide "
@@ -121,7 +125,7 @@ PA_TO_UATM = Conversion(name="spco2 from pascal (Pa) to µatm (1 atm = 101325 Pa
 OSTIA_SST = Source(
     product="SST_GLO_SST_L4_REP_OBSERVATIONS_010_011", dataset_multiyear="METOFFICE-GLO-SST-L4-REP-OBS-SST",
     dataset_analysis_forecast="METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2", variable="analysed_sst", unit_native="K",
-    conversion=KELVIN_TO_CELSIUS, depth_min_m=None, depth_max_m=None, resolution="0.05° (about 5.5 km)", grid_step_deg=0.05, domain=OSTIA_DOMAIN,
+    conversion=KELVIN_TO_CELSIUS, depth_min_m=None, depth_max_m=None, depth_axis=False, resolution="0.05° (about 5.5 km)", grid_step_deg=0.05, domain=OSTIA_DOMAIN,
     kind="satellite", description="satellite analysis (Met Office OSTIA, gaps filled): the foundation temperature, the "
                                   "temperature under the surface layer, with no daily warming; no depth")
 # Monthly physics: the global ocean reanalysis (GLORYS12), 1/12 degree; the 0-10 m levels are 0.49 to 9.57 m (8 levels).
@@ -262,12 +266,13 @@ CATALOG: dict[str, CatalogVariable] = {
             # A surface variable: the product has no depth coordinate, and scripts/fetch_copernicus.py asks for depth 0-10 m all the same.
             depth_min_m=0.0,
             depth_max_m=10.0,
+            depth_axis=False,
             dataset_multiyear="cmems_mod_med_bgc-co2_my_4.2km_P1M-m",
             dataset_analysis_forecast="cmems_mod_med_bgc-co2_anfc_4.2km_P1M-m",
             domain=Domain(lat_min=30.1875, lat_max=45.97916793823242,
                           lon_min=-5.541666507720947, lon_max=36.29166793823242),
             **{**MED_BGC, "description": f"Mediterranean biogeochemical model reanalysis: {SURFACE}"},
-            other_sources=(Source(**{**GLOBAL_BGC_MONTHLY, "depth_min_m": None, "depth_max_m": None,
+            other_sources=(Source(**{**GLOBAL_BGC_MONTHLY, "depth_min_m": None, "depth_max_m": None, "depth_axis": False,
                                      "description": f"biogeochemical model hindcast (PISCES): {SURFACE}"}, variable="spco2", unit_native="Pa", conversion=PA_TO_UATM, dataset_analysis_forecast="cmems_mod_glo_bgc-co2_anfc_0.25deg_P1M-m"),),
         ),
     ]

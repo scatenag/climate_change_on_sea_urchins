@@ -382,6 +382,13 @@ Scelte **PROVVISORIE**, da confermare:
   lo scrivono. (4) *Previsione spenta perché lo studio non la chiede:* la scheda dei risultati e la sezione dicono «Off: declare it in
   Advanced options › Forecast (variables, horizon, scenarios)» (`panels.off_hint`), in entrambe le demo e in ogni studio, perché il
   motivo è lo stesso; con un altro motivo resta il testo di prima.
+- **Una sola regola per la data delle due demo (30/12, PROVVISORIO, richiesta del proprietario sui difetti minori).** La demo
+  sintetica non fissa più a mano la data (`demo.SPLIT_DATE` tolto): entrambe le demo danno alla serie di prova la data della regola
+  del punto (3) (`demo.split_date_for`, ora in `demo`), con le stesse parole «for illustration», e solo se l'utente non l'ha cambiata
+  o svuotata nelle opzioni avanzate. La data resta 2009-01-01 per la demo sintetica e 2015-01-01 per la copia, per ogni ritardo da
+  1 a 11. Le opzioni avanzate la mostrano prima che la serie sia generata (`demo.planned_split_date`, dagli stessi mesi di
+  `known_truth.make_study`), indicata come fissata dall'app per illustrazione. La via per la previsione del punto (4) si dice ora
+  con le parole di `panels.TURN_ON`, «Step 2 → Advanced options → Forecast» (`panels.FORECAST_WAY`).
 - **Tasso nullo nei limiti del passo 3 (29/12, PROVVISORIO).** La riga citava «6-8%», misurato su una serie come quella di Livorno
   (ADR-0012, autocorrelazione a ritardo 1 delle variazioni mese-mese dell'anomalia −0,17); sulla temperatura della demo la stessa
   simulazione nulla dà 12–14% (metodologo, 29/12, 300 simulazioni con e senza buchi; autocorrelazione −0,37). La riga dà ora la

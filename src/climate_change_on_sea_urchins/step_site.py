@@ -43,7 +43,7 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 from . import RERUN_LOCK, analyses, baseline, catalog, chrome, dataset_builder, demo, demo_real, download, step_run, tour
-from .panels import theme
+from .panels import heatwaves as heatwaves_panel, theme
 from .study_spec import AnalysisSpec, SiteSpec
 
 CATALOG_ID = "sst_daily"
@@ -396,19 +396,11 @@ def build_view(csv_path, baseline_years: tuple[int, int]) -> dict:
     in_base = int(years.between(*baseline_years).sum())
     return {"error": None, "sst": sst, "n_events": int(len(events)), "in_baseline": in_base, "after": int((years > baseline_years[1]).sum()),
             "top": events.sort_values("intensity_max", ascending=False).head(10)[
-                ["start_date", "end_date", "duration_days", "intensity_max", "category"]] if len(events) else None,
+                ["start_date", "end_date", "duration_days", "intensity_max", "intensity_mean", "category"]] if len(events) else None,
             "excluded": ds.coverage["temperature"]["incomplete_months"]}
 
 
-def events_table(events: pd.DataFrame) -> pd.DataFrame:
-    """The heatwaves of step 1 as a reader sees them: dates without a time, plain names, the unit of the temperature from the
-    catalogue."""
-    unit = theme.unit_text(catalog.get(CATALOG_ID).unit_analysis)
-    return pd.DataFrame({"start": pd.to_datetime(events["start_date"]).dt.strftime("%Y-%m-%d").to_numpy(),
-                         "end": pd.to_datetime(events["end_date"]).dt.strftime("%Y-%m-%d").to_numpy(),
-                         "duration (days)": events["duration_days"].astype(int).to_numpy(),
-                         f"peak ({unit} above the threshold)": events["intensity_max"].round(2).to_numpy(),
-                         "category": events["category"].to_numpy()})
+events_table = heatwaves_panel.events_table     # the same table as the heatwaves section of the results
 
 
 def _safe_message(error: Exception, credentials: download.Credentials) -> str:
@@ -567,7 +559,7 @@ def _show_result(ctx, current_key) -> None:
              "with a fixed baseline and a warming sea the later years show more heatwave days partly because of the trend.")
     if view["top"] is not None:
         st.caption("The ten most intense events.")
-        st.dataframe(events_table(view["top"]), hide_index=True)
+        st.dataframe(theme.styled(events_table(view["top"])), hide_index=True, placeholder=theme.MISSING)
     excluded = view["excluded"]
     if excluded:
         st.caption(f"{len(excluded)} month(s) with a missing day have no monthly temperature: "

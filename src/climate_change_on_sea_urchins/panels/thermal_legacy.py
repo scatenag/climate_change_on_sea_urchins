@@ -209,7 +209,7 @@ def render(out: Path, state: dict) -> None:
         table = window_table(summary)
         st.dataframe(theme.styled(table, {c: "{:.3g}" for c in table.columns if c not in ("window (months)", "status", "months used")}
                                   | {"ΔR² (dose over time)": "{:.1%}"}),
-                     hide_index=True, use_container_width=True, column_config=theme.column_help(table))
+                     hide_index=True, use_container_width=True, placeholder=theme.MISSING, column_config=theme.column_help(table))
         st.download_button("Download the table (CSV)", table.to_csv(index=False).encode(), "thermal_dose_windows.csv", "text/csv",
                            key="thermal_legacy_download")
 

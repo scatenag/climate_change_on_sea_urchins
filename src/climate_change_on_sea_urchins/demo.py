@@ -25,13 +25,11 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from . import catalog, download
+from . import catalog, download, known_truth
 
 DEMO_SEED = 7
 START, END = dt.date(1991, 1, 1), dt.date(2025, 12, 31)
 BASELINE = (1991, 2020)                       # baseline.DEFAULT_BASELINE: the WMO standard normals (ADR-0024)
-SPLIT_DATE = "2009-01-01"                     # about the middle of the period, fixed here before any data: "external"
-RESPONSE_MARKS = {"split_date": SPLIT_DATE, "split_date_basis": "external"}     # what mark_study gives the response
 # A real point of open sea (the Balearic Sea), used only as a placeholder on the map: the values are not of that point.
 SITE = {"id": "site", "name": "Demo site (synthetic data, placeholder coordinates)", "lat": 40.0, "lon": 5.0, "bbox_delta": 0.1}
 MONTHLY_IDS = ("ph_monthly", "salinity_monthly", "o2_monthly", "co2_monthly")     # the monthly variables analyses read (ADR-0022)
@@ -114,15 +112,69 @@ def environment(seed: int = DEMO_SEED) -> dict[str, download.Result]:
     return out
 
 
-def mark_study(study_yaml: Path, seed: int) -> None:
+# ── the split date of the test series, in both demos (B5c of #113, PROVISIONAL, ADR-0025) ────────────────────────────
+
+SPLIT_RULE = "1 January of the year nearest the middle of the period of the test series"
+
+
+def split_date_for(first_month: str, last_month: str) -> str:
+    """The split date the app gives a test series in a demo: 1 January of the year nearest the middle of its period, from the first
+    day of `first_month` to the last day of `last_month` (YYYY-MM); on a tie the earlier. Computed from the period, never typed,
+    and never from the values: a date external to the data, as the before/after analyses read it."""
+    start = pd.Period(first_month, "M").start_time
+    middle = start + (pd.Period(last_month, "M").end_time.normalize() + pd.Timedelta(days=1) - start) / 2
+    nearest = min((pd.Timestamp(year, 1, 1) for year in (middle.year, middle.year + 1)), key=lambda d: (abs(d - middle), d))
+    return nearest.date().isoformat()
+
+
+def split_note(date: str) -> str:
+    return (f"Split date {date} set by the app at {SPLIT_RULE}, for illustration, so that the before/after analyses run: it is "
+            "not an event.")
+
+
+def app_split_date(truth: dict | None) -> str | None:
+    """The date the rule gives a test series, from its declaration (None for a response that is not a test series)."""
+    if not truth or truth.get("kind") != "synthetic_response":
+        return None
+    return split_date_for(truth["months"]["first"], truth["months"]["last"])
+
+
+def planned_split_date(sst_csv, baseline: tuple[int, int], lag: int) -> str:
+    """The date the rule will give the test series of step 2 before it is generated: its period is the months where the
+    temperature anomaly `lag` months earlier is known (`known_truth.series_months`, as `make_study` takes it), so the date shown
+    in the advanced options is the one the study gets."""
+    first, last = known_truth.series_months(pd.read_csv(sst_csv, parse_dates=["Datetime"]), tuple(baseline), lag)
+    return split_date_for(first, last)
+
+
+def split_words(run: dict) -> str:
+    """The note of the split date for the results of a run, when its response is a test series and its split date is the one the
+    rule gives (`run.json`: the declaration and the parameters); "" otherwise."""
+    p = run.get("parameters") or {}
+    date = app_split_date(run.get("response_manifest"))
+    return split_note(date) if date and p.get("split_date") == date and p.get("split_date_basis") == "external" else ""
+
+
+def results_banner(run: dict) -> str:
+    """The banner of the results of the demo, from the run's own record: its seed and, when the app set it, the split date."""
+    words = split_words(run)
+    return RESULTS_BANNER.format(seed=run_seed(run)) + (f" {words}" if words else "")
+
+
+def mark_study(study_yaml: Path, seed: int, truth: dict | None = None) -> None:
     """Make the study of the test series (written by `known_truth.make_study` on the synthetic temperature) say that its
-    environment is synthetic too, and give it the demo's split date so that the before/after analyses run. The file is the one
-    the app wrote: read with `safe_load`, written with `safe_dump`."""
+    environment is synthetic too; with `truth`, the declaration of the test series, give it the split date of the rule
+    (`split_date_for`, basis `external`) and say so in its description, so that the before/after analyses run. Without `truth`
+    when the user declared a split date of their own, or emptied it. The file is the one the app wrote: read with `safe_load`,
+    written with `safe_dump`."""
     path = Path(study_yaml)
     spec = yaml.safe_load(path.read_text())
     spec["description"] = f"{spec['description']} {STUDY_NOTE.format(seed=seed)}"
-    for response in spec["responses"]:
-        response.update(RESPONSE_MARKS)
+    date = app_split_date(truth)
+    if date:
+        spec["description"] += f" {split_note(date)}"
+        for response in spec["responses"]:
+            response.update(split_date=date, split_date_basis="external")
     path.write_text(yaml.safe_dump(spec, sort_keys=False, allow_unicode=True))
 
 

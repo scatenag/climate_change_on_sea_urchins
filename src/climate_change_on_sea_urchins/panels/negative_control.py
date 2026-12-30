@@ -113,6 +113,9 @@ def tests_table(res: dict) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+NOT_COMPUTABLE = "not computable"   # what the p cell of a test without a p value shows
+
+
 def render(out: Path, state: dict) -> None:
     res = json.loads((out / "negative_control.json").read_text())
     st.markdown(f"*What this shows:* whether the {res['control_label']} of the test stayed the same over the years. If the "
@@ -125,8 +128,8 @@ def render(out: Path, state: dict) -> None:
                "change point. Determinations with a control may not be a random subset: a test is usually kept only when its "
                "control passes a validity criterion.")
     tests = tests_table(res)
-    st.dataframe(theme.styled(tests, p_missing="not computable"), hide_index=True, use_container_width=True,
-                 column_config=theme.column_help(tests))
+    st.dataframe(theme.styled(tests, p_missing=NOT_COMPUTABLE), hide_index=True, use_container_width=True, placeholder=NOT_COMPUTABLE,
+                 column_config=theme.column_help(tests, {"p": "p value"}))
     for why in res["not_performed"]:
         st.caption(f"Not performed: {why}.")
     out_flags = res["replicate_outliers"]

@@ -136,7 +136,10 @@ def test_the_study_of_the_demo_says_the_environment_is_synthetic_and_declares_a_
     raw = yaml.safe_load((folder / "study.yaml").read_text())
     spec = load_study(folder / "study.yaml")
     assert demo.STUDY_NOTE.format(seed=demo.DEMO_SEED) in spec.description and "known lag" in spec.description
-    assert spec.responses[0].split_date == demo.SPLIT_DATE and spec.responses[0].split_date_basis == "external"
+    truth = json.loads((folder / "response.manifest.json").read_text())
+    expected = demo.split_date_for(truth["months"]["first"], truth["months"]["last"])
+    assert spec.responses[0].split_date == expected and spec.responses[0].split_date_basis == "external"
+    assert demo.split_note(expected) in spec.description
     assert raw["sites"][0]["name"] == demo.SITE["name"]
     assert "Demo" in _ctx(at).label                                          # still said to be the demo after step 2
     assert json.loads((folder / "sst_daily.manifest.json").read_text())["synthetic"]["seed"] == demo.DEMO_SEED

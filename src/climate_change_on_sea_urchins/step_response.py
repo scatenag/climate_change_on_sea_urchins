@@ -219,6 +219,37 @@ def gaps_words(truth: dict) -> str:
 
 # ── the interface ────────────────────────────────────────────────────────────────────────────────
 
+def _planned_split_date(ctx, step1: dict, lag: int) -> str | None:
+    """The split date the test series of a demo will get with this lag (`demo.planned_split_date`), computed once per temperature
+    and lag of the session: the options show it before the series is generated. None for a lag that leaves no month (the
+    button then says why)."""
+    key = (step1["inputs_key"], lag)
+    cached = ctx.data.get("planned_split")
+    if not cached or cached[0] != key:
+        try:
+            with RERUN_LOCK:                     # the anomaly is numeric work: as for the series itself
+                date = demo.planned_split_date(ctx.workdir / "inputs" / "sst_daily.csv", tuple(step1["baseline"]), lag)
+        except known_truth.KnownTruthError:
+            date = None
+        cached = (key, date)
+        ctx.data["planned_split"] = cached
+    return cached[1]
+
+
+SPLIT, SPLIT_BASIS = ("response", "split_date"), ("response", "split_date_basis")
+
+
+def split_of_the_user(overrides: dict, starting: dict | None) -> dict:
+    """The split date and its basis as the options show them, when the user changed either from what the app set (`starting`);
+    empty when both are the app's, or when the app set none. The two go together: a date of the user's with the basis left
+    as shown is written with that basis, and the app's date with a basis of the user's is no longer the app's."""
+    response = overrides.get("response") or {}
+    if not starting or not ({"split_date", "split_date_basis"} & response.keys()):
+        return {}
+    return {"split_date": response.get("split_date", starting.get(SPLIT)),
+            "split_date_basis": response.get("split_date_basis", starting.get(SPLIT_BASIS))}
+
+
 def _render_test(ctx, step1: dict):
     st.write("A response generated from the temperature anomaly of step 1, with a lag you know, so that you can see the "
              "tool find it. It is a check of the tool, not a measurement.")
@@ -228,15 +259,20 @@ def _render_test(ctx, step1: dict):
     share = st.slider("Share of the variance that comes from the temperature", 0.0, 1.0, 0.5, 0.05, key="s2_share")
     gaps_label = st.radio(GAPS_LABEL, list(GAPS.values()), index=0, key="s2_gaps", help=gaps_help())
     gaps = next(k for k, v in GAPS.items() if v == gaps_label)
-    starting = ({("response", k): v for k, v in demo.RESPONSE_MARKS.items()}
-                if demo.is_demo(ctx) else None)          # what demo.mark_study writes: the options start from it
-    if demo_real.is_real(ctx):                           # its date depends on the period of the series: set when it is generated
-        st.caption(f"In this demo the study of the test series gets a split date, for illustration, so that the before/after "
-                   f"analyses run: {demo_real.SPLIT_RULE}, set when the series is generated (it is not an event). A split date "
-                   "of yours in Advanced options replaces it.")
+    in_demo = demo.is_demo(ctx) or demo_real.is_real(ctx)
+    starting = None
+    planned = _planned_split_date(ctx, step1, int(lag)) if in_demo else None
+    caption = st.empty()                                 # above the options; filled once they say whether the rule applies
+    if planned:                                          # what mark_study will write: the options start from it
+        starting = {SPLIT: planned, SPLIT_BASIS: "external"}
     base = study_dict(step1, stand_in("per_trial"))
     base["environment"] = [{"catalog_id": e["catalog_id"]} for e in base["environment"]]     # as known_truth writes them
     adv = step_advanced.render(ctx, base, granularity="per_trial", columns=None, known_lag=int(lag), starting=starting)
+    own = split_of_the_user(adv.overrides, starting)
+    if planned and not own:
+        caption.caption(f"In this demo the study of the test series gets the split date {planned}, for illustration, so that the "
+                        f"before/after analyses run: {demo.SPLIT_RULE} (it is not an event). A split date of yours in Advanced "
+                        "options replaces it.")
     key = ("test", int(seed), int(lag), float(share), gaps, adv.key)
     tour.slot(2)                                 # the guided example's hint names this button: just above it
     if st.button("Generate the test series", type="primary"):
@@ -256,14 +292,19 @@ def _render_test(ctx, step1: dict):
                                                lat=step1["site"]["lat"], lon=step1["site"]["lon"], baseline=tuple(step1["baseline"]),
                                                lag=int(lag), signal_share=float(share), name=step1["site"]["name"],
                                                variables=tuple(step1.get("variables", {})), gaps=gaps)
-            if demo.is_demo(ctx):                # the study says that its environment is synthetic too
-                demo.mark_study(folder / "study.yaml", demo.seed_of(ctx))
-            elif demo_real.is_real(ctx):         # the study says that its environment is the copy of real data, and it gets the
-                own_split = bool((adv.overrides.get("response") or {}).get("split_date"))   # split date of the rule unless the
-                demo_real.mark_study(folder / "study.yaml", None if own_split else truth)     # user declared one
+            # In a demo the study says where its environment comes from, and it gets the split date of the rule unless the user
+            # changed the date or its basis in the options: then both are theirs, as the options show them, applied below.
+            rule = None if own else truth
+            if demo.is_demo(ctx):                # the environment is synthetic too
+                demo.mark_study(folder / "study.yaml", demo.seed_of(ctx), rule)
+            elif demo_real.is_real(ctx):         # the environment is the copy of real data
+                demo_real.mark_study(folder / "study.yaml", rule)
             if adv.overrides:                    # after the demo's marks: the user's options are applied over them
                 raw = yaml.safe_load((folder / "study.yaml").read_text())
-                (folder / "study.yaml").write_text(yaml.safe_dump(step_advanced.apply(raw, adv.overrides), sort_keys=False,
+                ov = adv.overrides
+                if own:                          # the date and its basis go together: the one left as shown is written too
+                    ov = {**ov, "response": {**own, **ov["response"]}}
+                (folder / "study.yaml").write_text(yaml.safe_dump(step_advanced.apply(raw, ov), sort_keys=False,
                                                                   allow_unicode=True))
             load_study(folder / "study.yaml")
         except (known_truth.KnownTruthError, StudySpecError, dataset_builder.DatasetError, ValueError) as e:
@@ -271,7 +312,7 @@ def _render_test(ctx, step1: dict):
             st.error(str(e).replace(str(ctx.workdir), "<session folder>"))
             return key
         split = load_study(folder / "study.yaml").responses[0].split_date
-        note = (" " + demo_real.split_note(split) if demo_real.is_real(ctx) and split == demo_real.app_split_date(truth) else "")
+        note = " " + demo.split_note(split) if in_demo and not own and split and split == demo.app_split_date(truth) else ""
         ctx.data["step2"] = {"kind": "test", "answers_key": key, "label": "Test series", "truth": truth,
                              "text": f"A test series was generated (seed {truth['seed']}): the response goes down when the temperature "
                                      f"anomaly goes up, with a known lag of {truth['lag_months']} months and "
@@ -309,7 +350,7 @@ def _preview(text: str, a: dict, delimiter: str) -> None:
     st.caption(f"The first {len(rows)} rows of the file as they will be read with these answers:")
     frame = pd.DataFrame([[r["line"], r["date_in_file"], r["date"], r["value_in_file"], r["value"], r["problem"] or ""]
                           for r in rows], columns=list(PREVIEW_COLUMNS))     # an empty problem cell, not the word None
-    st.dataframe(frame, hide_index=True)
+    st.dataframe(frame, hide_index=True, placeholder=theme.MISSING)
 
 
 def suspect_messages(findings: list[dict]) -> list[str]:
