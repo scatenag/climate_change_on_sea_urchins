@@ -241,7 +241,7 @@ def render(out: Path, state: dict) -> None:
         c1, c2, c3 = st.columns(3)
         c1.metric("Observed coherence", f"{w['observed_mean_coherence']:.3f}", help=glossary.help_for("Observed coherence"))
         c2.metric("Shifted series", f"{w['null_mean']:.3f} ± {w['null_sd']:.3f}")
-        c3.metric("p", theme.p_text(w['p_value']), help=glossary.help_for("p"))
+        c3.metric("p", theme.p_text(w['p_value']), help=glossary.definition("p value"))
         theme.show(wavelet_figure(w), height=300, title="Observed coherence against the shifted series", key=f"{KEY}_wavelet")
         st.caption(f"On {a['run_start']}–{a['run_end']} ({a['run_months']} consecutive measured months). The response is "
                    f"shifted in time {w['n_surrogates']} times by at least 12 months: each series keeps its own rhythm, the link "

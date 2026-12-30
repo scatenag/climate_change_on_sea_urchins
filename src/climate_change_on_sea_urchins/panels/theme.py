@@ -22,6 +22,7 @@ from plotly.colors import get_colorscale
 from plotly.subplots import make_subplots
 
 from .. import catalog, glossary
+from ..study_frames import MHW_METRIC_NAMES
 
 BACKGROUND = "#f8f9fa"     # the page (backgroundColor of .streamlit/config.toml)
 CAPTION = "#5c636a"        # the text of the captions (chrome.CSS): 4.5:1 or more against BACKGROUND
@@ -67,7 +68,7 @@ def color_of(variable: str) -> str:
 
 
 # --- names and units of the series (the monthly heatwave metrics, the catalogue's unit strings) --------------------------
-SERIES_NAMES = {"mhw_peak_intensity": "Heatwave peak intensity", "mhw_days": "Heatwave days", "mhw_cum_intensity": "Heatwave cumulative intensity"}
+SERIES_NAMES = MHW_METRIC_NAMES
 UNIT_TEXT = {"degC": "°C", "1": "", "0.001": "PSU", "mmol m-3": "mmol/m³"}
 FEATURE_NAMES = {"mhw_peak": "peak intensity", "mhw_days": "heatwave days"}            # the lagged features of the random forest
 OTHER_FEATURES = {"time_index": "time (years since the first month)", "month_sin": "season (sine of the month)",
@@ -178,16 +179,18 @@ def styled(frame: pd.DataFrame, formats: dict | None = None, *, p_missing: str =
     return view
 
 
-def column_help(frame) -> dict:
-    """The tooltip of each column of a table (a frame or its Styler) that a word of the glossary explains: its definition."""
+def column_help(frame, terms: dict | None = None) -> dict:
+    """The tooltip of each column of a table (a frame or its Styler) that a word of the glossary explains: its definition. `terms`:
+    the glossary's word of a short label of this table only (`glossary.LABEL_TERMS` holds the labels with one meaning)."""
     columns = frame.data.columns if isinstance(frame, Styler) else frame.columns
-    return {c: st.column_config.Column(help=h) for c in columns if (h := glossary.help_for(c))}
+    words = lambda c: glossary.definition(terms[c]) if c in (terms or {}) else glossary.help_for(c)
+    return {c: st.column_config.Column(help=h) for c in columns if (h := words(c))}
 
 
-def dataframe(frame: pd.DataFrame, **kwargs) -> None:
-    """A table of a panel, with its p values readable and the glossary's definitions on the headers of the columns it explains (a
-    `column_config` given wins)."""
-    kwargs["column_config"] = column_help(frame) | (kwargs.get("column_config") or {})
+def dataframe(frame: pd.DataFrame, terms: dict | None = None, **kwargs) -> None:
+    """A table of a panel, with its p values readable and the glossary's definitions on the headers of the columns it explains
+    (`terms`: as for `column_help`; a `column_config` given wins)."""
+    kwargs["column_config"] = column_help(frame, terms) | (kwargs.get("column_config") or {})
     st.dataframe(styled(frame), hide_index=True, use_container_width=True, **kwargs)
 
 

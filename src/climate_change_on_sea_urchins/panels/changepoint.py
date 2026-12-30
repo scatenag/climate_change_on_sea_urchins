@@ -89,7 +89,7 @@ def render(out: Path, state: dict) -> None:
     else:
         if monthly["significant"]:
             c1, c2, c3 = st.columns(3)
-            c1.metric("Break", f"{monthly['last_before_date'][:7]} → {monthly['break_date'][:7]}", help=glossary.help_for("Break"))
+            c1.metric("Break", f"{monthly['last_before_date'][:7]} → {monthly['break_date'][:7]}", help=glossary.definition("Change point"))
             c2.metric("Bootstrap p", theme.p_text(monthly['p_value']), help=glossary.help_for("Bootstrap p"))
             c3.metric("Mean before → after", f"{monthly['mean_before']:.3g} → {monthly['mean_after']:.3g}{_unit(unit)}")
         st.write(summary(monthly, label, unit, direction))

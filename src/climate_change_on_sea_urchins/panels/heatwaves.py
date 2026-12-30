@@ -12,7 +12,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from ..study_frames import annual_by_heatwave_year, complete_years, heatwave_year, year_label
-from .. import glossary
+from .. import catalog, glossary
 from . import theme
 
 SECTION = "Marine heatwaves"
@@ -28,6 +28,18 @@ def read(out: Path) -> tuple[pd.DataFrame, dict]:
         events = pd.read_csv(path, parse_dates=["start_date", "end_date", "peak_date"])
     manifest = json.loads((out / "dataset" / "dataset.manifest.json").read_text())
     return events, manifest
+
+
+def events_table(events: pd.DataFrame) -> pd.DataFrame:
+    """The heatwaves as a reader sees them, in step 1 and in this section: dates without a time, plain names, the unit of the
+    temperature from the catalogue; the numbers stay numbers (`theme.styled` shows them, a missing one as "—")."""
+    unit = theme.unit_text(catalog.get("sst_daily").unit_analysis)
+    return pd.DataFrame({"start": pd.to_datetime(events["start_date"]).dt.strftime("%Y-%m-%d").to_numpy(),
+                         "end": pd.to_datetime(events["end_date"]).dt.strftime("%Y-%m-%d").to_numpy(),
+                         "duration (days)": events["duration_days"].astype(int).to_numpy(),
+                         f"peak ({unit} above the threshold)": events["intensity_max"].round(2).to_numpy(),
+                         f"mean ({unit} above the threshold)": events["intensity_mean"].round(2).to_numpy(),
+                         "category": events["category"].to_numpy()})
 
 
 def read_daily(out: Path) -> pd.DataFrame | None:
@@ -108,7 +120,7 @@ def render(out: Path, state) -> None:
     counts = events["category"].value_counts() if not events.empty else pd.Series(dtype=int)
     cols = st.columns(len(CATEGORIES))
     for c, cat in zip(cols, CATEGORIES):
-        c.metric(cat, int(counts.get(cat, 0)), help=glossary.help_for(cat))
+        c.metric(cat, int(counts.get(cat, 0)), help=glossary.definition("Heatwave category"))
     st.write(summary(events, baseline))
     if events.empty:
         return
@@ -169,6 +181,4 @@ def _rest(events: pd.DataFrame, start_month: int, years=None) -> None:
                "sea warms over the record, a fixed baseline makes later years count more heatwave days partly because of that "
                "warming.")
     with st.expander("All events"):
-        st.dataframe(events[["start_date", "end_date", "duration_days", "intensity_max", "intensity_mean", "category"]]
-                     .sort_values("start_date", ascending=False), hide_index=True, use_container_width=True,
-                     column_config=theme.column_help(events))
+        theme.dataframe(events_table(events.sort_values("start_date", ascending=False)))

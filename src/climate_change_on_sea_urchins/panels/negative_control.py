@@ -126,7 +126,7 @@ def render(out: Path, state: dict) -> None:
                "control passes a validity criterion.")
     tests = tests_table(res)
     st.dataframe(theme.styled(tests, p_missing="not computable"), hide_index=True, use_container_width=True,
-                 column_config=theme.column_help(tests))
+                 column_config=theme.column_help(tests, {"p": "p value"}))
     for why in res["not_performed"]:
         st.caption(f"Not performed: {why}.")
     out_flags = res["replicate_outliers"]
