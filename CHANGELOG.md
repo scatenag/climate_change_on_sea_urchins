@@ -185,6 +185,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The case's pipeline and the generic engine compared on the frozen fixture** (M1.9, step L1).
+  `tests/test_livorno_engine_equivalence.py` runs on `tests/fixtures/paper_mpb_2026/data` and compares two runs:
+  - the pipeline, through the golden master's session fixture, so a full suite runs it once;
+  - `ccsu-run-study` on Livorno's engine study, through `livorno_engine_run`, a session fixture now shared with
+    `tests/test_livorno_engine_study.py`.
+
+  The engine's files are compared with the pipeline's twice: with the pipeline as it runs now, and with its files frozen by the
+  golden master. The frozen copy also catches a change to a function both share, which would move both runs together. Equality,
+  through a map of keys and columns, is asserted only where the A/B comparison of 30/12 measured it:
+  - `changepoint`: the monthly series and the sequence of the trials;
+  - `negative_control`: trend, contrast at the split date, QLR at both trims, outlier check;
+  - the Pettitt break of the response and its p;
+  - `period_split` for the response, monthly and per trial;
+  - the trend of the decomposition of the response, O2, pH, salinity and CO2, up to six months before the CO2 gap;
+  - the stationarity conclusions for O2, pH and salinity.
+
+  Tolerance: rtol 1e-9 against the pipeline run in the same process; against the frozen files, the golden master's tier of each
+  file. The differences of method or data are listed in the test with their causes and are not asserted, so no number of either
+  side is pinned there. Marked `golden`, because it reruns the pipeline. No code of the package, no data and no result changes.
 - **Livorno as a study of the generic engine, in parallel with its pipeline** (M1.9, step L0 of the plan for moving the case into
   the engine). `examples/livorno_paracentrotus/study_engine.yaml` (format 2, id `livorno-paracentrotus-engine`) declares what the
   case's pipeline does today, as far as format 2 can: baseline 2003–2012, the response, split date and imputation of `study.yaml`,
