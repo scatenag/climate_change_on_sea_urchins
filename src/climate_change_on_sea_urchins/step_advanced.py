@@ -744,7 +744,8 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
                     else:
                         w = _widget(opt, stored, reasons is not None, choices=columns, starting=starting)
                     stored[_key(opt.path)] = w
-                    if opt.path == ("response", "split_date") and starting.get(opt.path):
+                    if (opt.path == ("response", "split_date") and starting.get(opt.path)
+                            and w == _to_widget(opt, starting[opt.path])):     # only while the date shown is the app's
                         st.caption(app_split_caption(starting[opt.path]))
                     if not opt.gated and reasons:
                         st.caption("Not available: " + "; ".join(reasons) + ".")

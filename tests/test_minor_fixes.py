@@ -243,7 +243,49 @@ def test_a_split_date_emptied_by_the_user_is_not_said_to_be_the_apps(name):
     next(b for b in at.button if "Generate the test series" in b.label).click().run()
     spec = load_study(_ctx(at).workdir / step_response.STUDY_DIR / "study.yaml")
     assert spec.responses[0].split_date is None
-    assert "for illustration" not in spec.description and "set by the app" not in _shown(at)
+    assert "for illustration" not in spec.description and "set by the app" not in _shown(at).lower()
+
+
+BASIS = ("response", "split_date_basis")
+
+
+def _demo_at(name):
+    return _test_branch(_demo_from_landing()) if name == "synthetic" else _real_from_landing()
+
+
+def _generate(at):
+    next(b for b in at.button if "Generate the test series" in b.label).click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    return load_study(_ctx(at).workdir / step_response.STUDY_DIR / "study.yaml")
+
+
+@pytest.mark.parametrize("name", ["synthetic", "real"])
+def test_a_date_of_the_user_with_the_basis_left_as_shown_is_written_with_that_basis_and_no_caption_calls_it_the_apps(name):
+    at = _set(_demo_at(name), SPLIT, "2012-06-01")
+    shown = _shown(at).lower()
+    assert "set by the app" not in shown and "gets the split date" not in shown      # the captions go with the app's date
+    spec = _generate(at)
+    assert (spec.responses[0].split_date, spec.responses[0].split_date_basis) == ("2012-06-01", "external")
+    assert "for illustration" not in spec.description and "for illustration" not in _shown(at)
+
+
+@pytest.mark.parametrize("name", ["synthetic", "real"])
+def test_a_basis_of_the_user_with_the_apps_date_is_no_longer_the_apps_rule(name):
+    at = _demo_at(name)
+    date = _w(at, SPLIT).value
+    opt = next(o for o in step_advanced.OPTIONS if o.path == BASIS)
+    at = _set(at, BASIS, step_advanced._to_widget(opt, "estimated_from_this_series"))
+    assert "gets the split date" not in _shown(at).lower()
+    spec = _generate(at)
+    assert (spec.responses[0].split_date, spec.responses[0].split_date_basis) == (date, "estimated_from_this_series")
+    assert demo.SPLIT_RULE not in spec.description and "for illustration" not in _ctx(at).data["step2"]["text"]
+    assert step_advanced.app_split_caption(date) in _shown(at)       # the date is still the one the app set, and says so
+
+
+@pytest.mark.parametrize("name", ["synthetic", "real"])
+def test_an_emptied_date_leaves_no_caption_that_says_the_app_sets_it(name):
+    shown = _shown(_set(_demo_at(name), SPLIT, "")).lower()
+    assert "set by the app" not in shown and "gets the split date" not in shown
 
 
 def test_the_results_banner_of_the_synthetic_demo_says_the_split_date_is_for_illustration_only_when_the_app_set_it():
@@ -391,16 +433,18 @@ def test_the_panels_that_show_those_labels_give_their_definition_themselves():
 
 # --- 7g. the console entry point of the dashboard ---------------------------------------------------------------------
 
-def test_ccsu_dashboard_runs_app_py_the_file_that_works(monkeypatch):
+def test_ccsu_dashboard_runs_app_py_the_file_that_works(monkeypatch, tmp_path):
     from climate_change_on_sea_urchins import _launch_dashboard
     from streamlit.web import cli as stcli
     seen = {}
-    monkeypatch.setattr(stcli, "main", lambda: seen.setdefault("argv", list(sys.argv)) and 0)
+    monkeypatch.setattr(stcli, "main", lambda: seen.update(argv=list(sys.argv), cwd=Path.cwd()) or 0)
     monkeypatch.setattr(sys, "argv", ["ccsu-dashboard", "--server.headless", "true"])
+    monkeypatch.chdir(tmp_path)                                   # launched from elsewhere: it runs from the checkout
     with pytest.raises(SystemExit):
         _launch_dashboard.main()
     argv = seen["argv"]
     assert argv[:2] == ["streamlit", "run"] and Path(argv[2]) == ROOT / "app.py" and argv[3:] == ["--server.headless", "true"]
+    assert seen["cwd"] == ROOT and (ROOT / ".streamlit" / "config.toml").is_file()
 
 
 def test_ccsu_dashboard_says_what_to_do_where_there_is_no_app_py(monkeypatch, tmp_path):
@@ -408,3 +452,44 @@ def test_ccsu_dashboard_says_what_to_do_where_there_is_no_app_py(monkeypatch, tm
     monkeypatch.setattr(_launch_dashboard, "APP", tmp_path / "app.py")
     with pytest.raises(SystemExit, match="app.py"):
         _launch_dashboard.main()
+
+
+# --- after the independent review ---------------------------------------------------------------------------------------
+
+def _lag(at, value):
+    next(n for n in at.number_input if n.key == "s2_lag").set_value(value)
+    return at.run()
+
+
+def test_the_split_date_the_app_set_follows_the_lag_and_a_date_of_the_user_stays():
+    at = _lag(_demo_at("synthetic"), 27)                          # the rule's year moves with the period of the series
+    assert _w(at, SPLIT).value == "2010-01-01"
+    at = _lag(_set(_demo_at("synthetic"), SPLIT, "2012-06-01"), 27)
+    assert _w(at, SPLIT).value == "2012-06-01"
+
+
+def test_the_granger_table_has_plain_names_the_state_in_words_and_no_missing_cell():
+    from climate_change_on_sea_urchins.panels import mhw_analysis as mhw_panel
+    states = {"response": {"status": "runs", "run_start": "2003-01", "run_end": "2020-12", "months": 216},
+              "mhw_days": {"status": "not_performed", "run_start": None, "run_end": None, "months": 0,
+                           "reason": "the longest run of consecutive months with both values is 0 months"}}
+    t = mhw_panel.granger_states_table(states, "Test response (synthetic)")
+    assert not [c for c in t.columns if "_" in c] and t["state"].tolist() == ["ran", "not run"]
+    assert t["variable"].tolist() == ["Test response (synthetic)", "Heatwave days"]
+    cells = t.to_numpy().ravel().tolist()
+    assert None not in cells and not any(isinstance(v, float) and math.isnan(v) for v in cells)
+    assert t.at[0, "reason"] == t.at[1, "run from"] == theme.MISSING and len(t) == 2
+
+
+def test_the_summer_table_of_the_robustness_battery_explains_its_r_and_p():
+    from climate_change_on_sea_urchins.panels import mhw_robustness as robustness_panel
+    frame = pd.DataFrame({"lag": [0], "n": [20], "r": [0.1], "p": [0.5], "p_bh": [0.5], "r_toward_adverse": [-0.1]})
+    helps = theme.column_help(frame, robustness_panel.TABLE_TERMS["summer"])
+    assert helps["r"]["help"] == glossary.definition("Correlation (Spearman's r)")
+    assert helps["p"]["help"] == glossary.definition("p value")
+
+
+def test_the_limit_of_the_p_values_without_a_declared_count_does_not_invent_one():
+    text = step_run.null_rate_limit(None)
+    assert "all the lags declared" in text and "the 13 declared" not in text
+    assert "the 7 declared" in step_run.null_rate_limit(None, 7)
