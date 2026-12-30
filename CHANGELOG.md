@@ -38,8 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Minor defects of the generic app** (the owner's request of 30/12). No number of any analysis changes; golden master identical.
   - **Test series.** Its label is "Test response (synthetic)" (`known_truth.LABEL`) in both demos and on the command line; it was
     "Synthetic response", which the real-environment demo showed over a real environment.
-  - **Source table.** The CO₂ of the Data section reads "surface (no depth axis)" from a display-only catalogue field (`depth_axis`).
-    The download still asks for the depths it asked for.
+  - **Source table.** The CO₂ of the Data section reads "surface (no depth axis)" from a display-only catalogue field (`depth_axis`),
+    as does the global satellite SST (it read "surface"). The download still asks for the depths it asked for.
   - **Tables.**
     - The stationarity notes name the heatwave metrics in words (`study_frames.MHW_METRIC_NAMES`).
     - The heatwave events of step 1 and of the Marine heatwaves section are one table, with plain names, the unit from the
