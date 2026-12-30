@@ -164,6 +164,10 @@ def glance(out: Path) -> dict:
             "note": "not counted: five checks, each answering on its own (the table of the panel says each result)"}
 
 
+# The glossary's word of a short label of one table (`theme.column_help`): the summer table's bare "r" and "p" are Spearman's
+TABLE_TERMS = {"summer": {"r": "Correlation (Spearman's r)", "p": "p value"}}
+
+
 def render(out: Path, state: dict) -> None:
     s = _read_json(out, "mhw_robustness_summary.json")
     params = json.loads((out / "run.json").read_text())["parameters"]
@@ -254,5 +258,5 @@ def render(out: Path, state: dict) -> None:
         for key, name in (("severe", "robustness_severe_ccf.csv"), ("summer", "robustness_summer_temp.csv"),
                           ("importance", "robustness_ml_importance.csv"), ("ccm", "robustness_ccm.csv")):
             if files[key] is not None:
-                theme.dataframe(files[key])
+                theme.dataframe(files[key], TABLE_TERMS.get(key))
                 _download(files[key], name, f"dl_{key}")
