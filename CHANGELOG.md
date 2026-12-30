@@ -185,6 +185,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Livorno as a study of the generic engine, in parallel with its pipeline** (M1.9, step L0 of the plan for moving the case into
+  the engine). `examples/livorno_paracentrotus/study_engine.yaml` (format 2, id `livorno-paracentrotus-engine`) declares what the
+  case's pipeline does today, as far as format 2 can: baseline 2003–2012, the response, split date and imputation of `study.yaml`,
+  the five monthly variables, and the pipeline's parameters. `assay_water` is not declared (it waits for the co-authors), and neither
+  is the forecast. A test keeps the parameters the pipeline holds as module constants equal to those declared. The choices of the
+  pipeline that the format or the engine cannot express are listed in its header, from the A/B comparison of the pipeline with the
+  engine of 30/12 (a measurement kept outside the repository). `study.yaml` (format 1) stays: the pipeline reads it.
+  `scripts/prepare_livorno_engine_inputs.py --data <folder> --out <folder>` writes the inputs of `ccsu-run-study` from a data folder
+  of the repository: the trials of `ec50_raw.csv` by date and then ID, the daily SST, and one file per monthly variable of
+  `env_copernicus.csv`. The values are copied unchanged. The script refuses to write into the data folder or into a folder that
+  is not empty, so it never overwrites `data/` or the fixture.
+  `tests/test_livorno_engine_study.py` runs the command on the frozen fixture in a temporary folder, with R switched off. It checks
+  `analyses.json`: fourteen analyses run, and copper speciation, forecast and DLNM are not applicable, each with its reason. It also
+  checks that the parts needing a continuous response (Granger and ARDL on the response, cross mapping, wavelet, early-warning
+  signals, stationarity of the response) are off because the longest run of measured months is 10. The pipeline, `data/`,
+  `results/` and the golden master are untouched: no Livorno number changes, and no results folder is committed.
 - **The heatwave year of the engine** (decided by the methodologist on 26/12, PROVISIONAL; ADR-0026). The annual analyses of the
   generic engine (`mhw_lag_annual`, `mhw_annual_changepoint`, the annual heatwave series and the yearly means of the variables in
   `regime_shift`, the yearly charts of the heatwave panel, the distinct years above the threshold of the thermal dose) count a year
