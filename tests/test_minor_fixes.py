@@ -158,6 +158,29 @@ def test_every_table_of_a_panel_and_of_step_1_goes_through_the_theme():
     assert not raw, raw
 
 
+def test_every_table_of_the_generic_app_names_what_a_missing_cell_shows():
+    """The browser draws a missing cell with st.dataframe's `placeholder` ("None" without one), whatever the Styler says: every
+    st.dataframe of the generic app gives one."""
+    bare = [f"{path.name}:{call.lineno}"
+            for path in [*sorted((PKG / "panels").glob("*.py")), PKG / "step_site.py", PKG / "step_run.py", PKG / "step_response.py"]
+            for call in _calls(path, "dataframe") if "placeholder" not in {k.arg for k in call.keywords}]
+    assert not bare, bare
+
+
+def test_the_theme_table_shows_a_missing_cell_as_a_dash(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(theme.st, "dataframe", lambda data, **kw: seen.update(kw))
+    theme.dataframe(pd.DataFrame({"p": [0.2, np.nan]}))
+    assert seen["placeholder"] == theme.MISSING == "—"
+
+
+def test_the_step_3_table_says_why_a_lag_was_not_tested_in_a_column_of_text():
+    run = {"tests": {"not_performed": [{"lag": 3, "n": 3, "reason": "fewer than 10 pairs (3)"}]}}
+    passes = step_run.result_view(_ccf(), run).data.set_index("lag")["passes"]
+    assert passes.at[3] == "— (fewer than 10 pairs (3))" and passes.at[1] == f"{theme.STAR} yes"
+    assert step_run.result_view(_ccf(), {}).data.set_index("lag").at[3, "passes"] == step_run.NOT_TESTED
+
+
 # --- 4 and 5. one rule for the split date of both demos, shown in the advanced options ---------------------------------
 
 def test_the_synthetic_demo_types_no_split_date():

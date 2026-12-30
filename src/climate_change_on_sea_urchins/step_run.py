@@ -497,7 +497,7 @@ RESULT_HELP = {
     "p": glossary.definition("p value"), "p corrected": glossary.definition("Benjamini-Hochberg (BH) correction"),
     "pairs": "Pairs of first differences at this lag: each needs two consecutive months with a measurement.",
     "passes": "Whether the lag passes the Benjamini-Hochberg correction at the study's α (the box above says it): ★ yes; ≈ yes, "
-              "but probably an echo of a stronger lag; ? yes, whether it is an echo could not be checked; no; — not tested.",
+              "but probably an echo of a stronger lag; ? yes, whether it is an echo could not be checked; no; — not tested (and why).",
     "echo of": "For a lag that passes the correction: the stronger lag it is a probable echo of (it is no longer significant once "
                "the stronger lags are accounted for), or that this could not be checked. " + lag_panel.READING_AID.capitalize()
                + "; a lag without the mark can still be an echo or a chance result.",
@@ -508,7 +508,7 @@ NOT_TESTED = "— (too few pairs)"      # when run.json gives no reason for a la
 
 
 def not_tested_text(lag: int, run: dict | None) -> str:
-    """What the p columns of a lag not tested show: the reason `run.json` gives for it (`tests.not_performed`), else NOT_TESTED."""
+    """What the column "passes" of a lag not tested shows: the reason `run.json` gives for it (`tests.not_performed`), else NOT_TESTED."""
     reasons = {int(x["lag"]): x.get("reason") for x in ((run or {}).get("tests") or {}).get("not_performed") or []}
     return f"— ({reasons[int(lag)]})" if reasons.get(int(lag)) else NOT_TESTED
 
@@ -538,14 +538,13 @@ def result_table(ccf: pd.DataFrame, alpha: float = 0.05) -> pd.DataFrame:
 
 
 def result_view(ccf: pd.DataFrame, run: dict | None = None):
-    """The table as step 3 shows it: p values through `theme.p_text`, r with its sign, and in the p columns of a lag not tested
-    the reason (`not_tested_text`). The columns stay numbers, so they sort as numbers."""
+    """The table as step 3 shows it: p values through `theme.p_text`, r with its sign, and for a lag not tested the reason
+    (`not_tested_text`) in the text column "passes": the browser draws an empty p cell with the table's placeholder, whatever
+    the Styler says. The p columns stay numbers, so they sort as numbers."""
     table = result_table(ccf, run_alpha(run or {}))
-    view = theme.styled(table, {"r": "{:+.2f}", "r toward adverse": "{:+.2f}"})
-    for i in table.index[table["p"].isna()]:
-        text = not_tested_text(table.at[i, "lag"], run)
-        view = view.format(lambda _, t=text: t, subset=pd.IndexSlice[[i], ["p", "p corrected"]])
-    return view
+    untested = table["p"].isna()
+    table.loc[untested, "passes"] = [not_tested_text(lag, run) for lag in table.loc[untested, "lag"]]
+    return theme.styled(table, {"r": "{:+.2f}", "r toward adverse": "{:+.2f}"})
 
 
 RESULT_ANCHOR = "ccsu-result"
@@ -631,7 +630,7 @@ def _show_result(ctx) -> None:
     theme.show(ccf_figure(ccf, run_alpha(run), adverse_direction=p.get("adverse_direction"), known_lag=known_lag), height=340,
                key="s3_ccf")
     st.caption(theme.key_caption())
-    st.dataframe(result_view(ccf, run), hide_index=True,
+    st.dataframe(result_view(ccf, run), hide_index=True, placeholder=theme.MISSING,
                  column_config={c: st.column_config.Column(help=h) for c, h in RESULT_HELP.items()})
     st.caption(f"Driver: {p['driver']} against the climatology {p['climatology_baseline'][0]}–{p['climatology_baseline'][1]}; "
                f"response: `{p['response_label']}` (adverse direction: {p['adverse_direction']}); lags 0 to {p['max_lag_months']}; "

@@ -163,7 +163,11 @@ def number_text(v) -> str:
     return f"{v:.3g}" if v != 0 and abs(v) < 0.001 else f"{v:.4f}".rstrip("0").rstrip(".")
 
 
-def styled(frame: pd.DataFrame, formats: dict | None = None, *, p_missing: str = "—"):
+MISSING = "—"   # what a missing cell shows: st.dataframe's `placeholder`, since the browser draws a missing cell with it ("None"
+                # without one) whatever the Styler says
+
+
+def styled(frame: pd.DataFrame, formats: dict | None = None, *, p_missing: str = MISSING):
     """The table as a reader sees it: every p column shown through `p_text` ('< 0.001', 3 significant digits; `p_missing` when
     there is none), the other numbers through `number_text` or the `formats` given. Only the display changes: the columns stay
     numbers, so they sort as numbers, and the files and downloads keep the values."""
@@ -191,7 +195,7 @@ def dataframe(frame: pd.DataFrame, terms: dict | None = None, **kwargs) -> None:
     """A table of a panel, with its p values readable and the glossary's definitions on the headers of the columns it explains
     (`terms`: as for `column_help`; a `column_config` given wins)."""
     kwargs["column_config"] = column_help(frame, terms) | (kwargs.get("column_config") or {})
-    st.dataframe(styled(frame), hide_index=True, use_container_width=True, **kwargs)
+    st.dataframe(styled(frame), hide_index=True, use_container_width=True, placeholder=MISSING, **kwargs)
 
 
 # --- the key of the marks: one meaning per colour ---------------------------------------------------------------------

@@ -150,7 +150,8 @@ def test_the_table_of_step_3_keeps_numbers_shows_readable_p_values_and_the_reaso
     assert pd.api.types.is_float_dtype(view.data["p"]) and pd.api.types.is_float_dtype(view.data["p corrected"])
     shown = _displayed(view)
     assert shown["p"].tolist()[:3] == ["0.5", "< 0.001", "0.004"] and shown["p corrected"].tolist()[1] == "< 0.001"
-    assert shown["p"].tolist()[5] == shown["p corrected"].tolist()[5] == "— (fewer than 10 pairs (3))"
+    assert shown["p"].tolist()[5] == shown["p corrected"].tolist()[5] == "—"                  # the reason is in "passes"
+    assert shown["passes"].tolist()[5] == "— (fewer than 10 pairs (3))"
     assert shown["r"].tolist()[1] == "-0.50"
     assert not any("e-" in v or "0.0000" in v for v in shown["p"])
 
@@ -225,7 +226,7 @@ def test_the_stationarity_table_puts_the_verdict_first_in_words_and_says_why_a_s
 
 def test_the_heatwaves_of_step_1_show_dates_plain_names_and_the_unit_of_the_catalogue():
     events = pd.DataFrame({"start_date": pd.to_datetime(["2025-12-15", "2024-07-01"]), "end_date": pd.to_datetime(["2025-12-24", "2024-07-09"]),
-                           "duration_days": [10, 9], "intensity_max": [2.345, 1.2], "category": ["Strong", "Moderate"]})
+                           "duration_days": [10, 9], "intensity_max": [2.345, 1.2], "intensity_mean": [1.1, 0.8], "category": ["Strong", "Moderate"]})
     t = step_site.events_table(events)
     assert t["start"].tolist() == ["2025-12-15", "2024-07-01"] and t["end"].tolist()[0] == "2025-12-24"
     assert "duration (days)" in t.columns and "peak (°C above the threshold)" in t.columns
@@ -412,7 +413,7 @@ def test_the_demo_shows_plotly_previews_a_preselected_source_readable_tables_and
     assert not at.exception, [e.value for e in at.exception]
     lag_table = next(d for d in at.dataframe if {"lag", "pairs"} <= set(d.value.columns))
     assert pd.api.types.is_float_dtype(lag_table.value["p corrected"])                       # sorts as numbers
-    assert all(re.fullmatch(r"< 0\.001|\d\.\d+|1|— \(.+\)", v) for v in _shown(lag_table)["p corrected"])
+    assert all(re.fullmatch(r"< 0\.001|\d\.\d+|1|—", v) for v in _shown(lag_table)["p corrected"])
     analyses = next(t.value for t in at.table if t.value.index.name == "analysis")
     doc = json.loads((_ctx(at).workdir / "run" / "analyses.json").read_text())["analyses"]
     assert analyses.index.tolist() == [a["label"] for a in doc]

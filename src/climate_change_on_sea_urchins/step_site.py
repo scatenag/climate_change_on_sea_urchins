@@ -559,7 +559,7 @@ def _show_result(ctx, current_key) -> None:
              "with a fixed baseline and a warming sea the later years show more heatwave days partly because of the trend.")
     if view["top"] is not None:
         st.caption("The ten most intense events.")
-        st.dataframe(theme.styled(events_table(view["top"])), hide_index=True)
+        st.dataframe(theme.styled(events_table(view["top"])), hide_index=True, placeholder=theme.MISSING)
     excluded = view["excluded"]
     if excluded:
         st.caption(f"{len(excluded)} month(s) with a missing day have no monthly temperature: "
