@@ -16,10 +16,14 @@ Asserted equal:
 - `negative_control`: trend, contrast at the split date, the QLR at both trims, the replicate outlier check;
 - `regime_shift`: the Pettitt break of the response and its p;
 - `period_split`: the response's monthly contrast and the per-trial contrast;
-- `timeseries`: the trend of the decomposition of the response, O2, pH, salinity and CO2, up to six months before the first
-  month the pipeline's dataset lacks a variable (the CO2 gap). The trend is the centred moving average whatever the model
-  (additive or multiplicative): the model would show only in the seasonal part, which is not comparable (below);
-- `stationarity`: the conclusions for O2, pH and salinity.
+- `timeseries`: the trend of the decomposition of the response, O2, pH, salinity and CO2 over the whole period, on the months
+  that end seven months before the first month the pipeline's data file lacks an environmental variable (the CO2 gap: its six
+  months before are left out); and over the period before the split date, on every month. The trend is the centred moving
+  average whatever the model (additive or multiplicative): the model would show only in the seasonal part, which is not
+  comparable (below);
+- `stationarity` of O2, pH and salinity: the two test different months (the pipeline one month more), so the files are not
+  compared value by value. Both are the same function (`stationarity.test_series`) on the same series: the pipeline's file is
+  that function on the fixture's series, the engine's on the same series up to its last month.
 
 Tolerance. Against `pipeline`: both call the same functions on the same data on the same machine, and the bootstrap draws come
 from the same seed, so nothing depends on the machine between the two; `rtol` 1e-9 only absorbs the order of a floating point
@@ -42,15 +46,16 @@ FIXTURE = HERE / "fixtures" / "paper_mpb_2026" / "data"
 REFERENCE = HERE / "fixtures" / "results_v1_5_0"
 pytestmark = pytest.mark.golden      # it reruns the whole pipeline (shared with the golden master in one session)
 
-RTOL, ATOL = 1e-9, 1e-12
+RTOL, ATOL = 1e-9, 0.0             # no absolute tolerance: the p values of the response are below 1e-20
 REFERENCE_RTOL = {"changepoint_response.json": 1e-4, "negative_control.json": 1e-4}    # tests/test_golden_master.py's tiers
 REFERENCE_RTOL_DEFAULT = 1e-6
 TREND_REACH_MONTHS = 6               # the trend is a centred 12-month moving average: a missing row reaches 6 months back
 
 EXPECTED_DIFFERENCES = {
     "file schemas": "names and keys of the engine's files are not those of the pipeline's: compared through the maps below",
-    "changepoint: extra keys": "the engine adds trim, alpha, verdict, means and the series; 'ordering' is worded differently "
-                               "(the order is the same: the input script writes the trials by date, then ID)",
+    "changepoint: extra keys": "the engine adds trim, alpha, significant, toward_adverse, last_before_date, the means, the "
+                               "series, months_without_measurement, n_tied and temporal_resolution; 'ordering' is worded "
+                               "differently (the order is the same: the input script writes the trials by date, then ID)",
     "negative_control: published split": "the pipeline's extra contrast at 2016-01-01 has no field in format 2",
     "negative_control: outlier identity": "the pipeline names the trial by ID, the engine by the line of the file",
     "regime_shift: Pettitt means": "the mean before and after the response's break use different conventions on the two "
@@ -63,11 +68,14 @@ EXPECTED_DIFFERENCES = {
     "timeseries: seasonal and residual": "the pipeline counts the 12-month period in rows after its joint dropna, so past the "
                                          "CO2 gap the months shift, and the seasonal part, averaged over the whole series, "
                                          "differs everywhere",
-    "timeseries: trend after the gap": "the same joint dropna; the engine's CO2 run stops at the gap",
+    "timeseries: trend after the gap": "the same joint dropna; the engine's CO2 run stops at the gap; the pipeline's data run "
+                                       "one month past the SST, which moves the trend at the end",
+    "timeseries: after the split": "the CO2 gap and the month past the SST fall after the split date",
     "timeseries: temperature, PCA, Sen and Mann-Kendall": "temperature source (ADR-0022); PCA on complete measured months; "
                                                           "the trend tests are the engine's only",
-    "stationarity: statistics": "the pipeline's dataset has one month past the end of the SST, the engine's grid ends with "
-                                "the SST: same conclusions, statistics on one month more",
+    "stationarity: statistics": "the pipeline's data have one month past the end of the SST, the engine's grid ends with "
+                                "the SST: the statistics are on one month more (their conclusions are not compared: with "
+                                "different months they could agree by chance)",
     "stationarity: CO2, response, heatwave metrics, temperature": "CO2 on rows put side by side across its gap (pipeline) "
                                                                   "against its longest run (engine); the response is not "
                                                                   "tested in the engine (10 consecutive months); catalogue; "
@@ -182,7 +190,8 @@ def test_the_contrast_of_the_response_before_and_after_the_split_is_the_same(sid
 # --- time series: the trend of the decomposition --------------------------------------------------------------------
 
 def _first_incomplete_month(pipeline_data):
-    """The first month the pipeline's dataset lacks one of its variables: from there its joint dropna shifts the rows."""
+    """The first month the pipeline's data file lacks an environmental variable: from there its joint dropna shifts the rows
+    (the response is imputed and the temperature filled by `common.load_data`, so neither removes a month on the fixture)."""
     d = pd.read_csv(pipeline_data / "data_extended.csv", parse_dates=["Datetime"])
     env = [c for c in d.columns if c not in ("Datetime", "EC50")]
     return d.loc[d[env].isna().any(axis=1), "Datetime"].min()
@@ -205,19 +214,35 @@ def test_the_trend_of_the_decomposition_is_the_same_before_the_co2_gap(sides, pi
     np.testing.assert_allclose(m["trend_engine"], m["trend_pipeline"], rtol=sides.rtol(name), atol=ATOL)
 
 
+@pytest.mark.parametrize("variable", ["EC50", "O2", "pH", "Salinity", "CO2"])
+def test_the_trend_of_the_decomposition_before_the_split_is_the_same(sides, variable):
+    name = "trends_pre.csv"
+    a = pd.read_csv(sides.pipeline / name, parse_dates=["Datetime"])
+    a = a[a["variable"] == variable]
+    d = pd.read_csv(sides.engine / "decomposition.csv", parse_dates=["Datetime"])
+    b = d[(d["period"] == "before") & (d["series"] == ("response" if variable == "EC50" else variable))]
+    m = a.merge(b, on="Datetime", suffixes=("_pipeline", "_engine"), validate="one_to_one")
+    assert len(m) == len(a) == len(b) and len(m) >= 100, (len(a), len(b), len(m))
+    assert m["trend_pipeline"].notna().all() and m["trend_engine"].notna().all()
+    np.testing.assert_allclose(m["trend_engine"], m["trend_pipeline"], rtol=sides.rtol(name), atol=ATOL)
+
+
 # --- stationarity ---------------------------------------------------------------------------------------------------
 
-STATIONARITY_KEYS = ["adf_stationary", "kpss_stationary", "conclusion"]
+STATIONARITY_KEYS = ["n", "adf_stat", "adf_p", "adf_stationary", "kpss_stat", "kpss_p", "kpss_stationary", "conclusion"]
 
 
 @pytest.mark.parametrize("variable", ["O2", "pH", "Salinity"])
-def test_the_stationarity_conclusions_are_the_same(sides, variable):
+def test_the_stationarity_is_the_same_function_on_the_same_series(sides, variable):
+    from climate_change_on_sea_urchins import stationarity
     name = "stationarity_results.json"
     a = next(r for r in sides.json("pipeline", name) if r["variable"] == variable)
     b = next(r for r in sides.json("engine", name) if r["variable"] == variable)
-    _same(_pick(a, STATIONARITY_KEYS), _pick(b, STATIONARITY_KEYS), variable, sides.rtol(name))
-    # the statistics differ only by the months of the pipeline's dataset past the engine's last month (EXPECTED_DIFFERENCES)
     last = pd.read_csv(sides.engine / "dataset" / "monthly.csv", parse_dates=["Datetime"])["Datetime"].max()
-    extended = pd.read_csv(FIXTURE / "data_extended.csv", parse_dates=["Datetime"])
-    past = int(extended.loc[extended["Datetime"] > last, variable].notna().sum())
-    assert past >= 1 and a["n"] - b["n"] == past, (a["n"], b["n"], past)
+    series = pd.read_csv(FIXTURE / "data_extended.csv", parse_dates=["Datetime"]).set_index("Datetime")[variable]
+    past = int(series[series.index > last].notna().sum())
+    assert past >= 1 and a["n"] - b["n"] == past, (a["n"], b["n"], past)    # the premise: the pipeline tests more months
+    whole = stationarity.test_series(series.reset_index(drop=True), variable)
+    upto = stationarity.test_series(series[series.index <= last].reset_index(drop=True), variable)
+    _same(_pick(a, STATIONARITY_KEYS), _pick(whole, STATIONARITY_KEYS), f"{variable}: the pipeline's file", sides.rtol(name))
+    _same(_pick(upto, STATIONARITY_KEYS), _pick(b, STATIONARITY_KEYS), f"{variable}: the engine's file", RTOL)
