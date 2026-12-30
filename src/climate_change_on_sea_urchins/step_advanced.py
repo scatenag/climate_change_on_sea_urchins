@@ -35,7 +35,7 @@ import yaml
 from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 
-from . import analyses, catalog, cu_speciation, glossary, negative_control, panels
+from . import analyses, catalog, cu_speciation, demo, glossary, negative_control, panels
 from .dlnm import EXPOSURE_LABELS
 from .panels.theme import unit_text
 from .study_spec import (AnalysisSpec, AnnualSpec, BreaksSpec, CcmEmbeddingSpec, CorrelationsSpec, DlnmSpec, ForecastSpec,
@@ -236,6 +236,12 @@ OPTIONS: tuple[Option, ...] = (
 )
 SCENARIOS_KEY = PREFIX + "forecast_scenarios"
 ERRORS_KEY = "advanced_errors"          # in ctx.data: how many problems the last run showed (the box opens when there are)
+STARTING_KEY = "advanced_starting"      # in ctx.data: the `starting` values the widgets were last drawn with
+def app_split_caption(date: str) -> str:
+    """What the option of the split date says in a demo, where the app fills it for the test series (`demo.split_note`)."""
+    return f"Set by the app, for illustration: {date}, at {demo.SPLIT_RULE} (it is not an event). A date of yours replaces it."
+
+
 COPPER_CONDITIONS = (
     f"It runs only when all of these hold: the contaminant is copper (CAS {analyses.COPPER_CAS}); the assays were run in natural "
     "sea water of the site; a lower value of the response is worse; its unit is a concentration (for example ug/L); the study "
@@ -621,6 +627,21 @@ def _widget(opt: Option, stored: dict, disabled: bool, choices=None, starting: d
     return st.text_input(label, key=key, help=helptext, disabled=disabled)
 
 
+def _follow_starting(ctx, stored: dict, starting: dict) -> None:
+    """A widget the user left at the value it started from follows a new starting value (the test series and the upload of
+    step 2 start from different values; the demo's date follows the lag): the app's date is never kept as if the user had typed
+    it. A value the user changed stays. Before any widget is drawn."""
+    previous = ctx.data.get(STARTING_KEY) or {}
+    by_path = {o.path: o for o in OPTIONS}
+    for path in set(previous) | set(starting):
+        opt, key = by_path[path], _key(path)
+        old = _to_widget(opt, previous.get(path, default_of(opt)))
+        new = _to_widget(opt, starting.get(path, default_of(opt)))
+        if old != new and st.session_state.get(key, stored.get(key, old)) == old:
+            st.session_state[key] = stored[key] = new
+    ctx.data[STARTING_KEY] = dict(starting)
+
+
 def _show(slot, messages) -> None:
     with slot.container():
         for m in messages:
@@ -640,6 +661,7 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
     while the decimal separator is unanswered)."""
     stored = dict(_stored(ctx))
     starting = starting or {}
+    _follow_starting(ctx, stored, starting)
     st_get = lambda opt: st.session_state.get(_key(opt.path), stored.get(_key(opt.path),
                                                                           _to_widget(opt, starting.get(opt.path, default_of(opt)))))
     by_path = {o.path: o for o in OPTIONS}
@@ -722,6 +744,8 @@ def render(ctx, base_study: dict, *, granularity: str | None, columns: list[str]
                     else:
                         w = _widget(opt, stored, reasons is not None, choices=columns, starting=starting)
                     stored[_key(opt.path)] = w
+                    if opt.path == ("response", "split_date") and starting.get(opt.path):
+                        st.caption(app_split_caption(starting[opt.path]))
                     if not opt.gated and reasons:
                         st.caption("Not available: " + "; ".join(reasons) + ".")
                     slots[opt.path] = st.empty()
