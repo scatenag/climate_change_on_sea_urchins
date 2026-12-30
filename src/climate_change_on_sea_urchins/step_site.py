@@ -42,7 +42,7 @@ import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
 
-from . import RERUN_LOCK, analyses, baseline, catalog, chrome, dataset_builder, demo, demo_real, download, step_run
+from . import RERUN_LOCK, analyses, baseline, catalog, chrome, dataset_builder, demo, demo_real, download, step_run, tour
 from .panels import theme
 from .study_spec import AnalysisSpec, SiteSpec
 
@@ -55,7 +55,10 @@ BBOX_DELTA = 0.1                    # degrees around the site: the temperature i
 USER_KEY, PW_KEY = "s1_user", "s1_pw"
 VARIABLES_KEY = "s1_variables"
 MAP_KEY = "s1_map"
-MAP_ZOOM = 9                        # with a point: close enough to see the box of BBOX_DELTA degrees
+MAP_ZOOM = 9                        # with a point: close enough to see the box of BBOX_DELTA degrees, and the coast
+REGION_ZOOM = 4                     # with no point: a sea at a time, not the world (a click at world zoom lands anywhere, on land too)
+DEFAULT_SEA = (36.5, 18.0)          # where the map opens with no point: the Ionian Sea, the middle of the finer Mediterranean products
+PIN_NOTE = "Check that the pin is on the sea: a point on land with no sea cell in its box is refused at the download"
 PROPOSED_KEY = "s1_bl_proposed"     # the baseline last proposed: the fields follow the point while they still hold it
 NRT_NOTE = ("Each series is the product's reprocessed (multiyear) series, up to its last month; the near-real-time continuation "
             "(analysis-forecast) is not used.")
@@ -203,12 +206,18 @@ def _point(lat, lon) -> tuple[float, float] | None:
         return None
 
 
+def map_view(point) -> tuple[tuple[float, float], int]:
+    """Where the map opens: on the chosen point, close enough to see the coast and the box; with no point, on a region of sea."""
+    return (DEFAULT_SEA, REGION_ZOOM) if point is None else (tuple(point), MAP_ZOOM)
+
+
 def _site_map(variable) -> None:
     """The map to click: the whole world, the box of the Mediterranean products (the entry's own) with the seas inside it that
     they do not model, the southern limit of the global models, and the chosen point with the box whose sea cells are averaged."""
     d = variable.domain
     point = _point(st.session_state.get("s1_lat"), st.session_state.get("s1_lon"))
-    fig = folium.Map(location=[25.0, 10.0] if point is None else list(point), zoom_start=2 if point is None else MAP_ZOOM, min_zoom=1)
+    location, zoom = map_view(point)
+    fig = folium.Map(location=list(location), zoom_start=zoom, min_zoom=1)
     folium.Rectangle([[d.lat_min, d.lon_min], [d.lat_max, d.lon_max]], color="#0077b6", weight=2, fill=True, fill_opacity=0.08,
                      tooltip=f"Mediterranean products ({variable.resolution})", interactive=False).add_to(fig)
     for x in variable.excludes:
@@ -220,11 +229,13 @@ def _site_map(variable) -> None:
     chosen = folium.FeatureGroup(name="site")
     if point is not None:
         lat, lon = point
-        folium.Marker([lat, lon]).add_to(chosen)
+        folium.Marker([lat, lon], tooltip=PIN_NOTE).add_to(chosen)
         folium.Rectangle([[lat - BBOX_DELTA, lon - BBOX_DELTA], [lat + BBOX_DELTA, lon + BBOX_DELTA]], color="#d62728", weight=2,
                          interactive=False).add_to(chosen)
     st_folium(fig, key=MAP_KEY, feature_group_to_add=chosen, returned_objects=["last_clicked"], on_change=_on_map_click,
               height=450, use_container_width=True, wrap_longitude=True)
+    if point is not None:
+        st.caption(PIN_NOTE)
     st.caption(f"Click on the sea to choose the site, or type its coordinates below. Inside the blue rectangle the data come "
                f"from the Mediterranean products ({variable.resolution}); everywhere else, and in the seas of the grey dashed "
                f"boxes (the Black Sea, the Bay of Biscay), from the global products, coarser. A point on land is refused at the "
@@ -587,7 +598,7 @@ def _render_real(ctx) -> None:
     st.caption(f"Site: {p['site']['name']} (latitude {p['site']['lat']}, longitude {p['site']['lon']}, from the study file of the "
                f"case). Baseline {p['baseline'][0]}–{p['baseline'][1]}, the one of that study file: the copy starts in "
                f"{ctx.data['step1']['start'][:4]}, so a 30-year baseline is not available. {demo_real.NOT_SHIPPED} To use your own "
-               "site, press \"← Change choice\" at the top and choose \"Your own data\".")
+               f"site, press \"← Change choice\" at the top and choose \"{chrome.OWN_BUTTON}\".")
     _show_result(ctx, ctx.data["step1"]["inputs_key"])
 
 
@@ -670,12 +681,13 @@ def render(ctx, *, title: bool = True) -> None:
     if demo.is_demo(ctx):                         # the demo: no form, no credentials; leaving it is "Change choice"
         st.caption(f"Site of the demo: {demo.SITE['name']} (the coordinates are a placeholder, latitude {demo.SITE['lat']}, "
                    f"longitude {demo.SITE['lon']}). Baseline {demo.BASELINE[0]}–{demo.BASELINE[1]}. To use your own site and "
-                   "measurements, press \"← Change choice\" at the top and choose \"Your own data\".")
+                   f"measurements, press \"← Change choice\" at the top and choose \"{chrome.OWN_BUTTON}\".")
         _show_result(ctx, ctx.data["step1"]["inputs_key"])
         return
     if demo_real.is_real(ctx):                    # the demo on real data: no form either
         _render_real(ctx)
         return
+    tour.slot(1)                                 # the guided example's hint: above the way without an account, then the form
     if "step1" not in ctx.data:                  # never over a completed download, which it would replace
         with st.container(border=True):
             st.markdown("**No account?** Try the three steps with a synthetic environment generated by the app for a fictitious "
@@ -764,5 +776,5 @@ def render(ctx, *, title: bool = True) -> None:
     with st.form("s1_credentials", clear_on_submit=True):
         st.text_input("Copernicus username", key=USER_KEY)
         st.text_input("Copernicus password", type="password", key=PW_KEY)
-        st.form_submit_button("Download the sea-surface temperature", on_click=_on_submit, args=(ctx,))
+        st.form_submit_button("Download the sea-surface temperature", on_click=_on_submit, args=(ctx,), type="primary")
     _show_result(ctx, inputs.key if inputs is not None else None)

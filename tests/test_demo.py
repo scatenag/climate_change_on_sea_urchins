@@ -102,7 +102,7 @@ def test_the_landing_offers_the_demo_and_it_fills_step_1_with_no_download_and_no
 
 def test_step_1_offers_the_demo_also_where_the_download_is_unavailable():
     at = _app().run()
-    _button(at, "Your own data").click().run()
+    _button(at, landing.OWN_BUTTON).click().run()
     assert "The download is not available on this server" in " ".join(e.value for e in at.error)
     _button(at, step_site.DEMO_BUTTON).click().run()
     assert not at.exception, [e.value for e in at.exception]
@@ -145,7 +145,7 @@ def test_the_study_of_the_demo_says_the_environment_is_synthetic_and_declares_a_
 def test_changing_the_choice_leaves_the_demo():
     at = _demo_from_landing()
     _button(at, "Change").click().run()
-    _button(at, "Your own data").click().run()
+    _button(at, landing.OWN_BUTTON).click().run()
     assert not demo.is_demo(_ctx(at)) and not _banner(at)
     assert _ctx(at).label is None and "Demo" not in " ".join(t.value for t in at.text)       # the study's name goes too
 
@@ -221,14 +221,14 @@ def test_the_demo_says_its_coordinates_are_a_placeholder_and_its_data_are_not_of
 
 
 def test_the_landing_says_the_demo_needs_no_copernicus_account():
-    assert f"Not needed for *{landing.DEMO_BUTTON}*, which generates synthetic data." in _texts(_app().run())
+    assert f"Not needed either for *{landing.DEMO_BUTTON}*, which generates synthetic data." in _texts(_app().run())
 
 
 def test_the_page_of_the_demo_is_headed_as_the_demo():
     at = _demo_from_landing()
     assert "🔬 Your own data — demo" in [h.value for h in at.header]
     _button(at, "Change").click().run()
-    _button(at, "Your own data").click().run()
+    _button(at, landing.OWN_BUTTON).click().run()
     assert "🔬 Your own data" in [h.value for h in at.header]
 
 

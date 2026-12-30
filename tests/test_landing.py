@@ -55,7 +55,7 @@ def test_the_landing_presents_the_question_the_steps_the_needs_the_results_and_t
     for limit in ("not a cause", "grid cell"):
         assert limit in text, limit
     labels = [b.label for b in at.button]
-    assert "The sea-urchin case" in labels and "Your own data" in labels
+    assert "The sea-urchin case" in labels and landing.OWN_BUTTON in labels
 
 
 def _running_sections():
@@ -104,27 +104,28 @@ def test_the_illustration_is_static_svg_with_no_external_resource():
 
 # --- the guided example ---------------------------------------------------------------------------------------------
 
-def test_the_guided_example_opens_the_own_data_way_with_the_first_hint_and_can_be_ended():
+def test_try_it_now_opens_the_guided_example_on_the_real_demo_and_it_can_be_ended():
     at = _app().run()
-    _button(at, landing.TOUR_BUTTON).click().run()
+    _button(at, landing.TRY_BUTTON).click().run()
     assert not at.exception, [e.value for e in at.exception]
+    hint = own_data.tour_hint(("done", "current", "todo"), is_real=True)
     text = _texts(at)
-    assert "Step 1" in text and own_data.tour_hint(("current", "todo", "todo"), download_available=False) in text
+    assert "Step 2" in text and hint in text
     _button(at, own_data.END_TOUR_BUTTON).click().run()
-    assert not at.exception and own_data.tour_hint(("current", "todo", "todo"), download_available=False) not in _texts(at)
+    assert not at.exception and hint not in _texts(at)
 
 
 def test_the_guided_example_is_not_shown_on_the_plain_own_data_way():
     at = _app().run()
-    _button(at, "Your own data").click().run()
+    _button(at, landing.OWN_BUTTON).click().run()
     assert own_data.tour_hint(("current", "todo", "todo"), download_available=False) not in _texts(at)
 
 
 def test_changing_the_choice_ends_the_guided_example():
     at = _app().run()
-    _button(at, landing.TOUR_BUTTON).click().run()
+    _button(at, landing.TRY_BUTTON).click().run()
     _button(at, "Change").click().run()
-    _button(at, "Your own data").click().run()
+    _button(at, landing.OWN_BUTTON).click().run()
     assert own_data.tour_hint(("current", "todo", "todo"), download_available=False) not in _texts(at)
 
 
@@ -174,7 +175,7 @@ def test_the_status_of_the_steps_follows_what_the_session_has_made(monkeypatch):
 
 def test_the_own_data_page_shows_the_progress_of_the_three_steps():
     at = _app().run()
-    _button(at, "Your own data").click().run()
+    _button(at, landing.OWN_BUTTON).click().run()
     progress = [m.value for m in at.markdown if m.value.startswith("<div class=\"ccsu-progress\"")]
     assert len(progress) == 1 and all(title in progress[0] for _, title, _ in chrome.STEPS)
     assert progress[0].count("ccsu-current") == 1 and "ccsu-done" not in progress[0]
@@ -210,8 +211,10 @@ def test_the_first_hint_says_the_optional_fields_can_stay_empty_and_when_the_dow
 
 
 def test_the_guided_example_says_so_when_this_server_cannot_download():
-    at = _app().run()                                     # acquisition_available is False in these tests
-    _button(at, landing.TOUR_BUTTON).click().run()
+    at = _app()                                           # acquisition_available is False in these tests
+    at.session_state[app_entry.CHOICE_KEY] = app_entry.OWN  # the own-data way with the guided example on
+    at.session_state[own_data.TOUR_KEY] = True
+    at.run()
     assert own_data.tour_hint(("current", "todo", "todo"), download_available=False) in _texts(at)
 
 

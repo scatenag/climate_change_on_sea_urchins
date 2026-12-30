@@ -8,6 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from .. import glossary
 from . import theme
 
 SECTION = "Before / after"
@@ -116,7 +117,7 @@ def render(out: Path, state: dict) -> None:
         c1.metric("Values before", e["n_pre"])
         c2.metric("Values after", e["n_post"])
         c3.metric("Change of the mean", f"{e['change_pct']:+.1f}%" if e.get("change_pct") is not None else "—")
-        c4.metric("Mann-Whitney p", theme.fmt_p(e["mannwhitney_p"]).lstrip("= "))
+        c4.metric("Mann-Whitney p", theme.fmt_p(e["mannwhitney_p"]).lstrip("= "), help=glossary.help_for("Mann-Whitney p"))
         theme.show(box_figure(dist[dist["series"] == col], names[col], unit), height=420, key=f"{KEY}_box")
         st.write(contrast_sentence(names[col], e, unit, response=col in ("response", "response_trials"),
                                    adverse_direction=tests["adverse_direction"]))
