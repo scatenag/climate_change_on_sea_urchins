@@ -11,11 +11,13 @@
 # Not declared, on purpose:
 # - assay_water: the water of the assays is not declared until the co-authors answer (MILESTONE-M1 §6); without it the
 #   copper speciation is not applicable in the engine, and its files stay the pipeline's.
-# - forecast: the method of the case's forecast is not reproduced by the engine (ADR-0025, decision 2); without the block
+# - forecast: the method of the case's forecast is not reproduced by the engine (ADR-0025, method choice 2); without the block
 #   the forecast is off.
 #
-# What the pipeline does and this format cannot say (the gaps measured in the A/B comparison of the case's pipeline with the
-# engine of 30/12/2026, §4 of that comparison; §3 gives the effect of each on the numbers):
+# What the pipeline does and this format, or the engine, cannot say. The gaps come from the A/B comparison of the case's
+# pipeline with the engine of 30/12/2026, a measurement kept outside the repository: its §4 lists them, its §3 gives the
+# effect of each on the numbers.
+# - outputs: the names and columns of the engine's files are not those of results/livorno-paracentrotus/.
 # - source: the pipeline reads the source sheet; the engine reads a CSV, one row per trial, made by the script above from
 #   ec50_raw.csv. Confidence limits per trial are not in the repository (only the monthly ones), so none is declared.
 # - order of ties: the pipeline orders the trials of one date by ID; here only through the order of the file
@@ -28,13 +30,19 @@
 # - seeds: the pipeline seeds each module (42 for the superposed epoch analysis, 0 elsewhere); the engine has one seed.
 # - wavelet band: the pipeline's starts at 1 month, the engine's at 2 at least: declared [2, 8].
 # - thermal dose: the pipeline divides a partly covered window by its nominal length, the engine rescales it; the pipeline's
-#   threshold sensitivity is at the 24-month window only, and its ordinary tests are not selectable here.
+#   threshold sensitivity is at the 24-month window only, and its ordinary tests are not selectable here. The pipeline
+#   keeps every assay whatever part of its window the SST covers; the engine drops an assay whose window is covered less
+#   than min_window_coverage, and 0.5 is the lowest the format accepts (in that comparison, the first 4 assays at 12 months).
 # - annual heatwave change point: the pipeline tries four ranges of years (eight variants), the engine one range.
+# - regime shift: the pipeline's annual heatwave series and annual means of the variables take every year, the partial
+#   first and last ones included; the engine takes complete years only.
 # - negative control: the extra pre/post contrast at the earlier split date (2016-01-01) has no field.
 # - correlations: the pipeline's trend is one-sided with interpolation (ADR-0025, family F2), the engine's two-sided on the
-#   longest contiguous run; the PCA blocks (the pipeline's 20 blocks of 11 months) have no field.
+#   longest contiguous run.
+# - time series: the blocks of the PCA anomaly (the pipeline's 20 blocks of 11 months) have no field.
 # - DLNM: the pipeline fills months without a heatwave value with 0 and reads the imputed response (#38); the engine
-#   reads measured months only, with no fill.
+#   reads measured months only, with no fill. The models differ too (the engine's knots and its test from circular shifts,
+#   which is what `surrogates` sets; the pipeline's R script has no such test), and var_df/lag_df 4x4 are the pipeline's.
 # - continuity of the response: the imputation below is declared as the pipeline applies it, but no analysis of the engine
 #   reads the filled months (ADR-0025, family F1). The longest run of measured consecutive months is 10, so the parts
 #   that need a continuous response (Granger and ARDL on the response, cross mapping, wavelet, early-warning signals,
