@@ -227,7 +227,8 @@ def test_the_results_page_says_the_product_and_its_grid_of_each_series():
          "product": {"id": GLOBAL["sst_daily"][0], "resolution": "0.05° (about 5.5 km)", "unit_native": "K", "first_day": "1981-10-01"},
          "period": {"obtained": {"start": "2020-01-01", "end": "2026-06-30"}}}
     [row] = data_panel.provenance({"download_manifest": m}).to_dict("records")
-    assert (row["product"], row["resolution"], row["depth (m)"]) == (GLOBAL["sst_daily"][0], "0.05° (about 5.5 km)", "surface")
+    assert (row["product"], row["resolution"], row["depth (m)"]) == (GLOBAL["sst_daily"][0], "0.05° (about 5.5 km)",
+                                                                  data_panel.SURFACE_DEPTH)          # a product without a depth axis
     assert list(row)[:3] == ["series", "product", "resolution"]
 
 
