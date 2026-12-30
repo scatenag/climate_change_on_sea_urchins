@@ -11,7 +11,8 @@ folder gets
   the catalogue, from the column of `env_copernicus.csv` that holds it (`demo_real.SOURCE_COLUMNS`, the same map the demo on
   real data reads). No manifest is written: the files are not a download.
 
-The paths are arguments; the output folder may not be the data folder nor inside it.
+The paths are arguments; the output folder may not be the data folder nor inside it, and it must be new or empty (so the
+script never overwrites another data folder, such as data/ or the fixture).
 
     python scripts/prepare_livorno_engine_inputs.py --data data --out /some/folder
     ccsu-run-study examples/livorno_paracentrotus/study_engine.yaml --inputs /some/folder --out /another/folder
@@ -38,6 +39,8 @@ def prepare(data_dir: Path, out_dir: Path) -> list[Path]:
     data_dir, out_dir = Path(data_dir).resolve(), Path(out_dir).resolve()
     if out_dir == data_dir or data_dir in out_dir.parents:
         raise ValueError(f"the output folder {out_dir} is the data folder or inside it: choose another one")
+    if out_dir.is_dir() and any(out_dir.iterdir()):     # never over another data folder, the fixture or earlier inputs
+        raise ValueError(f"the output folder {out_dir} is not empty: choose a new or empty one")
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
 
