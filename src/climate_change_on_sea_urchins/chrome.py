@@ -16,6 +16,7 @@ STEPS = [
                                           "limits."),
 ]
 STEP_ICONS = ("📍", "🧪", "📊")
+OWN_BUTTON = "Use my own data"          # the landing's way into the three steps with a download; the texts that send there name it
 STATUS_WORDS = {"done": "done", "current": "next", "todo": "to do"}
 
 CSS = f"""<style>

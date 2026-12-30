@@ -37,7 +37,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from . import analyses, catalog, chrome, demo, demo_real, glossary, known_truth, panels
+from . import analyses, catalog, chrome, demo, demo_real, glossary, known_truth, panels, tour
 from .panels import data as data_panel, mhw_analysis as lag_panel, theme
 
 MAX_CONCURRENT = 2
@@ -673,9 +673,10 @@ def render(ctx) -> None:
         st.info("Build the study in step 2 first: then the button that runs every analysis your data allow appears here.")
         return
     state = read_state(ctx)
+    tour.slot(3)                                               # the guided example's hint: above the button, or the result
     if state["status"] in ("none", "interrupted", "failed", "done"):
         label = "Run the analysis again" if state["status"] != "none" else "Run the analysis"
-        if st.button(label, key="s3_run"):
+        if st.button(label, key="s3_run", type="primary"):
             problem = start(ctx, ctx.workdir.parent)           # the session folders are siblings under the sessions root
             if problem:
                 st.warning(problem)

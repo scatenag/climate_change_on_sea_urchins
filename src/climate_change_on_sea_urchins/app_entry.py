@@ -21,7 +21,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from . import demo, demo_real, landing, own_data, step_run
+from . import demo, demo_real, landing, own_data, step_response, step_run
 
 CONTEXT_KEY = "ccsu_ctx"
 CHOICE_KEY = "ccsu_choice"
@@ -95,7 +95,7 @@ def _choose(choice: str) -> None:
 
 
 def _start_tour() -> None:
-    """The guided example: the user's own data, with a hint at every step (it ends with the choice, like any other key)."""
+    """The guided example: the three steps, with a hint at every step (it ends with the choice, like any other key)."""
     st.session_state[CHOICE_KEY] = OWN
     st.session_state[own_data.TOUR_KEY] = True
 
@@ -106,10 +106,12 @@ def _start_demo() -> None:
     demo.start(st.session_state[CONTEXT_KEY])
 
 
-def _start_demo_real() -> None:
-    """The demo on real environmental data: the guided example on the copy of the Livorno environment, step 1 already done."""
+def _start_try() -> None:
+    """*Try it now*: the guided example on the copy of the Livorno environment (step 1 already done, no account), with the test
+    series chosen in step 2."""
     _start_tour()
     demo_real.start(st.session_state[CONTEXT_KEY])
+    st.session_state[step_response.SOURCE_KEY] = step_response.SOURCE_TEST
 
 
 def _change_choice() -> None:
@@ -143,11 +145,17 @@ def _cancel_delete() -> None:
 
 
 def _delete_my_data() -> None:
+    """Delete the session's files. After a demo, back to the landing page: the steps of the own-data way would open on the form of
+    the credentials, and a demo needs no account."""
     st.session_state[CONFIRM_KEY] = False
     ctx = st.session_state[CONTEXT_KEY]
+    was_demo = demo.is_demo(ctx) or demo_real.is_real(ctx)
     step_run.stop(ctx)
     shutil.rmtree(ctx.workdir, ignore_errors=True)
     st.session_state[CONTEXT_KEY] = SessionContext.new()
+    if was_demo:
+        st.session_state[CHOICE_KEY] = None
+        st.session_state[own_data.TOUR_KEY] = False
 
 
 def delete_control() -> None:
@@ -167,7 +175,7 @@ def render() -> str | None:
     ctx = session_context()
     choice = st.session_state.get(CHOICE_KEY)
     if choice is None:
-        landing.render(_choose, OWN, RICCI, _start_tour, _start_demo, _start_demo_real)
+        landing.render(_choose, OWN, RICCI, _start_try, _start_demo)
         return None
     st.button("← Change choice", on_click=_change_choice)
     if choice == OWN:

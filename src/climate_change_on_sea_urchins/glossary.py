@@ -122,6 +122,41 @@ def definition(term: str) -> str:
     return dict(TERMS)[term]
 
 
+# The fixed labels of the app that a word of the glossary explains -- a column of a table of the results, a metric of a panel -- and
+# that word: the label's tooltip is the word's definition, where the label is used. Only labels written in the app's code, so a
+# tooltip holds fixed text only (never the response's label, or anything else the user typed).
+_LAG, _R, _P = "Lag", "Correlation (Spearman's r)", "p value"
+_BH, _BONF = "Benjamini-Hochberg (BH) correction", "Bonferroni correction"
+LABEL_TERMS = {
+    "lag": _LAG, "lag_years": _LAG,
+    "spearman_r": _R, "Spearman r": _R, "r": _R, "rho_raw": _R, "rho_detrended": _R, "detrended_spearman_r": _R,
+    "rank ρ (detrended)": _R,
+    "p": _P, "p_value": _P, "p_raw": _P, "p_detrended": _P, "detrended_p": _P, "boot_p": _P, "bootstrap_p": _P,
+    "rank p": _P, "partial p": _P, "Bootstrap p": _P,
+    "p_bh": _BH, "p after BH": _BH, "p_bh_all": _BH, "p_detrended_fdr": _BH, "rank p (BH)": _BH, "partial p (BH)": _BH,
+    "p_bonferroni": _BONF, "rank p (Bonferroni)": _BONF, "partial p (Bonferroni)": _BONF, "p (Bonferroni, 3 tests)": _BONF,
+    "p (Bonferroni over 2)": _BONF,
+    "min_detectable_r": "Minimum detectable effect", "smallest |r| detectable": "Minimum detectable effect",
+    "effective pairs": "Effective degrees of freedom", "p (effective pairs)": _P,
+    "ADF p": "Stationarity (ADF, KPSS)", "KPSS p": "Stationarity (ADF, KPSS)",
+    "Sen slope per decade": "Trend (Sen's slope, Mann-Kendall)", "Mann-Kendall p (modified)": "Trend (Sen's slope, Mann-Kendall)",
+    "decomposed over": "Seasonal decomposition",
+    "Mann-Whitney p": "Rank test (Mann-Whitney)",
+    "category": "Heatwave category", "Moderate": "Heatwave category", "Strong": "Heatwave category",
+    "Severe": "Heatwave category", "Extreme": "Heatwave category",
+    "Marine heatwaves": "Marine heatwave",
+    "break_date": "Change point", "Break": "Change point",
+    "R² on later months, trend and season": "Out-of-sample R²", "… plus heatwaves": "Out-of-sample R²",
+    "Observed coherence": "Wavelet coherence",
+}
+
+
+def help_for(label: str) -> str | None:
+    """The tooltip of a fixed label of the app: the definition of the glossary's word that explains it, or None."""
+    term = LABEL_TERMS.get(label)
+    return definition(term) if term else None
+
+
 def render(*, expanded: bool = False) -> None:
     with st.expander(EXPANDER_LABEL, expanded=expanded):
         left, right = st.columns(2)

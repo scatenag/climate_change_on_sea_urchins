@@ -12,6 +12,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from ..study_frames import annual_by_heatwave_year, complete_years, heatwave_year, year_label
+from .. import glossary
 from . import theme
 
 SECTION = "Marine heatwaves"
@@ -107,7 +108,7 @@ def render(out: Path, state) -> None:
     counts = events["category"].value_counts() if not events.empty else pd.Series(dtype=int)
     cols = st.columns(len(CATEGORIES))
     for c, cat in zip(cols, CATEGORIES):
-        c.metric(cat, int(counts.get(cat, 0)))
+        c.metric(cat, int(counts.get(cat, 0)), help=glossary.help_for(cat))
     st.write(summary(events, baseline))
     if events.empty:
         return
@@ -169,4 +170,5 @@ def _rest(events: pd.DataFrame, start_month: int, years=None) -> None:
                "warming.")
     with st.expander("All events"):
         st.dataframe(events[["start_date", "end_date", "duration_days", "intensity_max", "intensity_mean", "category"]]
-                     .sort_values("start_date", ascending=False), hide_index=True, use_container_width=True)
+                     .sort_values("start_date", ascending=False), hide_index=True, use_container_width=True,
+                     column_config=theme.column_help(events))
