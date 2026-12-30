@@ -198,14 +198,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `negative_control`: trend, contrast at the split date, QLR at both trims, outlier check;
   - the Pettitt break of the response and its p;
   - `period_split` for the response, monthly and per trial;
-  - the trend of the decomposition of the response, O2, pH, salinity and CO2: over the whole period on the months that end seven
-    months before the CO2 gap, and over the period before the split date;
+  - the trend of the decomposition of the response, O2, pH, salinity and CO2: over the whole period on the months up to seven
+    before the CO2 gap, and over the period before the split date;
   - the stationarity of O2, pH and salinity. The pipeline tests one month more, so the files are not compared value by value;
     instead the same function on the same series reproduces both files, the engine's up to its last month.
 
   Tolerance: rtol 1e-9 against the pipeline run in the same process; against the frozen files, the golden master's tier of each
-  file. There is no absolute tolerance, because the p values of the response are below 1e-20. The differences of method or data are listed in the test with their causes and are not asserted, so no number of either
-  side is pinned there. Marked `golden`, because it reruns the pipeline. No code of the package, no data and no result changes.
+  file. There is no absolute tolerance, because the p values of the response are below 1e-20. The differences of method or data
+  are listed in the test with their causes and are not asserted, so no number of either side is pinned there. Marked `golden`,
+  because it reruns the pipeline. No code of the package, no data and no result changes.
 - **Livorno as a study of the generic engine, in parallel with its pipeline** (M1.9, step L0 of the plan for moving the case into
   the engine). `examples/livorno_paracentrotus/study_engine.yaml` (format 2, id `livorno-paracentrotus-engine`) declares what the
   case's pipeline does today, as far as format 2 can: baseline 2003–2012, the response, split date and imputation of `study.yaml`,
