@@ -435,7 +435,7 @@ def test_no_tooltip_of_the_panels_holds_the_response_label(tried, tmp_path):
 def test_every_scrolling_table_of_the_panels_gets_the_glossary_tooltips():
     for f in sorted((PKG / "panels").glob("*.py")):
         for call in re.findall(r"st\.dataframe\((?:[^()]|\([^()]*(?:\([^()]*\)[^()]*)*\))*\)", f.read_text()):
-            assert "column_help(" in call or (f.name == "theme.py" and "column_help(frame)" in f.read_text()), (f.name, call[:80])
+            assert "column_help(" in call or (f.name == "theme.py" and "column_help(frame, terms)" in f.read_text()), (f.name, call[:80])
 
 
 # --- E5: long text wraps -----------------------------------------------------------------------------------------------

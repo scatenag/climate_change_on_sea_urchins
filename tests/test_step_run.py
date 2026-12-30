@@ -337,10 +337,11 @@ def test_two_sessions_have_their_own_analysis_and_results(after_step1, monkeypat
 
 
 def test_the_streamlit_lower_bound_has_the_fragments_the_page_uses():
+    """Fragments came with 1.37; the bound is 1.52, the first with st.dataframe's `placeholder` the tables use."""
     import tomllib
     deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
-    assert any(d.replace(" ", "").startswith("streamlit>=1.37") for d in deps)
-    assert re.search(r"(?m)^streamlit>=1\.37,", (ROOT / "requirements.txt").read_text())
+    assert any(d.replace(" ", "").startswith("streamlit>=1.52") for d in deps)
+    assert re.search(r"(?m)^streamlit>=1\.52,", (ROOT / "requirements.txt").read_text())
 
 
 @pytest.mark.parametrize("forbidden", [r"\bprint\(", r"logging", r"st\.cache", r"\bshell\s*=\s*True", r"\bos\.system\(", r"COPERNICUS", r"password"])
