@@ -35,6 +35,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Minor defects of the generic app** (the owner's request of 30/12). No number of any analysis changes; golden master identical.
+  - **Test series.** Its label is "Test response (synthetic)" (`known_truth.LABEL`) in both demos and on the command line; it was
+    "Synthetic response", which the real-environment demo showed over a real environment.
+  - **Source table.** The CO₂ of the Data section reads "surface (no depth axis)" from a display-only catalogue field (`depth_axis`),
+    as does the global satellite SST (it read "surface"). The download still asks for the depths it asked for.
+  - **Tables.**
+    - The stationarity notes name the heatwave metrics in words (`study_frames.MHW_METRIC_NAMES`).
+    - The heatwave events of step 1 and of the Marine heatwaves section are one table, with plain names, the unit from the
+      catalogue, and dates without a time.
+    - The tables of copper speciation, DLNM and forecast go through `theme.styled`. The table of the Granger tests has plain
+      names, its state in words and "—" for a missing value. The summer table of the robustness battery explains its "r" and "p".
+    - A missing cell reads "—" in the browser too: every table of the generic app gives `st.dataframe` a `placeholder`
+      (`theme.MISSING`; "not computable" for the p values of the negative control). The browser drew it as "None" whatever the
+      Styler said. In step 3 the reason a lag was not tested moves to the "passes" column. Streamlit's lower bound is now 1.52,
+      the first with that parameter (the lock already has 1.56).
+  - **Split date of the demos.** Both demos give the test series the date of one rule: 1 January of the year nearest the middle
+    of its period, basis `external` (`demo.split_date_for`, from #113). The synthetic demo's typed `SPLIT_DATE` is gone; the rule
+    gives the same date, 2009-01-01, for lags 1 to 24 (2010-01-01 from lag 25, 2011-01-01 from lag 49: there the before/after
+    numbers of the synthetic demo differ from those with the typed date). Both demos say the date is "for illustration" in the
+    study, step 2 and the results banner. A date or a basis the user changes in the options makes both theirs: the study gets
+    the pair the options show, and no text calls it the app's.
+  - **Advanced options.** In both demos, Before / after shows that date before the series is generated
+    (`demo.planned_split_date`, from the same months as `make_study`), labelled as set by the app for illustration. A date the
+    user changes or empties is not called the app's.
+  - **Forecast.** One wording for the way to it, `panels.FORECAST_WAY` ("Step 2 → Advanced options → Forecast"), on the card, in
+    the analyses table and on the landing.
+  - **Step 3.** The table has a "passes" column at the run's α, with the marks of the key. The limit of the p values says the
+    number of lags the run declared (it said 13).
+  - **Granger.** The test no longer prints its tables on stdout during a run. The p values are the same.
+  - **Study file.** `nan` and `inf` are refused in every number of a study ("Input should be a finite number").
+  - **Landing.** The card of the sea-urchin case uses the words of the generic app.
+  - **Glossary.** Short labels with more than one possible meaning ("p", "r", "Break", the category names) get no tooltip
+    from `glossary.LABEL_TERMS`; the panels that show them give it (`theme.column_help(frame, terms)`).
+  - **`ccsu-dashboard`** runs `app.py` of the checkout, from the checkout (the app's theme in `.streamlit/` is read there). It
+    ran `dashboard.py`, which fails on its relative import (#61).
 - **Charts, tables and texts of the generic app after the UX review of 27/12** (no number of any analysis changes; golden master
   identical). Texts: the guided example's last hint speaks of the known lag only for a test series; the progress reads "Running:
   <analysis>" (it read "Running: running: …"); a found lag is "at lag 3, the known lag" (it read "lag 3 = 3"). One formatter for p

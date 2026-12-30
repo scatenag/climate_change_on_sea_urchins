@@ -244,6 +244,6 @@ def render(out: Path, state: dict) -> None:
     with st.expander("All the rank splits (Pettitt, descriptive)"):
         shown = table.rename(columns={"break": "last value before the split", "first_after": "first value after"})
         st.dataframe(theme.styled(shown, {"mean_before": "{:.3g}", "mean_after": "{:.3g}"}),
-                     hide_index=True, use_container_width=True, column_config=theme.column_help(shown))
+                     hide_index=True, use_container_width=True, placeholder=theme.MISSING, column_config=theme.column_help(shown))
         st.download_button("Download (CSV)", table.to_csv(index=False).encode(), "regime_shift_changepoints.csv", "text/csv",
                            key="regime_shift_download")

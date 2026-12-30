@@ -202,11 +202,8 @@ def results_banner(copy: dict, run: dict | None = None) -> str:
     date is the one the app sets (`run.json`: the declaration and the parameters), that it is for illustration."""
     text = (f"**The environment of these results is real data**: a copy of Copernicus Marine data shipped with the app (copied on "
             f"{copy['taken_on']}), with the known issues said in the Data section. The response is the one of step 2.")
-    p = (run or {}).get("parameters") or {}
-    date = app_split_date((run or {}).get("response_manifest"))
-    if date and p.get("split_date") == date and p.get("split_date_basis") == "external":
-        text += f" {split_note(date)}"
-    return text
+    words = demo.split_words(run or {})
+    return text + (f" {words}" if words else "")
 
 
 def copy_note(manifests: list[dict]) -> str:
@@ -264,31 +261,9 @@ def run_copy(run: dict) -> dict | None:
     return (run.get("download_manifest") or {}).get("copy")
 
 
-# ── the split date of the test series (B5c, PROVISIONAL, ADR-0025) ─────────────────────────────────
+# ── the split date of the test series: the rule of both demos, in `demo` ───────────────────────────────────────────
 
-SPLIT_RULE = "1 January of the year nearest the middle of the period of the test series"
-
-
-def split_date_for(first_month: str, last_month: str) -> str:
-    """The split date the app gives the test series on the copy: 1 January of the year nearest the middle of its period, from
-    the first day of `first_month` to the last day of `last_month` (YYYY-MM); on a tie the earlier. Computed from the period,
-    never typed, and never from the values: a date external to the data, as the before/after analyses read it."""
-    start = pd.Period(first_month, "M").start_time
-    middle = start + (pd.Period(last_month, "M").end_time.normalize() + pd.Timedelta(days=1) - start) / 2
-    nearest = min((pd.Timestamp(year, 1, 1) for year in (middle.year, middle.year + 1)), key=lambda d: (abs(d - middle), d))
-    return nearest.date().isoformat()
-
-
-def split_note(date: str) -> str:
-    return (f"Split date {date} set by the app at {SPLIT_RULE}, for illustration, so that the before/after analyses run: it is "
-            "not an event.")
-
-
-def app_split_date(truth: dict | None) -> str | None:
-    """The date the rule gives a test series, from its declaration (None for a response that is not a test series)."""
-    if not truth or truth.get("kind") != "synthetic_response":
-        return None
-    return split_date_for(truth["months"]["first"], truth["months"]["last"])
+SPLIT_RULE, split_date_for, split_note, app_split_date = demo.SPLIT_RULE, demo.split_date_for, demo.split_note, demo.app_split_date
 
 
 def mark_study(study_yaml, truth: dict | None = None) -> None:

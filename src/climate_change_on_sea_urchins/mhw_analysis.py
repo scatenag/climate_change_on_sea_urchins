@@ -13,6 +13,8 @@ Outputs:
     results/granger_results.json
     results/ardl_response.csv
 """
+import contextlib
+import io
 import json
 import warnings
 import numpy as np
@@ -298,11 +300,13 @@ def compute_granger(df: pd.DataFrame, driver: str, targets: list[str]) -> dict:
 def granger_pvalues(data: pd.DataFrame, max_lag: int) -> dict:
     """Granger F-test (ssr) of `x` on `y` (columns of `data`, already differenced, no gap) at lags 1..max_lag, with
     Benjamini-Hochberg over those lags: {"p": {lag: p}, "p_fdr": {lag: p}}. The one implementation behind the pipeline's
-    compute_granger and the generic engine."""
-    with warnings.catch_warnings():
+    compute_granger and the generic engine. Its printed tables are silenced by swapping sys.stdout for the whole process: it runs
+    in the pipeline and in the `ccsu-run-study` subprocess, never inside the Streamlit process, where other threads print."""
+    with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
         warnings.simplefilter("ignore")
         # No verbose= kwarg: removed in recent statsmodels, and passing
-        # it there raises TypeError instead of a deprecation warning.
+        # it there raises TypeError instead of a deprecation warning. Without it
+        # the test prints its tables: they go nowhere (the p values are returned).
         gc = grangercausalitytests(data[["y", "x"]], maxlag=max_lag)
     p_raw = {lag: float(gc[lag][0]["ssr_ftest"][1]) for lag in range(1, max_lag + 1)}
     p_fdr_arr = multipletests(list(p_raw.values()), method="fdr_bh")[1]

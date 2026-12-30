@@ -80,7 +80,7 @@ def run_in_study(run):
     apart never put side by side), written to `stationarity_results.json` in `run.out` with the period used. A series with
     fewer than MIN_CONTIGUOUS_MONTHS consecutive months, or the same value in every month, is said and not tested. Two tests
     per series (one when KPSS cannot be computed); each p is read on its own: a diagnostic, no correction."""
-    from .study_frames import AnalysisOutcome, MHW_METRICS, Note, longest_contiguous_run
+    from .study_frames import AnalysisOutcome, MHW_METRIC_NAMES, MHW_METRICS, Note, longest_contiguous_run
     f = run.frames
     full = f.full.copy()
     full["_response_real"] = full[RESPONSE_COL].where(~full["response_imputed"].astype(bool))
@@ -88,7 +88,8 @@ def run_in_study(run):
     columns += [(c, c) for c in MHW_METRICS if c in full.columns]
     tested, notes, tests = [], [], 0
     for col, name in columns:
-        said = "the response" if col == "_response_real" else name      # analyses.json never carries a word the study wrote
+        said = ("the response" if col == "_response_real"               # analyses.json never carries a word the study wrote
+                else MHW_METRIC_NAMES.get(col, name))                      # a heatwave metric in words, a variable by its column
         span = longest_contiguous_run(full, [col])
         values = span[col]
         if len(span) < MIN_CONTIGUOUS_MONTHS:

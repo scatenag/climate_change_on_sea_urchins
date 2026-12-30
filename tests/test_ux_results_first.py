@@ -175,11 +175,11 @@ def demos(tmp_path_factory):
         module.start(ctx)
         s1 = ctx.data["step1"]
         folder = workdir / "study"
-        known_truth.make_study(workdir / "inputs" / "sst_daily.csv", folder, seed=1, lat=s1["site"]["lat"], lon=s1["site"]["lon"],
-                               baseline=tuple(s1["baseline"]), lag=3, signal_share=0.5, name=s1["site"]["name"],
-                               variables=tuple(s1.get("variables", {})))
+        truth = known_truth.make_study(workdir / "inputs" / "sst_daily.csv", folder, seed=1, lat=s1["site"]["lat"],
+                                       lon=s1["site"]["lon"], baseline=tuple(s1["baseline"]), lag=3, signal_share=0.5,
+                                       name=s1["site"]["name"], variables=tuple(s1.get("variables", {})))
         if module is demo:
-            demo.mark_study(folder / "study.yaml", demo.seed_of(ctx))
+            demo.mark_study(folder / "study.yaml", demo.seed_of(ctx), truth)
         else:
             demo_real.mark_study(folder / "study.yaml")
         assert run_study.run_study(folder / "study.yaml", folder, workdir / "run") == 0
@@ -677,7 +677,7 @@ def test_the_forecast_off_because_not_asked_says_where_to_declare_it_on_its_card
     from climate_change_on_sea_urchins import analyses, panels
     from climate_change_on_sea_urchins.panels import glance
     off = {"id": "forecast", "label": "Forecast", "status": "not_applicable", "reasons": [analyses.DECLARED_REASON.format("forecast")]}
-    assert panels.OFF_HINT_FORECAST == "Off: declare it in Advanced options › Forecast (variables, horizon, scenarios)"
+    assert panels.OFF_HINT_FORECAST == "Off: declare it in Step 2 → Advanced options → Forecast (variables, horizon, scenarios)"
     assert panels.off_hint(off) == panels.OFF_HINT_FORECAST
     other = {**off, "reasons": ["it needs at least 72 consecutive months"]}
     both = {**off, "reasons": [*off["reasons"], *other["reasons"]]}

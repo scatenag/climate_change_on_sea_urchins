@@ -154,9 +154,9 @@ def _demo_study(tmp_path, name="demo"):
     inputs = tmp_path / f"{name}-in"
     for r in demo.environment().values():
         download.write_result(r, inputs)
-    known_truth.make_study(inputs / "sst_daily.csv", tmp_path / name, seed=1, lat=demo.SITE["lat"], lon=demo.SITE["lon"],
-                           baseline=demo.BASELINE, variables=demo.MONTHLY_IDS)
-    demo.mark_study(tmp_path / name / "study.yaml", demo.DEMO_SEED)
+    truth = known_truth.make_study(inputs / "sst_daily.csv", tmp_path / name, seed=1, lat=demo.SITE["lat"], lon=demo.SITE["lon"],
+                                   baseline=demo.BASELINE, variables=demo.MONTHLY_IDS)
+    demo.mark_study(tmp_path / name / "study.yaml", demo.DEMO_SEED, truth)
     return tmp_path / name
 
 
@@ -197,7 +197,7 @@ def _unbroken_parts(out) -> dict:
     rob = json.loads((out / "mhw_robustness_summary.json").read_text())["arms"]
     lag = json.loads((out / "mhw_analysis_summary.json").read_text())
     reg = json.loads((out / "regime_shift_summary.json").read_text())
-    st = [r for r in json.loads((out / "stationarity_results.json").read_text()) if r["variable"] == "Synthetic response"]
+    st = [r for r in json.loads((out / "stationarity_results.json").read_text()) if r["variable"] == known_truth.LABEL]
     ts = json.loads((out / "timeseries_summary.json").read_text())["series"]["response"]
     corr = pd.read_csv(out / "corr_pairs.csv")
     return {"cross mapping": rob["ccm"]["status"] == "runs", "wavelet": rob["wavelet"]["status"] == "runs",

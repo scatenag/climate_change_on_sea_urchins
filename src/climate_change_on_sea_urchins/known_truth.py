@@ -48,6 +48,9 @@ GAPS = ("like_monitoring", "none")   # the months without a measurement: as in t
 MISSING_SHARE = MEAN_MISSING_RUN / (MEAN_MISSING_RUN + MEAN_REAL_RUN)      # the share of months the default leaves without one
 NO_GAPS_NOTE = "every month where the driver is known has a measurement (the trials of each month are drawn as with the gaps)"
 SIGNIFICANCE = 0.05
+# The label of the response of the study: a test series in both demos and on the command line, always generated (the environment
+# can be real data, the response never is).
+LABEL = "Test response (synthetic)"
 
 
 class KnownTruthError(Exception):
@@ -61,6 +64,21 @@ def _monthly_anomaly(sst: pd.DataFrame, baseline: tuple[int, int]) -> pd.Series:
     dummy = pd.DataFrame({"Datetime": months, "value": 1.0, "ci_upper": np.nan, "ci_lower": np.nan, "n": 1})
     ds = dataset_builder.build_dataset(sst=sst, response=dummy, imputation=None, baseline=baseline)
     return ds.mhw_monthly.set_index("Datetime")["anomaly_mean"].reindex(months)
+
+
+def _signal(anomaly: pd.Series, lag: int) -> np.ndarray:
+    """The driver of the response, month by month: minus the anomaly `lag` months earlier (NaN where it is not known)."""
+    return (-anomaly.shift(lag)).to_numpy()
+
+
+def series_months(sst: pd.DataFrame, baseline: tuple[int, int], lag: int) -> tuple[str, str]:
+    """The first and the last month (YYYY-MM) of the test series that `make_study` would write on this temperature with this lag
+    (its `months.first` and `months.last`): the months where its driver is known."""
+    anomaly = _monthly_anomaly(sst, tuple(baseline))
+    known = np.flatnonzero(np.isfinite(_signal(anomaly, lag)))
+    if not len(known):
+        raise KnownTruthError("no month with the driver known")
+    return anomaly.index[known[0]].strftime("%Y-%m"), anomaly.index[known[-1]].strftime("%Y-%m")
 
 
 def _standardise(x: np.ndarray) -> np.ndarray:
@@ -99,7 +117,7 @@ def make_study(sst_path, out_dir, *, seed: int, lat: float, lon: float, baseline
     sst = pd.read_csv(sst_path, parse_dates=["Datetime"])
     anomaly = _monthly_anomaly(sst, tuple(baseline))
     months = anomaly.index
-    signal = (-anomaly.shift(lag)).to_numpy()
+    signal = _signal(anomaly, lag)
     defined = np.isfinite(signal)
     if defined.sum() < 60:
         raise KnownTruthError("fewer than 60 months with the driver known: too short a series to test a lag")
@@ -164,7 +182,7 @@ def make_study(sst_path, out_dir, *, seed: int, lat: float, lon: float, baseline
         "sites": [{"id": "site", "lat": lat, "lon": lon, "name": name, "bbox_delta": 0.1}],
         "environment": [{"catalog_id": "sst_daily"}, *({"catalog_id": i} for i in variables)],
         "responses": [{
-            "id": "synthetic-response", "label": "Synthetic response", "nature": "index", "adverse_direction": "decrease",
+            "id": "synthetic-response", "label": LABEL, "nature": "index", "adverse_direction": "decrease",
             "unit": "1",
             "source": {"type": "csv", "file": "response.csv", "temporal_resolution": "month", "granularity": "per_trial",
                        "column_map": {"date": "date", "value": "value"}},

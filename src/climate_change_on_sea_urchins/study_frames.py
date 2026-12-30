@@ -27,6 +27,9 @@ import pandas as pd
 from . import analyses, catalog
 
 MHW_METRICS = ("mhw_days", "mhw_peak_intensity", "mhw_cum_intensity")
+# Their names in words, for every text that says them (the notes of the engine, the panels through panels.theme).
+MHW_METRIC_NAMES = {"mhw_peak_intensity": "Heatwave peak intensity", "mhw_days": "Heatwave days",
+                    "mhw_cum_intensity": "Heatwave cumulative intensity"}
 MHW_SHOWN = ("mhw_peak_intensity", "mhw_days")      # the two monthly metrics the descriptive analyses set beside the series
 RESPONSE, IMPUTED = "response", "response_imputed"
 

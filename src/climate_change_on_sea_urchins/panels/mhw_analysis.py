@@ -199,6 +199,18 @@ def granger_table(granger: dict, label: str) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["variable", "lag", "p_value", "p_bh"])
 
 
+GRANGER_STATES = {"runs": "ran", "not_performed": "not run", "failed": "failed"}
+
+
+def granger_states_table(states: dict, label: str) -> pd.DataFrame:
+    """The Granger test of each variable as a reader sees it: plain names, the state in words, the longest run of consecutive
+    months it is tested on, "—" where a value is missing (st.table draws a missing cell empty)."""
+    shown = lambda value: theme.MISSING if value is None else value
+    return pd.DataFrame([{"variable": theme.series_name(v, label), "state": GRANGER_STATES.get(x.get("status"), x.get("status")),
+                          "run from": shown(x.get("run_start")), "run to": shown(x.get("run_end")),
+                          "months": shown(x.get("months")), "reason": shown(x.get("reason"))} for v, x in states.items()])
+
+
 def granger_sentence(granger: dict, states: dict, label: str, alpha: float) -> str:
     t = granger_table(granger, label)
     off = [theme.series_name(v, label) for v, s in states.items() if s["status"] != "runs"]
@@ -378,10 +390,7 @@ def render(out: Path, state: dict) -> None:
         _download(d["diff"], "ccf_results_diff.csv", "dl_diff")
         theme.dataframe(d["levels"])
         _download(d["levels"], "ccf_results.csv", "dl_levels")
-        g = pd.DataFrame([{"variable": theme.series_name(v, label),
-                           **{k: x.get(k) for k in ("status", "run_start", "run_end", "months", "reason")}}
-                          for v, x in s["granger"]["variables"].items()])
-        st.table(g.set_index("variable"))                    # the reasons are sentences: they wrap
+        st.table(granger_states_table(s["granger"]["variables"], label).set_index("variable"))   # the reasons wrap
         if not gt.empty:
             _download(gt, "granger_results.csv", "dl_granger")
         if d["ardl"] is not None:

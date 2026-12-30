@@ -27,9 +27,11 @@ TECHNICAL_NOTES = "Technical notes"
 FIXED_CHOICE = "Choice fixed in this version: {}."
 # Where the user turns on an analysis that runs only when the study asks for it (analyses.DECLARED_REASON): the page says the way,
 # the reason of analyses.json (which names the field of the study file) goes to the technical notes.
-TURN_ON = {"forecast": "Step 2 → Advanced options → Forecast (“Project the response under scenarios that I declare”)"}
-# What the card and the section of such an analysis say when that is its only reason (PROVISIONAL, the methodologist's wording).
-OFF_HINT_FORECAST = "Off: declare it in Advanced options › Forecast (variables, horizon, scenarios)"
+FORECAST_WAY = "Step 2 → Advanced options → Forecast"      # one wording wherever the way is said (a test ties it to step 2)
+TURN_ON = {"forecast": f"{FORECAST_WAY} (“Project the response under scenarios that I declare”)"}
+# What the card and the section of such an analysis say when that is its only reason (PROVISIONAL, the methodologist's wording,
+# with the way said as everywhere else).
+OFF_HINT_FORECAST = f"Off: declare it in {FORECAST_WAY} (variables, horizon, scenarios)"
 OFF_HINTS = {"forecast": OFF_HINT_FORECAST}
 
 

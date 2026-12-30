@@ -161,9 +161,9 @@ def render(out: Path, state: dict) -> None:
     with st.expander("Both methods, and the monthly table"):
         if s["share_reported"]:
             att = attribution(s)
-            st.dataframe(att.style.format({c: "{:.3g}" for c in att.columns if c != "method"}), hide_index=True,
-                         use_container_width=True, column_config=theme.column_help(att))
-        st.dataframe(table, hide_index=True, use_container_width=True, column_config=theme.column_help(table))
+            st.dataframe(theme.styled(att, {c: "{:.3g}" for c in att.columns if c != "method"}), hide_index=True,
+                         use_container_width=True, placeholder=theme.MISSING, column_config=theme.column_help(att))
+        theme.dataframe(table)
         st.download_button("Download the monthly table (CSV)", table.to_csv(index=False).encode(), "copper_speciation.csv",
                            "text/csv", key="cu_speciation_download")
     st.caption(limits_text(s))
