@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Decided
 
+- 26–29/12, by delegation of the project owner ("decide through subagents"): the method choices of PRs #103–#113 for the generic
+  engine are the methodologist's and PROVISIONAL (ADR-0013, ADR-0017 amendment, ADR-0025, ADR-0026); the ADR-0017 amendment needs the
+  owner's confirmation, since the owner had confirmed ADR-0017. No Livorno number changed.
 - 25/12, project owner: the generic app should support sites anywhere in the world ocean, not only in the Mediterranean; this
   revises decision D1 of milestone M1. The technical choices of ADR-0026 are PROVISIONAL.
 - 24/12, project owner: the generic app becomes complete like the one of the sea-urchin case. All sixteen analyses enter the engine,
