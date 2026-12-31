@@ -5,6 +5,11 @@ Intended for use in CI (GitHub Actions, monthly schedule).
 Reads the existing CSV, finds the last date, and fetches only new months.
 Much faster than fetch_copernicus.py which downloads the full period.
 
+A month is written only when every variable has a value for it, and only after the months before it
+(D1d, 31/12, issue #88): a month with a missing variable is not written, nor any month after it, so
+the next run asks for it again, and the script exits with status 1 after writing the months before it.
+When no variable gives anything (the month is not published yet) nothing is written and it exits 0.
+
 Usage:
     python scripts/fetch_copernicus_update.py
 
@@ -104,6 +109,25 @@ def fetch_variable(cfg: dict, start: str, end: str) -> pd.Series:
     raise RuntimeError(f"Could not fetch {cfg['name']}")
 
 
+def months_to_write(new_df: pd.DataFrame, start: pd.Timestamp) -> tuple[pd.DataFrame, list[str]]:
+    """The months to append: from `start`, one after the other, as long as every variable has a value (D1d, 31/12: a month
+    with a missing variable is not written, nor any month after it, so that the next run asks for it again). Returns them and
+    a line for each month that has a value of some variable and is not written."""
+    columns = [cfg["column"] for cfg in DATASETS]
+    by_month = new_df.set_index("Datetime")
+    write, expected, skipped = [], start, []
+    for month, row in by_month.sort_index().iterrows():
+        missing = [c for c in columns if pd.isna(row[c])]
+        if month == expected and not missing:
+            write.append(month)
+            expected = month + pd.DateOffset(months=1)
+            continue
+        if row[columns].notna().any():
+            skipped.append(f"{month.strftime('%Y-%m')}: " + (f"no {', '.join(missing)}" if missing else
+                                                            "withheld, an earlier month is missing"))
+    return new_df[new_df["Datetime"].isin(write)], skipped
+
+
 def main():
     # Read existing CSV to find the last date
     if not OUT_PATH.exists():
@@ -131,7 +155,7 @@ def main():
             s = fetch_variable(cfg, start_str, end_str)
             new_series.append(s)
         except RuntimeError as e:
-            print(f"  WARNING: {e} — column will be NaN for new months")
+            print(f"  WARNING: {e} — the months it lacks are not written")
 
     if not new_series:
         print("No new data fetched.")
@@ -151,12 +175,19 @@ def main():
         print("No months newer than existing data — done.")
         return
 
-    updated = pd.concat([existing, new_df], ignore_index=True)
-    updated = updated.sort_values("Datetime").drop_duplicates(subset=["Datetime"])
-    updated.to_csv(OUT_PATH, index=False)
-    print(f"\n✓ Appended {len(new_df)} new month(s) to {OUT_PATH}")
-    print(f"  New range: {updated['Datetime'].min().strftime('%Y-%m')} → "
-          f"{updated['Datetime'].max().strftime('%Y-%m')}")
+    new_df, skipped = months_to_write(new_df, start_ts)
+    if not new_df.empty:
+        updated = pd.concat([existing, new_df], ignore_index=True)
+        updated = updated.sort_values("Datetime").drop_duplicates(subset=["Datetime"])
+        updated.to_csv(OUT_PATH, index=False)
+        print(f"\n✓ Appended {len(new_df)} new month(s) to {OUT_PATH}")
+        print(f"  New range: {updated['Datetime'].min().strftime('%Y-%m')} → "
+              f"{updated['Datetime'].max().strftime('%Y-%m')}")
+    if skipped:
+        print(f"\nERROR: month(s) not written to {OUT_PATH.name}, asked for again at the next run:")
+        for line in skipped:
+            print(f"  {line}")
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

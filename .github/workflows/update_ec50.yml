@@ -71,8 +71,12 @@ jobs:
         if: steps.check_monthly.outputs.run_copernicus == 'true'
         run: pip install copernicusmarine xarray netcdf4 h5netcdf
 
+      # A month without every variable is not written and the script exits 1 (D1d, issue #88). The job goes on, so that
+      # the EC50 and the months that were written are committed; its last step then makes it fail.
       - name: Update Copernicus environmental data (incremental)
+        id: copernicus_update
         if: steps.check_monthly.outputs.run_copernicus == 'true'
+        continue-on-error: true
         env:
           COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
           COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
@@ -155,3 +159,9 @@ jobs:
                   results/
           git diff --cached --quiet || git commit -m "Auto-update: env+EC50+SST data, Python+R analysis [skip ci]"
           git push origin main
+
+      - name: Fail if the Copernicus update left months out
+        if: steps.copernicus_update.outcome == 'failure'
+        run: |
+          echo "::error::scripts/fetch_copernicus_update.py did not write every month it was given (see its step): the months before were committed, the others are asked for again at the next monthly run"
+          exit 1
