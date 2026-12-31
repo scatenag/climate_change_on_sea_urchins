@@ -70,7 +70,7 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   caricamento rifiuta un dataset diverso da quello che il catalogo prende per il sito (schema rigenerato).
 - **Come prima, solo il prodotto multiyear** (scelta provvisoria di ADR-0021, ora anche per i globali): l'analysis-forecast è nel
   catalogo ma non si scarica. Per un sito globale la SST finisce quindi oggi al 2026-06-30, cinque mesi prima di quella mediterranea.
-- **Passo 1.** La mappa mostra il mondo (zoom 2) e, quando c'è un punto, si centra su di esso (zoom 9, per vedere la scatola): il
+- **Passo 1.** La mappa mostra il mondo (zoom 2; dal 29/12, #112, si apre invece sul Mar Ionio a scala regionale, zoom 4) e, quando c'è un punto, si centra su di esso (zoom 9, per vedere la scatola): il
   riquadro mediterraneo evidenziato, i due mari esclusi tratteggiati, il limite di 80° S dei modelli. Per il punto scelto, una tabella
   con una riga per variabile: la fonte in parole (per esempio «Mediterranean model 1/24°», «global satellite 0.05°»), il periodo dal
   primo all'ultimo giorno e la nota del primo anno; sotto, che si usa solo la serie rielaborata (multiyear) e non la continuazione in

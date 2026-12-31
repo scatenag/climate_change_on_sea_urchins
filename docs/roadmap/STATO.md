@@ -79,10 +79,10 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 
 ## Stato attuale
 
-- **`main`**: CI verde; golden master su 66 file di `results/livorno-paracentrotus/`.
+- **`main`**: CI verde; golden master su 65 file di `results/livorno-paracentrotus/`.
 - **Due app pubbliche.** Sviluppo, da `main`: <https://climate-response-explorer.streamlit.app>.
   Lavoro, da `paper/mpb-2026`: <https://climate-change-on-sea-urchins.streamlit.app>.
-- **`paper/mpb-2026`**: testa `88af03a` (8/10): `d090d1d` porta la correzione della data di fine della
+- **`paper/mpb-2026`**: testa `9c51732` (aggiornamento automatico dei dati del 5/12, codice del branch invariato a `96823f7`); prima `88af03a` (8/10): `d090d1d` porta la correzione della data di fine della
   SST della #44 con il suo test (richiesta esplicita del proprietario, ADR-0009; suite del branch 132
   test verdi), e il job con `force_rebuild` e Copernicus attivo (run 37773760510, verde) ha scaricato
   la SST di luglio e agosto 2026 (62 giorni) e ricalcolato `results/` e figure. Sopra: v1.5.0 più µg/L,
@@ -117,8 +117,8 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
   `UPDATE_EC50_DEPLOY_KEY` sta solo nell'environment `auto-update-main` (limitato a `main`,
   dichiarato solo da `update_ec50.yml`); il token di quel job è in sola lettura. Il ruleset è stato
   attivato dopo il primo push reale con la chiave: l'aggiornamento Copernicus del 5/10 ha spinto
-  `43f35dd..170ce7a` via SSH. **Da verificare** al primo push del job con il ruleset attivo (si
-  ha solo quando arrivano dati nuovi). `paper/mpb-2026`: protezione classica, niente cancellazione
+  `43f35dd..170ce7a` via SSH. Con il ruleset attivo il job ha poi spinto su `main` il 5/11 (`b83052c`) e il 5/12
+  (`32ccaa2`): la deploy key passa il ruleset. `paper/mpb-2026`: protezione classica, niente cancellazione
   né force push. I branch delle PR fuse si cancellano da soli.
 - **Branch**: `main`, `paper/mpb-2026`, `sartori-2023-supplement` (riferimento del lavoro del
   2023, tag `v0.1.0-sartori-2023`).
@@ -135,8 +135,6 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 
 ## Da fare
 
-- Primo push del job `update_ec50.yml` con il ruleset attivo: verificare che sia passato (succede
-  solo quando arrivano dati nuovi).
 - Dopo la prossima rielaborazione dei dati, riverificare che l'app del lavoro coincida con i file del
   job con lo stesso controllo (CSV di correlazioni, CCF e forecast calcolati dal vivo).
 
