@@ -2,7 +2,7 @@
   "$defs": {
     "AnalysisSpec": {
       "additionalProperties": false,
-      "description": "Choices of the lagged-correlation analysis that were constants in the code (invariant 6).",
+      "description": "Choices of the analyses that were constants in the code (invariant 6).",
       "properties": {
         "max_lag_months": {
           "default": 12,
@@ -11,9 +11,181 @@
           "minimum": 1,
           "title": "Max Lag Months",
           "type": "integer"
+        },
+        "seed": {
+          "default": 0,
+          "description": "The one seed of every random step of the analyses (bootstrap, surrogates, machine learning) of the generic engine.",
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "thermal_dose": {
+          "$ref": "#/$defs/ThermalDoseSpec",
+          "description": "The cumulative thermal dose (generic engine)."
+        },
+        "alpha": {
+          "default": 0.05,
+          "description": "The significance level the texts and verdicts of the generic engine use.",
+          "maximum": 0.1,
+          "minimum": 0.001,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "decomposition": {
+          "default": "additive",
+          "description": "The model of the seasonal decomposition (period 12 months) of the generic engine. Multiplicative only for series whose values are all above 0.",
+          "enum": [
+            "additive",
+            "multiplicative"
+          ],
+          "title": "Decomposition",
+          "type": "string"
+        },
+        "correlations": {
+          "$ref": "#/$defs/CorrelationsSpec"
+        },
+        "mhw_lags": {
+          "$ref": "#/$defs/MhwLagsSpec",
+          "description": "Monthly heatwave -> response analyses (F1)."
+        },
+        "breaks": {
+          "$ref": "#/$defs/BreaksSpec",
+          "description": "The change-point analyses (M1.9)."
+        },
+        "sea": {
+          "$ref": "#/$defs/SeaSpec"
+        },
+        "annual": {
+          "$ref": "#/$defs/AnnualSpec"
+        },
+        "dlnm": {
+          "$ref": "#/$defs/DlnmSpec"
+        },
+        "forecast": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForecastSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Absent: the forecast is off."
         }
       },
       "title": "AnalysisSpec",
+      "type": "object"
+    },
+    "AnnualSpec": {
+      "additionalProperties": false,
+      "description": "The annual analyses of the generic engine (`mhw_lag_annual`, `mhw_annual_changepoint`, the annual series of\n`regime_shift`; M1.9, PROVISIONAL): which years, when a year starts, how many measured months make a year of the response,\nand the lags in years.",
+      "properties": {
+        "years": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[first, last] heatwave year, each named by the year it starts in (2004 is July 2004 to June 2005 when the year starts in July); absent: every complete year (the daily SST covers it in full) with enough measured months.",
+          "title": "Years"
+        },
+        "year_start_month": {
+          "anyOf": [
+            {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "First calendar month (1-12) of the heatwave year of the annual analyses. Absent: January, or July when the warmest month of the climatology baseline (monthly means) falls in November to April; warm_season_months does not change it.",
+          "title": "Year Start Month"
+        },
+        "min_response_months": {
+          "default": 6,
+          "description": "Measured months a year of the response needs.",
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Min Response Months",
+          "type": "integer"
+        },
+        "max_lag_years": {
+          "default": 3,
+          "description": "Lags 0..max_lag_years are tested.",
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Max Lag Years",
+          "type": "integer"
+        }
+      },
+      "title": "AnnualSpec",
+      "type": "object"
+    },
+    "BreaksSpec": {
+      "additionalProperties": false,
+      "description": "Choices of the change-point analyses of the engine (changepoint, mhw_annual_changepoint, negative_control; M1.9, family\nF3, PROVISIONAL in ADR-0025).",
+      "properties": {
+        "bootstrap": {
+          "default": 999,
+          "description": "Bootstrap draws of the QLR change-point test, for its p value and for the interval of the break's position.",
+          "maximum": 10000,
+          "minimum": 499,
+          "title": "Bootstrap",
+          "type": "integer"
+        },
+        "negative_control_qlr_trims": {
+          "description": "The share of the control series left out at each end when the QLR test looks for a break; one test per value.",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1,
+          "title": "Negative Control Qlr Trims",
+          "type": "array"
+        }
+      },
+      "title": "BreaksSpec",
+      "type": "object"
+    },
+    "CcmEmbeddingSpec": {
+      "additionalProperties": false,
+      "description": "The delay embedding of convergent cross mapping (Sugihara et al. 2012): E dimensions, tau months apart.",
+      "properties": {
+        "E": {
+          "default": 3,
+          "description": "Embedding dimension.",
+          "maximum": 10,
+          "minimum": 2,
+          "title": "E",
+          "type": "integer"
+        },
+        "tau": {
+          "default": 1,
+          "description": "Delay between the coordinates, in months.",
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Tau",
+          "type": "integer"
+        }
+      },
+      "title": "CcmEmbeddingSpec",
       "type": "object"
     },
     "ContaminantSpec": {
@@ -43,6 +215,72 @@
       "title": "ContaminantSpec",
       "type": "object"
     },
+    "CorrelationsSpec": {
+      "additionalProperties": false,
+      "description": "Choices of the correlations between trend components (generic engine, M1.9; PROVISIONAL, ADR-0025).",
+      "properties": {
+        "response_presmoothing_months": {
+          "anyOf": [
+            {
+              "maximum": 36,
+              "minimum": 2,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A centred moving average of this many months applied to the response before its decomposition; absent: none (the trend of the decomposition is already a 2x12 moving average).",
+          "title": "Response Presmoothing Months"
+        }
+      },
+      "title": "CorrelationsSpec",
+      "type": "object"
+    },
+    "DlnmSpec": {
+      "additionalProperties": false,
+      "description": "The distributed-lag non-linear model of the generic engine (M1.9, ADR-0025 family F6, PROVISIONAL). Its lags are\n0..`max_lag_months`.",
+      "properties": {
+        "exposure": {
+          "default": "mhw_peak_intensity",
+          "description": "The monthly heatwave metric the model reads as the exposure; 0 is a month without any heatwave, and the effects are centred there.",
+          "enum": [
+            "mhw_peak_intensity",
+            "mhw_days",
+            "mhw_cum_intensity"
+          ],
+          "title": "Exposure",
+          "type": "string"
+        },
+        "var_df": {
+          "default": 3,
+          "description": "Degrees of freedom of the natural spline on the exposure.",
+          "maximum": 6,
+          "minimum": 2,
+          "title": "Var Df",
+          "type": "integer"
+        },
+        "lag_df": {
+          "default": 3,
+          "description": "Degrees of freedom of the B-spline over the lags, with an intercept: degree 3, or 2 when 3 (a cubic one needs 4).",
+          "maximum": 6,
+          "minimum": 3,
+          "title": "Lag Df",
+          "type": "integer"
+        },
+        "surrogates": {
+          "default": 199,
+          "description": "Circular time shifts of the exposure that give the p of the likelihood-ratio test (seed: analysis.seed); the smallest p is 1 / (surrogates + 1).",
+          "maximum": 999,
+          "minimum": 19,
+          "title": "Surrogates",
+          "type": "integer"
+        }
+      },
+      "title": "DlnmSpec",
+      "type": "object"
+    },
     "EnvironmentRef": {
       "additionalProperties": false,
       "description": "An environmental variable named by its id in the catalogue (format 2).",
@@ -50,12 +288,110 @@
         "catalog_id": {
           "title": "Catalog Id",
           "type": "string"
+        },
+        "dataset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The Copernicus dataset the series was downloaded from, as the app records it (ADR-0026): when given it must be the one the catalogue chooses for every site of the study.",
+          "title": "Dataset"
         }
       },
       "required": [
         "catalog_id"
       ],
       "title": "EnvironmentRef",
+      "type": "object"
+    },
+    "ForecastScenarioSpec": {
+      "additionalProperties": false,
+      "description": "One scenario of the forecast: how each exogenous variable changes per decade from the recent monthly climatology, and\nwhere those rates come from (for example a regional climate projection).",
+      "properties": {
+        "name": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the rates come from (a publication, a projection, a choice).",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "deltas_per_decade": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Change per decade of each exogenous variable, by catalogue id, in the unit of the analysis of that variable.",
+          "title": "Deltas Per Decade",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "deltas_per_decade"
+      ],
+      "title": "ForecastScenarioSpec",
+      "type": "object"
+    },
+    "ForecastSpec": {
+      "additionalProperties": false,
+      "description": "The projection of the response under declared scenarios (generic engine, M1.9, ADR-0025 family F6, PROVISIONAL). Absent:\nno forecast. A projection conditional on the scenarios, not a prediction.",
+      "properties": {
+        "exogenous": {
+          "description": "Catalogue ids of the variables the response is regressed on (at lag 0); each must be listed in `environment`.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Exogenous",
+          "type": "array"
+        },
+        "training_start": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "First month of the training period; absent: the split date of the response when declared, otherwise the first month of the data.",
+          "title": "Training Start"
+        },
+        "horizon_years": {
+          "default": 10,
+          "description": "Years projected; at most half of the training period.",
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Horizon Years",
+          "type": "integer"
+        },
+        "scenarios": {
+          "description": "At least one; persistence and trend continuation are always added as references.",
+          "items": {
+            "$ref": "#/$defs/ForecastScenarioSpec"
+          },
+          "minItems": 1,
+          "title": "Scenarios",
+          "type": "array"
+        }
+      },
+      "required": [
+        "exogenous",
+        "scenarios"
+      ],
+      "title": "ForecastSpec",
       "type": "object"
     },
     "ImputationSpec": {
@@ -112,6 +448,69 @@
         "baseline_end_year"
       ],
       "title": "MhwClimatologySpec",
+      "type": "object"
+    },
+    "MhwLagsSpec": {
+      "additionalProperties": false,
+      "description": "Choices of the monthly heatwave -> response analyses of the generic engine (mhw_analysis, mhw_robustness; M1.9,\nADR-0025 family F1, PROVISIONAL). Every field has a documented default, written into the outputs that use it.",
+      "properties": {
+        "ardl_response_lags": {
+          "default": 3,
+          "description": "Lags of the response itself in the ARDL model.",
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Ardl Response Lags",
+          "type": "integer"
+        },
+        "warm_season_months": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Three consecutive calendar months (1-12; December to February is consecutive) of the warm season of the robustness battery. Absent: the three consecutive months with the highest mean temperature over the climatology baseline years.",
+          "title": "Warm Season Months"
+        },
+        "ccm_embedding": {
+          "$ref": "#/$defs/CcmEmbeddingSpec"
+        },
+        "wavelet_band_months": {
+          "default": [
+            2,
+            8
+          ],
+          "description": "[shortest, longest] period, in months, of the wavelet coherence band; the shortest is at least 2 (a monthly series cannot show a shorter period).",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Wavelet Band Months",
+          "type": "array"
+        },
+        "ml_permutation_repeats": {
+          "default": 20,
+          "description": "Shuffles per feature of the permutation importance of the random forest (the slowest step of the battery: about 1 s each on 20 years).",
+          "maximum": 200,
+          "minimum": 5,
+          "title": "Ml Permutation Repeats",
+          "type": "integer"
+        },
+        "wavelet_surrogates": {
+          "default": 999,
+          "description": "Circular-shift surrogates of the wavelet significance; the smallest p it can give is 1/(surrogates+1).",
+          "maximum": 9999,
+          "minimum": 99,
+          "title": "Wavelet Surrogates",
+          "type": "integer"
+        }
+      },
+      "title": "MhwLagsSpec",
       "type": "object"
     },
     "ResponseAggregationSpec": {
@@ -264,6 +663,42 @@
           ],
           "default": null,
           "title": "Control Columns"
+        },
+        "control_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the control columns measure, in words (e.g. 'malformed larvae'); without it the results say 'negative control'.",
+          "title": "Control Label"
+        },
+        "control_unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The unit of the control columns; without it none is shown.",
+          "title": "Control Unit"
+        },
+        "tie_order": {
+          "default": "file_order",
+          "description": "How rows with the same date are ordered when the individual determinations are read as a sequence (change points, negative controls): file_order, the order of the lines of the file; none, no order is implied, so a sequence with repeated dates is not analysed.",
+          "enum": [
+            "file_order",
+            "none"
+          ],
+          "title": "Tie Order",
+          "type": "string"
         },
         "delimiter": {
           "default": ",",
@@ -452,6 +887,41 @@
             }
           ],
           "default": null
+        },
+        "assay_water": {
+          "anyOf": [
+            {
+              "enum": [
+                "site_natural_seawater",
+                "other_natural_seawater",
+                "artificial_seawater"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The water the assays were run in. The copper speciation of the generic engine runs only with natural seawater of the site (the pH of the site is then the pH of the assays); absent: not declared.",
+          "title": "Assay Water"
+        },
+        "split_date_basis": {
+          "anyOf": [
+            {
+              "enum": [
+                "estimated_from_this_series",
+                "external"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the split date was chosen: estimated from this same series (the before/after p values are then optimistic, because the date was chosen where the two sides differ most) or external to these data (fixed without looking at them, such as an event known beforehand). Absent: the outputs say it is not declared.",
+          "title": "Split Date Basis"
         }
       },
       "required": [
@@ -463,6 +933,30 @@
         "source"
       ],
       "title": "ResponseSpec",
+      "type": "object"
+    },
+    "SeaSpec": {
+      "additionalProperties": false,
+      "description": "The superposed epoch analysis around the heatwave peaks (`mhw_lag_extra` in the generic engine, M1.9, PROVISIONAL).",
+      "properties": {
+        "lags_before_months": {
+          "default": 6,
+          "description": "Months before the peak in the composite; the months after it are `max_lag_months`.",
+          "maximum": 12,
+          "minimum": 0,
+          "title": "Lags Before Months",
+          "type": "integer"
+        },
+        "bootstrap": {
+          "default": 999,
+          "description": "Random draws of the seasonal null (the same calendar month of another year, one per event).",
+          "maximum": 9999,
+          "minimum": 199,
+          "title": "Bootstrap",
+          "type": "integer"
+        }
+      },
+      "title": "SeaSpec",
       "type": "object"
     },
     "SiteSpec": {
@@ -522,6 +1016,128 @@
         "missing_months"
       ],
       "title": "TemperatureCovariateSpec",
+      "type": "object"
+    },
+    "ThermalDoseSpec": {
+      "additionalProperties": false,
+      "description": "Choices of the cumulative thermal dose (thermal_legacy in the generic engine, M1-9-METODO \u00a713, PROVISIONAL).",
+      "properties": {
+        "threshold": {
+          "description": "Default: the MMM of the baseline (climatology_mmm, offset 0).",
+          "discriminator": {
+            "mapping": {
+              "climatology_mmm": "#/$defs/ThermalThresholdMMM",
+              "declared": "#/$defs/ThermalThresholdDeclared"
+            },
+            "propertyName": "method"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ThermalThresholdMMM"
+            },
+            {
+              "$ref": "#/$defs/ThermalThresholdDeclared"
+            }
+          ],
+          "title": "Threshold"
+        },
+        "windows_months": {
+          "default": [
+            12,
+            24,
+            36
+          ],
+          "description": "Trailing windows (months, whole years) the dose is summed over; two tests each.",
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Windows Months",
+          "type": "array"
+        },
+        "min_window_coverage": {
+          "default": 1.0,
+          "description": "Share of a window's days the daily SST must cover; below it the dose of that month is missing.",
+          "maximum": 1.0,
+          "minimum": 0.5,
+          "title": "Min Window Coverage",
+          "type": "number"
+        },
+        "sensitivity_offsets_degC": {
+          "default": [
+            -2.0,
+            -1.0,
+            0.0,
+            1.0,
+            2.0
+          ],
+          "description": "Thresholds around the chosen one (0 included), at every window (descriptive).",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 11,
+          "minItems": 1,
+          "title": "Sensitivity Offsets Degc",
+          "type": "array"
+        }
+      },
+      "title": "ThermalDoseSpec",
+      "type": "object"
+    },
+    "ThermalThresholdDeclared": {
+      "additionalProperties": false,
+      "description": "A threshold the study declares (for example a physiological threshold of the species), with its source.",
+      "properties": {
+        "method": {
+          "const": "declared",
+          "title": "Method",
+          "type": "string"
+        },
+        "value_degC": {
+          "maximum": 40,
+          "minimum": -2,
+          "title": "Value Degc",
+          "type": "number"
+        },
+        "source": {
+          "description": "Where the value comes from (a reference): text shown with the results, never interpreted.",
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "value_degC",
+        "source"
+      ],
+      "title": "ThermalThresholdDeclared",
+      "type": "object"
+    },
+    "ThermalThresholdMMM": {
+      "additionalProperties": false,
+      "description": "The threshold of the thermal dose from the site's own SST: the maximum of the monthly-mean climatology of the\nbaseline years (MMM, the reference value of NOAA Coral Reef Watch) plus an offset. A threshold of the site, not of\nthe species.",
+      "properties": {
+        "method": {
+          "const": "climatology_mmm",
+          "title": "Method",
+          "type": "string"
+        },
+        "offset_degC": {
+          "default": 0.0,
+          "description": "Added to the MMM.",
+          "maximum": 5,
+          "minimum": -5,
+          "title": "Offset Degc",
+          "type": "number"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "ThermalThresholdMMM",
       "type": "object"
     },
     "VariableSpec": {

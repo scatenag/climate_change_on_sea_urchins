@@ -9,6 +9,9 @@ study should declare, a note. `evaluate` turns the registry and what a study pro
   not_applicable  something it needs is missing from the study, with the reason(s);
   pending         the study has what it needs but the command does not run it yet (milestone M1.9).
 
+`ccsu-run-study` then runs the analyses in `runs` and may change a state: `not_applicable` when the data of the study cannot
+carry the analysis (its own check, with the reason), `failed` with the error.
+
 The needs are those of the implementations of today, found by taking one input at a time away from the frozen fixture and running
 each module (150 runs, ADR-0020) and kept in step with the sources by tests/test_analyses.py. They are revised per analysis when
 M1.9 moves it into the command. Nothing here imports an analysis, reads a study loaded by `common`, or writes a file: the module
@@ -52,6 +55,7 @@ class Needs(BaseModel):
     min_months: int | None = None   # months with a response and a temperature below which the analysis stops
     split_date: bool = False
     contaminant: str | None = None
+    declared: str | None = None     # a part of `analysis` the study must declare for the analysis to run (off when absent)
     r: bool = False
 
     @field_validator("variables")
@@ -72,70 +76,99 @@ class Analysis:
     module: str | None = None       # the module of the pipeline; None for the generic correlation and for the R script
     in_command: bool = False
     note: str | None = None
+    note_kind: str = "choice"       # "choice": a choice this version fixes (technical notes); "assumption": shown with the panel
 
 
 NOTE_ID = "it orders the individual determinations on their date and an ID column, which the study format has no field for yet"
 NOTE_LAGS = "its lags go to 12, fixed in the code, not the study's maximum lag"
+# PROVISIONAL (ADR-0026): the copper speciation runs anywhere, under the conditions of MILESTONE-M1 §6; what it assumes is said.
+# The sensitivity is measured by tests/test_world_coverage.py (at pH 8.1, 20 °C, salinity 38; under half a point over the range of
+# the carbonate constants).
+CU_ALKALINITY_NOTE = ("alkalinity estimated from salinity with a Mediterranean ratio (2600 µmol/kg at 38); the correction barely "
+                      "depends on it (±30% alkalinity moves the free-copper factor by under 0.2 points for −0.05 pH at pH 8.1, "
+                      "20 °C and salinity 38, under 0.5 over the range of the carbonate constants); copper bound to organic matter, "
+                      "larger near coasts and estuaries, is not modelled")
+# PROVISIONAL (methodologist, 26/12; ADR-0026): the heatwave year of the annual analyses (study_frames.heatwave_year_start).
+YEAR_RULE = ("from January, or from July when the warmest month of the baseline climatology falls in November to April; the "
+             "advanced option “First month of the year of the yearly analyses” overrides it")
+NOTE_YEAR = "it adds up the heatwaves by heatwave year, counting an event in the year it starts: " + YEAR_RULE
+NOTE_YEAR_SERIES = "its yearly series (heatwaves, means of the variables) are by heatwave year: " + YEAR_RULE
 
-_ALL = VARIABLES
 ANALYSES: tuple[Analysis, ...] = (
     Analysis("ccf_sst_anomaly", "Lagged correlation of the SST anomaly with the response (first differences)",
              Needs(daily_sst=True), ("ccf.csv",), in_command=True),
-    Analysis("timeseries", "Trend, seasonal part and PCA anomaly of the series", Needs(variables=_ALL, min_months=221),
+    Analysis("timeseries", "Trend, seasonal part and PCA anomaly of the series", Needs(variables=("temperature",)),
              ("pca_anomaly.csv", "trend_CO2.csv", "trend_EC50.csv", "trend_O2.csv", "trend_Salinity.csv", "trend_Temperature.csv",
-              "trend_pH.csv", "trends_all.csv", "trends_post.csv", "trends_pre.csv"), module="timeseries",
-             note="its cross-validated PCA uses 20 splits of 11 months, so 221 months; its before/after outputs need the split date"),
+              "trend_pH.csv", "trends_all.csv", "trends_post.csv", "trends_pre.csv",
+              "decomposition.csv", "timeseries_series.csv", "timeseries_summary.json", "timeseries_observations.csv"),
+             module="timeseries", in_command=True, note="its before/after decompositions need the split date"),
     Analysis("period_split", "Before/after contrast of each variable and of the individual determinations",
-             Needs(variables=_ALL, heatwaves=True, per_trial=True, split_date=True),
+             Needs(variables=("temperature",), heatwaves=True, split_date=True),
              ("dist_CO2.csv", "dist_EC50.csv", "dist_O2.csv", "dist_Salinity.csv", "dist_Temperature.csv", "dist_pH.csv",
-              "kruskal_stats.json", "period_contrast_raw.json", "period_means.csv"), module="period_split", note=NOTE_ID),
-    Analysis("correlations", "Spearman correlation matrices of the trends, all / before / after", Needs(variables=_ALL, heatwaves=True),
-             ("corr_all.csv", "corr_post.csv", "corr_pre.csv", "corr_pval_all.csv", "corr_pval_post.csv", "corr_pval_pre.csv"),
-             module="correlations", note="its before/after matrices need the split date"),
+              "kruskal_stats.json", "period_contrast_raw.json", "period_means.csv",
+              "period_tests.json", "period_distributions.csv"), module="period_split", in_command=True,
+             note="in the case's pipeline " + NOTE_ID + "; the engine's contrast of the determinations needs no order"),
+    Analysis("correlations", "Spearman correlation matrices of the trends, all / before / after",
+             Needs(variables=("temperature",), heatwaves=True),
+             ("corr_all.csv", "corr_post.csv", "corr_pre.csv", "corr_pval_all.csv", "corr_pval_post.csv", "corr_pval_pre.csv",
+              "corr_pairs.csv", "correlations_summary.json"),
+             module="correlations", in_command=True, note="its before/after matrices need the split date"),
     Analysis("stationarity", "ADF and KPSS stationarity tests", Needs(heatwaves=True),
-             ("stationarity_results.json",), module="stationarity", note="it is applied to the variables and heatwave metrics the study provides"),
+             ("stationarity_results.json",), module="stationarity", in_command=True,
+             note="it is applied to the variables and heatwave metrics the study provides"),
     Analysis("mhw_analysis", "Heatwave metric against each variable: lagged correlation, Granger causality, ARDL",
              Needs(heatwaves=True),
              ("ardl_response.csv", "ccf_results.csv", "ccf_results_diff.csv", "ccf_results_prewhitened.csv", "granger_results.json",
-              "prewhitening_diagnostics.json"), module="mhw_analysis",
-             note="it is applied to the variables the study provides; " + NOTE_LAGS),
+              "prewhitening_diagnostics.json", "mhw_analysis_summary.json"), module="mhw_analysis", in_command=True,
+             note="its heatwave metric is the monthly peak intensity above the threshold, fixed in the code"),
     Analysis("mhw_lag_extra", "Superposed epoch analysis and mixed-effects model on the heatwave events", Needs(heatwaves=True),
-             ("mixed_effects_predictions.csv", "mixed_effects_summary.json", "sea_results.csv"), module="mhw_lag_extra"),
+             ("mixed_effects_predictions.csv", "mixed_effects_summary.json", "sea_results.csv"), module="mhw_lag_extra", in_command=True,
+             note="its seasons are four groups of three calendar months named by their months (Dec–Feb, Mar–May, Jun–Aug, "
+                  "Sep–Nov); in the mixed-effects model they are a factor of four levels averaged over", note_kind="assumption"),
     Analysis("mhw_robustness", "Robustness battery for the heatwave to response lag", Needs(variables=("temperature",), heatwaves=True),
              ("robustness_ccm.csv", "robustness_ml_cv_r2.json", "robustness_ml_importance.csv", "robustness_severe_ccf.csv",
-              "robustness_severe_ccf_note.json", "robustness_summer_temp.csv", "robustness_wavelet.json"), module="mhw_robustness",
-             note=NOTE_LAGS + "; its summer is June to August (northern hemisphere); its severe-event arm reports how many events fall after the split date"),
+              "robustness_severe_ccf_note.json", "robustness_summer_temp.csv", "robustness_wavelet.json", "mhw_robustness_summary.json"),
+             module="mhw_robustness", in_command=True,
+             note="its machine-learning models (gradient boosting, random forest) have settings fixed in the code; it does not "
+                  "use the split date"),
     Analysis("cu_speciation", "Copper speciation: share of the decline that a change of pH can explain",
              Needs(variables=("ph", "salinity", "temperature"), split_date=True, contaminant="copper"),
-             ("cu_speciation_decomposition.csv", "cu_speciation_summary.json"), module="cu_speciation",
-             note="it uses a fixed alkalinity of the Mediterranean, and does not read the response's nature, adverse direction or unit"),
+             ("cu_speciation_decomposition.csv", "cu_speciation_summary.json"), module="cu_speciation", in_command=True,
+             note=CU_ALKALINITY_NOTE + "; it uses a literature factor of 2.3 times more free copper for 0.4 pH units less"),
     Analysis("thermal_legacy", "Cumulative thermal dose above a stress threshold", Needs(daily_sst=True),
              ("thermal_legacy.csv", "thermal_legacy_summary.json", "thermal_threshold_sensitivity.csv"), module="thermal_legacy",
-             note="its stress threshold (24 °C) is fixed in the code, chosen for one species; a study would have to declare its own"),
-    Analysis("regime_shift", "Environmental stress index and its change points", Needs(variables=_ALL, heatwaves=True),
+             in_command=True),
+    Analysis("regime_shift", "Environmental index, breaks of each series and early-warning signals", Needs(heatwaves=True),
              ("regime_shift_changepoints.csv", "regime_shift_stress_index.csv", "regime_shift_summary.json"), module="regime_shift",
-             note="it reads the split date (a year) but does not use it"),
-    Analysis("changepoint", "Change point of the response (autocorrelation-aware QLR)", Needs(per_trial=True),
-             ("changepoint_response.json",), module="changepoint", note=NOTE_ID),
-    Analysis("negative_control", "Stability of the negative controls", Needs(per_trial=True, controls=True, split_date=True),
-             ("negative_control.json",), module="negative_control",
-             note="it reads three replicate columns with fixed names (ctrl_neg_rep1 to 3) and also reports the contrast at 2016-01-01, a date of the case; " + NOTE_ID),
+             in_command=True, note=NOTE_YEAR_SERIES, note_kind="assumption"),
+    Analysis("changepoint", "Change point of the response (autocorrelation-aware QLR)", Needs(),
+             ("changepoint_response.json",), module="changepoint", in_command=True),
+    Analysis("negative_control", "Stability of the negative controls", Needs(per_trial=True, controls=True),
+             ("negative_control.json",), module="negative_control", in_command=True),
     Analysis("mhw_lag_annual", "Annual heatwave metrics against the response, by lag in years", Needs(heatwaves=True),
-             ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual"),
+             ("mhw_lag_annual.csv", "mhw_lag_annual_summary.json"), module="mhw_lag_annual", in_command=True, note=NOTE_YEAR,
+             note_kind="assumption"),
     Analysis("mhw_annual_changepoint", "Change point of the annual heatwave series", Needs(heatwaves=True),
-             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint"),
-    Analysis("forecast", "Forecast of the response under environmental scenarios", Needs(variables=("ph", "temperature"), heatwaves=True),
+             ("mhw_annual_changepoint.json",), module="mhw_annual_changepoint", in_command=True, note=NOTE_YEAR,
+             note_kind="assumption"),
+    # The engine's forecast is a method of its own (ADR-0025, decision 2): the variables and scenarios the study declares, off
+    # when it declares none. Livorno's files stay those of its pipeline; the engine writes the three forecast_projection / _exogenous / _summary.
+    Analysis("forecast", "Projection of the response under declared scenarios", Needs(declared="forecast"),
              ("forecast_bad.csv", "forecast_env_bad.csv", "forecast_env_good.csv", "forecast_env_mean.csv", "forecast_good.csv",
-              "forecast_mean.csv", "forecast_meta.json"), module="forecast",
-             note="its scenarios and the years it is trained on are fixed in the code; " + NOTE_LAGS),
+              "forecast_mean.csv", "forecast_meta.json", "forecast_projection.csv", "forecast_exogenous.csv",
+              "forecast_summary.json"), module="forecast", in_command=True,
+             note="its model (a constant, two annual harmonics and AR(1) errors) is fixed in the code"),
     Analysis("dlnm", "Distributed-lag non-linear model of the heatwave exposure (R)", Needs(heatwaves=True, r=True),
-             ("dlnm_lag_profile.csv", "dlnm_results.csv", "dlnm_slice_lag.csv")),
+             ("dlnm_lag_profile.csv", "dlnm_results.csv", "dlnm_slice_lag.csv", "dlnm_summary.json"), in_command=True,
+             note="its model has a cyclic spline of the calendar month (k = 6) and a linear year, fixed in the code"),
 )
+DECLARED_REASON = "it runs only when the study asks for it (analysis.{}), and this study does not"
+R_REASON = "it needs R (Rscript) with the packages dlnm and mgcv, which are not available here"
 
 
-def _unmet(needs: Needs, *, listed, months, granularity, controls, split_date, contaminant, r_available) -> list[str]:
+def _unmet(needs: Needs, *, listed, months, granularity, controls, split_date, contaminant, r_available, declared) -> list[str]:
     """The reasons, in a fixed order: variables, daily SST, heatwaves, months, individual determinations, controls, split date,
-    contaminant, R. Never a word the study wrote."""
+    contaminant, declaration, R. Never a word the study wrote."""
     reasons = []
     for var in needs.variables:
         sources = VARIABLE_SOURCES[var]
@@ -159,27 +192,35 @@ def _unmet(needs: Needs, *, listed, months, granularity, controls, split_date, c
         reasons.append("it needs a split date, and the study declares none")
     if needs.contaminant and (contaminant or "").strip().lower() != needs.contaminant:
         reasons.append(f"it needs the contaminant to be {needs.contaminant}, and the study does not declare {needs.contaminant} as its contaminant")
+    if needs.declared and needs.declared not in declared:
+        reasons.append(DECLARED_REASON.format(needs.declared))
     if needs.r and not r_available:
-        reasons.append("it needs R (Rscript), which is not available here")
+        reasons.append(R_REASON)
     return reasons
 
 
-def evaluate(*, listed, granularity, controls, split_date, contaminant, r_available, months=None) -> list[dict]:
+def get(analysis_id: str) -> Analysis:
+    return next(a for a in ANALYSES if a.id == analysis_id)
+
+
+def evaluate(*, listed, granularity, controls, split_date, contaminant, r_available, months=None, declared=frozenset()) -> list[dict]:
     """One state per analysis, in the order of the registry. `listed`: the catalogue ids the study lists; `granularity`: what a
     row of the response holds ("per_trial", "aggregated" or None); `controls`, `split_date`: whether the study declares them;
-    `contaminant`: its name or None; `r_available`: whether Rscript can run; `months`: months with a response and a temperature
-    (None when not known: the minimum is then not checked)."""
+    `contaminant`: its name or None; `r_available`: whether Rscript can run with the packages of the R analyses; `months`:
+    months with a response and a temperature (None when not known: the minimum is then not checked); `declared`: the parts of
+    `analysis` the study declares that an analysis needs to be asked for (the forecast)."""
     out = []
     for a in ANALYSES:
         reasons = _unmet(a.needs, listed=set(listed), months=months, granularity=granularity, controls=controls, split_date=split_date,
-                         contaminant=contaminant, r_available=r_available)
+                         contaminant=contaminant, r_available=r_available, declared=set(declared))
         if reasons:
             status = "not_applicable"
         elif a.in_command:
             status, reasons = "runs", []
         else:
             status, reasons = "pending", [PENDING_REASON]
-        out.append({"id": a.id, "label": a.label, "status": status, "reasons": reasons, "note": a.note, "outputs": list(a.outputs)})
+        out.append({"id": a.id, "label": a.label, "status": status, "reasons": reasons, "note": a.note, "note_kind": a.note_kind,
+                    "outputs": list(a.outputs)})
     return out
 
 
@@ -200,7 +241,8 @@ def evaluate_study(spec, *, r_available: bool, months: int | None = None) -> lis
         granularity=getattr(source, "granularity", None),
         controls=bool(getattr(source, "control_columns", None)),
         split_date=response.split_date is not None,
-        contaminant=contaminant, r_available=r_available)
+        contaminant=contaminant, r_available=r_available,
+        declared={"forecast"} if spec.analysis.forecast is not None else set())
 
 
 def document(states: list[dict], *, r_available: bool) -> dict:

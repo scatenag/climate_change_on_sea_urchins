@@ -21,7 +21,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from . import own_data, step_run
+from . import demo, demo_real, landing, own_data, step_response, step_run
 
 CONTEXT_KEY = "ccsu_ctx"
 CHOICE_KEY = "ccsu_choice"
@@ -94,6 +94,26 @@ def _choose(choice: str) -> None:
     st.session_state[CHOICE_KEY] = choice
 
 
+def _start_tour() -> None:
+    """The guided example: the three steps, with a hint at every step (it ends with the choice, like any other key)."""
+    st.session_state[CHOICE_KEY] = OWN
+    st.session_state[own_data.TOUR_KEY] = True
+
+
+def _start_demo() -> None:
+    """The demo: the guided example on the synthetic environment of `demo`, with step 1 already done (no account needed)."""
+    _start_tour()
+    demo.start(st.session_state[CONTEXT_KEY])
+
+
+def _start_try() -> None:
+    """*Try it now*: the guided example on the copy of the Livorno environment (step 1 already done, no account), with the test
+    series chosen in step 2."""
+    _start_tour()
+    demo_real.start(st.session_state[CONTEXT_KEY])
+    st.session_state[step_response.SOURCE_KEY] = step_response.SOURCE_TEST
+
+
 def _change_choice() -> None:
     """Back to the entry, leaving nothing of the other way: every key but the session's own goes."""
     for key in [k for k in st.session_state if k not in KEEP_KEYS]:
@@ -101,6 +121,7 @@ def _change_choice() -> None:
     ctx = st.session_state.get(CONTEXT_KEY)
     if ctx is not None:                      # what the steps produced goes too (the catalogue's coverage is public: it stays)
         step_run.stop(ctx)                   # and an analysis that is still running
+        ctx.label = None
         for key in [k for k in ctx.data if k != "coverage"]:
             del ctx.data[key]
         for child in ctx.workdir.iterdir():
@@ -109,11 +130,43 @@ def _change_choice() -> None:
     st.session_state[CHOICE_KEY] = None
 
 
+DELETE_BUTTON, CONFIRM_DELETE, CANCEL_DELETE = "Delete my data", "Yes, delete my data", "Cancel"
+CONFIRM_KEY = "ccsu_confirm_delete"
+CONFIRM_TEXT = ("This deletes every file of this session (the series of step 1, the study of step 2, the results of step 3) and "
+                "stops an analysis that is running. It cannot be undone.")
+
+
+def _ask_delete() -> None:
+    st.session_state[CONFIRM_KEY] = True
+
+
+def _cancel_delete() -> None:
+    st.session_state[CONFIRM_KEY] = False
+
+
 def _delete_my_data() -> None:
+    """Delete the session's files. After a demo, back to the landing page: the steps of the own-data way would open on the form of
+    the credentials, and a demo needs no account."""
+    st.session_state[CONFIRM_KEY] = False
     ctx = st.session_state[CONTEXT_KEY]
+    was_demo = demo.is_demo(ctx) or demo_real.is_real(ctx)
     step_run.stop(ctx)
     shutil.rmtree(ctx.workdir, ignore_errors=True)
     st.session_state[CONTEXT_KEY] = SessionContext.new()
+    if was_demo:
+        st.session_state[CHOICE_KEY] = None
+        st.session_state[own_data.TOUR_KEY] = False
+
+
+def delete_control() -> None:
+    """*Delete my data*, with a second step: the first press asks, *Yes, delete my data* deletes, *Cancel* goes back."""
+    if not st.session_state.get(CONFIRM_KEY):
+        st.button(DELETE_BUTTON, on_click=_ask_delete)
+        return
+    st.warning(CONFIRM_TEXT, icon="🗑️")
+    yes, no = st.columns(2)
+    yes.button(CONFIRM_DELETE, on_click=_delete_my_data, type="primary")
+    no.button(CANCEL_DELETE, on_click=_cancel_delete)
 
 
 def render() -> str | None:
@@ -122,14 +175,10 @@ def render() -> str | None:
     ctx = session_context()
     choice = st.session_state.get(CHOICE_KEY)
     if choice is None:
-        st.title("Climate Response Explorer")
-        st.write("How does an environmental series relate, with a delay, to a biological response? Choose where to start.")
-        left, right = st.columns(2)
-        left.button("The sea-urchin case", on_click=_choose, args=(RICCI,))
-        right.button("Your own data", on_click=_choose, args=(OWN,))
+        landing.render(_choose, OWN, RICCI, _start_try, _start_demo)
         return None
     st.button("← Change choice", on_click=_change_choice)
     if choice == OWN:
         own_data.render(ctx)
-        st.button("Delete my data", on_click=_delete_my_data)
+        delete_control()
     return choice

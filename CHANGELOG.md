@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Decided
 
+- 26–29/12, by delegation of the project owner ("decide through subagents"): the method choices of PRs #103–#113 for the generic
+  engine are the methodologist's and PROVISIONAL (ADR-0013, ADR-0017 amendment, ADR-0025, ADR-0026); the ADR-0017 amendment needs the
+  owner's confirmation, since the owner had confirmed ADR-0017. No Livorno number changed.
+- 25/12, project owner: the generic app should support sites anywhere in the world ocean, not only in the Mediterranean; this
+  revises decision D1 of milestone M1. The technical choices of ADR-0026 are PROVISIONAL.
+- 24/12, project owner: the generic app becomes complete like the one of the sea-urchin case. All sixteen analyses enter the engine,
+  the four that ADR-0023 left out (thermal dose, negative control, forecast, DLNM) included, with the choices the code fixes for Livorno
+  declared in the study, derived from the data, or the analysis off with its reason; the exploratory tests of the case's dashboard alone
+  stay out; Livorno's move into the engine comes after everything else; `folium` and `streamlit-folium` approved for the map; the app
+  must be attractive and easy for a biologist (ADR-0025). The method choices of the families are PROVISIONAL
+  (`docs/roadmap/M1-9-METODO.md`).
 - 29/11, project owner: "both baselines" are 2003–2012 and 1991–2020; the criterion for Livorno's reference years is to be written with
   arguments that do not depend on the results, saying that the results were already known. ADR-0024 states it (wording provisional):
   at least 30 years (Hobday et al. 2016; the product allows it) and, among such periods, the WMO standard normals, hence 1991–2020. The
@@ -24,11 +35,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **The analysis-forecast temperature uses the successor identifiers** (`…phy-temp_anfc…`, version 202611) in the monthly scripts and
-  the catalogue, ahead of the retirement of version 202511 on 2027-01-12 (#88). The two versions give different values on Livorno's
-  box (box mean up to 0.62 °C monthly, over 2024-11 → 2026-10). `scripts/verify_download.py` downloads both over the period they share,
-  up to yesterday, and reports and fails on any difference in units, standard name, grid, times, sea cells or values (1e-3 or more);
-  the new one is also checked on its own, so that the check holds after the retirement. No file of Livorno changes.
+- **Minor defects of the generic app** (the owner's request of 30/12). No number of any analysis changes; golden master identical.
+  - **Test series.** Its label is "Test response (synthetic)" (`known_truth.LABEL`) in both demos and on the command line; it was
+    "Synthetic response", which the real-environment demo showed over a real environment.
+  - **Source table.** The CO₂ of the Data section reads "surface (no depth axis)" from a display-only catalogue field (`depth_axis`),
+    as does the global satellite SST (it read "surface"). The download still asks for the depths it asked for.
+  - **Tables.**
+    - The stationarity notes name the heatwave metrics in words (`study_frames.MHW_METRIC_NAMES`).
+    - The heatwave events of step 1 and of the Marine heatwaves section are one table, with plain names, the unit from the
+      catalogue, and dates without a time.
+    - The tables of copper speciation, DLNM and forecast go through `theme.styled`. The table of the Granger tests has plain
+      names, its state in words and "—" for a missing value. The summer table of the robustness battery explains its "r" and "p".
+    - A missing cell reads "—" in the browser too: every table of the generic app gives `st.dataframe` a `placeholder`
+      (`theme.MISSING`; "not computable" for the p values of the negative control). The browser drew it as "None" whatever the
+      Styler said. In step 3 the reason a lag was not tested moves to the "passes" column. Streamlit's lower bound is now 1.52,
+      the first with that parameter (the lock already has 1.56).
+  - **Split date of the demos.** Both demos give the test series the date of one rule: 1 January of the year nearest the middle
+    of its period, basis `external` (`demo.split_date_for`, from #113). The synthetic demo's typed `SPLIT_DATE` is gone; the rule
+    gives the same date, 2009-01-01, for lags 1 to 24 (2010-01-01 from lag 25, 2011-01-01 from lag 49: there the before/after
+    numbers of the synthetic demo differ from those with the typed date). Both demos say the date is "for illustration" in the
+    study, step 2 and the results banner. A date or a basis the user changes in the options makes both theirs: the study gets
+    the pair the options show, and no text calls it the app's.
+  - **Advanced options.** In both demos, Before / after shows that date before the series is generated
+    (`demo.planned_split_date`, from the same months as `make_study`), labelled as set by the app for illustration. A date the
+    user changes or empties is not called the app's.
+  - **Forecast.** One wording for the way to it, `panels.FORECAST_WAY` ("Step 2 → Advanced options → Forecast"), on the card, in
+    the analyses table and on the landing.
+  - **Step 3.** The table has a "passes" column at the run's α, with the marks of the key. The limit of the p values says the
+    number of lags the run declared (it said 13).
+  - **Granger.** The test no longer prints its tables on stdout during a run. The p values are the same.
+  - **Study file.** `nan` and `inf` are refused in every number of a study ("Input should be a finite number").
+  - **Landing.** The card of the sea-urchin case uses the words of the generic app.
+  - **Glossary.** Short labels with more than one possible meaning ("p", "r", "Break", the category names) get no tooltip
+    from `glossary.LABEL_TERMS`; the panels that show them give it (`theme.column_help(frame, terms)`).
+  - **`ccsu-dashboard`** runs `app.py` of the checkout, from the checkout (the app's theme in `.streamlit/` is read there). It
+    ran `dashboard.py`, which fails on its relative import (#61).
+- **Charts, tables and texts of the generic app after the UX review of 27/12** (no number of any analysis changes; golden master
+  identical). Texts: the guided example's last hint speaks of the known lag only for a test series; the progress reads "Running:
+  <analysis>" (it read "Running: running: …"); a found lag is "at lag 3, the known lag" (it read "lag 3 = 3"). One formatter for p
+  values (`theme.p_text`: "< 0.001", else 3 significant digits; "—" when there is none, with the reason where known, for a lag of
+  step 3 the one `run.json` gives) in the tables of the results and of step 3, where the columns stay numbers and sort as numbers
+  (`theme.styled`), in the hovers, and `theme.fmt_p` in the sentences. No "None" in the provenance table or the stationarity tests;
+  the stationarity verdict comes first, in words, with why a series was not tested. The step-1 heatwaves show dates and plain
+  names with the unit of the catalogue. A single choice of source in step 2 is selected. One key of colours and marks for the
+  charts that mark a lag (`theme.key_caption`: ★ dark green passes, ≈ or ? light green passes with a reading mark, light grey
+  outlined does not pass; the three differ by 1.5:1 or more and each mark keeps 3:1) in step 3, the heatwave lag chart and map,
+  the robustness checks and the superposed epochs; green is in neither end of the one diverging scale (`theme.DIVERGING`, red
+  higher, blue lower), which the r maps and the DLNM surface share (the surface's scale is now aligned with the r maps), with a
+  line that says which colour goes toward the adverse direction the study declared; the bars of a change before/after use the
+  scale's two ends, the descriptive marks neutral or response colours. The thermal-legacy panel keeps its own key, stated in its
+  caption. Units and words instead of column names (CO2, O2, the heatwave metrics with the catalogue's unit of the temperature,
+  the random forest's features; no "(1)" for a dimensionless unit). The DLNM slices are small multiples. The
+  previews of steps 1 and 2 are Plotly small multiples on their own scale (pH and salinity were drawn against 0). Legends sit
+  under the plot, long titles wrap. The colours of the series and the captions reach WCAG 3:1 and 4.5:1 against the page. The analyses,
+  robustness and step-1 source tables wrap their text.
+
 - **The other two workflows that publish artifacts after using the Copernicus secrets publish nothing they have not checked.** `verify_slice.yml` uploaded its
   artifact also when the credential check failed (and looked only at some file types), `download_sst_product.yml` uploaded without a
   check. One check, `scripts/publish_check.py` (every file's name and content, the credentials as they are and in their quoted and
@@ -41,6 +102,75 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Onboarding and tour of the generic app after the UX review of 27/12** (no number of any analysis changes; golden master
+  identical). The landing has one primary button, *Try it now: about 1 minute, no account*: the guided example on the copy of
+  the real environment off Livorno, with the test series already chosen in step 2; then *Use my own data* (the three steps with
+  a download, which needs an account) and a smaller button for the synthetic demo. *Take the guided example*, which led
+  someone without an account to the form of the credentials, is merged into *Try it now*; no way in without an account opens on
+  that form, and *Delete my data* after a demo goes back to the landing page. The hint of the guided example is drawn inside the step to do, just above the button it names (step 2 above the
+  choice when the test series is not chosen, and then it says what to do with the choice made; once all is done, above the
+  result of step 3), says what the analysis is doing while it runs, and moves with the steps in the same run (`tour.py`). The main button of each step is primary: *Download the sea-surface temperature*, *Generate the test
+  series*, *Check the file and build the study*, *Run the analysis*. The "How it works" drawing is narrow and stacked, its text
+  11 px or more in the width a 400 px screen leaves; a second drawing, across the page, shows the kind of chart step 3 gives,
+  labelled "Illustration — not a result", with no number. The glossary's definitions are tooltips on the headers of the result tables and on the panels'
+  metrics whose labels it explains (`glossary.LABEL_TERMS`; fixed text only, never the response's label; the lag of the
+  superposed epochs gets that analysis's definition, months from the heatwave's peak). The provenance table
+  of the Data section and the Granger table of the heatwave lags are drawn as tables that wrap. The map of step 1 opens on the
+  Ionian Sea at a regional zoom (on the pin once there is one), and with a pin it says to check that the pin is on the sea: a
+  point on land with no sea cell in its box is refused at the download.
+
+- **The demos, the test series and the CSV wizard (decisions B5a, B5b, B5c, E7 of the methodologist, all PROVISIONAL; generic app
+  and engine only, the golden master identical).** The test series of step 2 gets a choice of gaps (`known_truth.make_study(...,
+  gaps="like_monitoring" | "none")`, monitoring-like gaps by default, with the same trials either way; the choice is in
+  `response.manifest.json` as `missing.gaps`), with a help that lists the minimum unbroken run of each part from the module constants
+  (`mhw_analysis.min_ardl_months` is new for this), and it no longer declares Livorno's imputation: it behaves like an upload
+  (ADR-0013). In the demo on the real environment, the test series (never an uploaded file) gets a split date, 1 January of the year
+  nearest the middle of its period, computed and said "for illustration … not an event" in the study, step 2 and the results banner;
+  `run.json` writes `parameters.split_date` and `split_date_basis`. The `external` basis now reads "fixed without looking at them,
+  such as an event known beforehand". A forecast that is off only because the study does not ask for it says "Off: declare it in
+  Advanced options › Forecast (variables, horizon, scenarios)" on its card and in its section. The landing and step 1 promise
+  "every section that your data allow; for each section that is off, the results page says why". The CSV wizard preselects only the
+  answers the file settles beyond doubt (a single separator in the header; one decimal mark used by every decimal value, not when all
+  have three digits after it nor when it is the separator of the columns; exactly one date format that reads every date, which a
+  two-digit year never does), each with "detected from the file — check it", and shows the first 5 rows as they will be read
+  (`response_csv.preview_rows`, with the reader's reason for a cell or a row it refuses); the columns and the
+  specification's questions stay unanswered. PROVISIONAL amendment to ADR-0017, pending the owner's confirmation. The step-3 limit of
+  the p values gives the null rate measured nearer the run's `driver_diff_acf1` (6–8% at −0.17 on a Livorno-like series; 12–14% at
+  −0.37 on the demo temperature; both when the run does not say it or it is not a number), from one table (`step_run.NULL_RATES`). Demo outputs that change (seed 1, lag 3,
+  share 0.5): the decomposition, trend test and correlations of the response (now off with their reason: its longest run of measured
+  months is 13), so `timeseries_*`, `decomposition.csv`, `corr_pairs.csv`, `correlations_summary.json`, the dataset's `monthly.csv`
+  and manifest, `analyses.json`, `run.json`; the wording of `period_tests.json`; in the real-environment demo the before/after files
+  (new) and the per-period parts of the time series and correlations. `ccf.csv`, the verdict and every other file are byte-identical.
+  `docs/schema/study.schema.json` is re-exported for the new wording of the basis.
+
+- **The results come first in the generic app** (the UX review of 27/12 and its independent review; layout and flow only, no
+  number of an analysis changes). A step that is done folds into one line made from its values (site, years, series, heatwaves or
+  that their detection failed; the test series or the measured months), with its content under *Show details*; the line says how
+  many warnings the step holds and the step opens when it has one (baseline, later start, assumptions at the point, a series step 3
+  cannot test, values that look like codes for "missing"); the known issues of the real-data copy are marked on the line ("⚠ 3
+  known data issues") without opening the step, and the Data section of the results says them. The results open with *Results at a
+  glance*: one card per section with the analyses that ran and are off, the tests performed, and for each analysis what its own
+  panel counts, read from the panel's `glance()` so that card and panel agree (for the lag analysis, only the lags of the response;
+  for the heat dose, the windows where both tests agree; the exploratory annual analysis said so and counted only for the pair its
+  sentence speaks of; descriptive analyses and those with one test say why nothing is counted), with the first headline of the
+  section whole; an error of a panel stays on its card. In a section of several analyses each one folds under its name and what its
+  card says, the first open. Thermal dose and copper speciation have sections of their own ("Heat dose", "Chemistry"), also in the
+  advanced options. Each note an analysis writes now has a kind declared where it is written (`analyses.json` `note_kinds`; the
+  registry's `note_kind`): what the data did not allow, what the analysis assumes and what is exploratory are shown with the panel,
+  the provenance and the choice fixed in this version are under *Technical notes*; the table of all analyses keeps its note
+  column. The forecast that is off says how to turn it on. A demo is said once under the header and again above its results; the
+  real-data demo shows one line per series, its known issues under one warning-coloured label, the datasets, scripts and study file
+  under *Where the copy comes from*; the dataset manifest of the copy carries its credit. The copper speciation's assumption is said
+  in its panel, no longer at step 1. The page names no internal document. While the analysis runs the page lists its steps; when it
+  ends the page goes to the result (where the installed Streamlit allows the script). *Download all results (ZIP)*, built when
+  pressed and named after the study and the day (run and study folders, the session path hidden, nothing named like a
+  credential); *Delete my data* asks first.
+- M1.9, family F3 (ADR-0025, PROVISIONAL, the methodologist's decision of 27/12): in the generic engine the change point of the
+  annual heatwave series is significant when its Bonferroni p over the two metrics is below the study's α (`p_bonferroni < alpha`),
+  no longer when the raw bootstrap p is. The file says it (`correction`: "Bonferroni over the 2 metrics"); the raw p stays in the
+  file and in the sentence, which now gives both and whether the corrected one is below α. The chart, the table of test values and
+  the distance between the breaks of the regime-shift panel follow the flag as before. The engine still declares 2 tests; the two
+  metrics stay side by side, neither primary. Livorno's pipeline (`run()`) writes no flag and is unchanged (golden master).
 - **Which analyses enter the generic engine** (milestone M1, ADR-0023, decision of the project owner): only those that do not depend on
   the Livorno case; acceptance criterion 1 and the row of M1.9 are rewritten. Documents only: no code and no number changes.
 - **The verification of the monthly variables reads in two intervals** (milestone M1.8, ADR-0021). `scripts/verify_download.py` compares
@@ -55,6 +185,244 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The case's pipeline and the generic engine compared on the frozen fixture** (M1.9, step L1).
+  `tests/test_livorno_engine_equivalence.py` runs on `tests/fixtures/paper_mpb_2026/data` and compares two runs:
+  - the pipeline, through the golden master's session fixture, so a full suite runs it once;
+  - `ccsu-run-study` on Livorno's engine study, through `livorno_engine_run`, a session fixture now shared with
+    `tests/test_livorno_engine_study.py`.
+
+  The engine's files are compared with the pipeline's twice: with the pipeline as it runs now, and with its files frozen by the
+  golden master. The frozen copy also catches a change to a function both share, which would move both runs together. Equality,
+  through a map of keys and columns, is asserted only where the A/B comparison of 30/12 measured it:
+  - `changepoint`: the monthly series and the sequence of the trials;
+  - `negative_control`: trend, contrast at the split date, QLR at both trims, outlier check;
+  - the Pettitt break of the response and its p;
+  - `period_split` for the response, monthly and per trial;
+  - the trend of the decomposition of the response, O2, pH, salinity and CO2: over the whole period on the months up to seven
+    before the CO2 gap, and over the period before the split date;
+  - the stationarity of O2, pH and salinity. The pipeline tests one month more, so the files are not compared value by value;
+    instead the same function on the same series reproduces both files, the engine's up to its last month.
+
+  Tolerance: rtol 1e-9 against the pipeline run in the same process; against the frozen files, the golden master's tier of each
+  file. There is no absolute tolerance, because the p values of the response are below 1e-20. The differences of method or data
+  are listed in the test with their causes and are not asserted, so no number of either side is pinned there. Marked `golden`,
+  because it reruns the pipeline. No code of the package, no data and no result changes.
+- **Livorno as a study of the generic engine, in parallel with its pipeline** (M1.9, step L0 of the plan for moving the case into
+  the engine). `examples/livorno_paracentrotus/study_engine.yaml` (format 2, id `livorno-paracentrotus-engine`) declares what the
+  case's pipeline does today, as far as format 2 can: baseline 2003–2012, the response, split date and imputation of `study.yaml`,
+  the five monthly variables, and the pipeline's parameters. `assay_water` is not declared (it waits for the co-authors), and neither
+  is the forecast. A test keeps the parameters the pipeline holds as module constants equal to those declared. The choices of the
+  pipeline that the format or the engine cannot express are listed in its header, from the A/B comparison of the pipeline with the
+  engine of 30/12 (a measurement kept outside the repository). `study.yaml` (format 1) stays: the pipeline reads it.
+  `scripts/prepare_livorno_engine_inputs.py --data <folder> --out <folder>` writes the inputs of `ccsu-run-study` from a data folder
+  of the repository: the trials of `ec50_raw.csv` by date and then ID, the daily SST, and one file per monthly variable of
+  `env_copernicus.csv`. The values are copied unchanged. The script refuses to write into the data folder or into a folder that
+  is not empty, so it never overwrites `data/` or the fixture.
+  `tests/test_livorno_engine_study.py` runs the command on the frozen fixture in a temporary folder, with R switched off. It checks
+  `analyses.json`: fourteen analyses run, and copper speciation, forecast and DLNM are not applicable, each with its reason. It also
+  checks that the parts needing a continuous response (Granger and ARDL on the response, cross mapping, wavelet, early-warning
+  signals, stationarity of the response) are off because the longest run of measured months is 10. The pipeline, `data/`,
+  `results/` and the golden master are untouched: no Livorno number changes, and no results folder is committed.
+- **The heatwave year of the engine** (decided by the methodologist on 26/12, PROVISIONAL; ADR-0026). The annual analyses of the
+  generic engine (`mhw_lag_annual`, `mhw_annual_changepoint`, the annual heatwave series and the yearly means of the variables in
+  `regime_shift`, the yearly charts of the heatwave panel, the distinct years above the threshold of the thermal dose) count a year
+  from January, unless the single warmest month of the baseline's monthly climatology falls in November to April: then from July,
+  so that a summer across the turn of the year is not split; a declared warm season does not move it. The seasonal null of the
+  superposed epoch analysis moves the events of one heatwave year together (re-checked on simulation by the methodologist, not
+  re-calibrated). An event counts in the year of its start
+  day; a year is complete when the daily SST covers its twelve months; a year is named by the year it starts in, written
+  "2004–05" when it does not start in January. The new optional field `analysis.annual.year_start_month` (1–12; in the app, the
+  advanced option "First month of the year of the yearly analyses") overrides the rule; `analysis.annual.years` names heatwave years (schema regenerated). The outputs write `year_start_month` and
+  `year_start_basis` (`run.json` under `parameters.heatwave_year`), and a run whose year does not start in January says it in its
+  notes. The seasons of the engine's mixed-effects model are named by their months (Dec–Feb, Mar–May, Jun–Aug, Sep–Nov): the
+  model is fitted on the same codes as before and only the names written change. The registry notes say the rule; the step-1
+  warning for the southern hemisphere names only the annual analyses. `mhw_detection.to_annual`, the dataset's `mhw_annual.csv`,
+  Livorno's season names and formula do not change; a northern or Mediterranean study gets the same numbers as before (every CSV
+  byte for byte, every JSON but the added fields and the season names, on four synthetic studies). No Livorno number changes.
+- M1.9, family F1 (ADR-0025, PROVISIONAL, the methodologist's decision of 26/12): the reading mark "probable echo of lag k" on the
+  first-difference lagged correlation of the generic engine. A first difference spreads one real lag onto its neighbours with the
+  opposite sign; among the lags that pass the correction at the study's α, ordered by decreasing |r|, a lag whose partial Spearman
+  correlation given the lags already kept has p ≥ α is marked as an echo of the nearest kept lag (`mhw_analysis.echo_marks`). It is
+  not a test and changes no p, no corrected p, no count and no verdict criterion. New columns `echo_of`, `echo_check` (kept, echo, or not checked when the partial cannot be computed: neither kept nor echo, and it conditions no later lag), `partial_r`, `partial_p`,
+  `partial_n` in `ccf.csv` and in the engine's `ccf_results_diff.csv` (per variable, on the correction within the variable); `alpha`,
+  `echo_rule` and `driver_diff_acf1` in the parameters of `run.json`, `echo_rule` and `driver_diff_acf1` in
+  `mhw_analysis_summary.json`. Step 3 lists the kept lags and names the echoes, draws them apart in the chart ("≈", its own legend
+  entry, the echoed lag in the hover), the known-truth verdict lists them apart, the panel of the heatwave lags carries the same
+  mark, and both say the limit with the autocorrelation the run measured. In the demo (test series seed 1, lag 3) lags 2, 4 and 5
+  are marked as echoes of lag 3. Livorno's pipeline does not compute the mark: its files are unchanged (golden master).
+- M1.9, the study's α in step 3 (ADR-0025, PROVISIONAL): the result box, the chart and the known-truth verdict use `analysis.alpha`
+  as the run wrote it (`parameters.alpha`; 0.05 for a run without it) in place of a fixed 0.05; `known_truth.verify` writes the α it
+  judged with. The stationarity tests keep the conventional 0.05, and their panel says why; the help of the significance level
+  in the Advanced options (#105) says so.
+- App (M1.9, ADR-0025, PROVISIONAL): **"Try it with real environmental data (Livorno, Copernicus Marine, no account)"**, a second
+  demo next to the synthetic one (now "Try it with synthetic data (no account)"), on the landing page and in step 1 before a
+  download. Step 1 is filled with no download and no credentials from a copy of the real environment of the Livorno site shipped
+  with the package (`example_data/livorno_environment/`: `data/sst_daily.csv` and `data/env_copernicus.csv` byte for byte at commit
+  `32ccaa2`, made by `scripts/copy_demo_environment.py`; the app never reads `data/`). `provenance.json` records the site and
+  baseline of the case's study file, the repository, and for each file its commit, scripts, sha256, period and the datasets each
+  series may come from (multiyear, and the analysis-forecast fallback read from the scripts). The known issues (#85 from 2023-06,
+  #84 from 2026-02, #41) and the months known to come from the analysis-forecast product live there too, each tied to the sha256 of
+  the file it was checked against: the copy script keeps them only while that file is unchanged. They are shown, linked to the
+  issues and in words, in step 1, in the Data section of the results (built from the run's manifests), in every manifest and in
+  the study's description, with the CMEMS credit ("Generated using E.U. Copernicus Marine Service Information") and the page of
+  each product. The response stays the user's (their file, with a guard that it must be of that site, or the test series on this
+  real temperature); the real response of the case is not shipped. No Livorno number, `results/`, `data/` or `examples/` file
+  changes.
+- App, step 2 (M1.9, ADR-0025, PROVISIONAL): **Advanced options**, folded away under "Advanced options — defaults are fine for most
+  studies", in tabs named after the sections of the results page, so every study field the sixteen analyses read can be set in the app:
+  significance level, longest lag, seed, decomposition, the F1 lags (ARDL, warm season, cross mapping, wavelet band and surrogates,
+  machine-learning repeats), the superposed epochs and the yearly analyses, the DLNM, the split date and how it was chosen, the
+  negative-control columns with their name and unit and the trims of their break test, the smoothing of the response before the
+  correlations, the change-point bootstrap and the order of ties, the thermal dose (threshold from the MMM with an offset, or declared
+  with its source; windows, coverage, sensitivity), the contaminant and the water of the assays, and the forecast (off unless asked
+  for: variables, training start, horizon, up to three scenarios). Defaults and ranges are read from the specification's models,
+  only the values that differ are written to `study.yaml` (a study built with the defaults is the one step 2 always wrote), the
+  specification's errors are shown under their option and stop the build, the options of an analysis that is off for the study are
+  greyed out with the reason and not written, and the values come back when the step is drawn again (from the session, or from the
+  `study.yaml` of the session). They apply to the test series too. The forecast card of the landing page says where to ask for it.
+  After the independent review: the help of the significance level names the parts that stay at 0.05 (step 3's first result, the
+  test-series verdict, stationarity); typed numbers must be finite and written plainly, a single number takes a decimal point; an
+  error opens the box and is named "Section › option" at its top; the copper group lists every condition of MILESTONE-M1 §6 and the
+  ones the answers miss; the control columns stay (greyed out) while their option is off; a longest lag below the known lag of the
+  test series is warned. The control-columns question is reopened provisionally, pending the owner (M1.15, ADR-0017, ADR-0025).
+  In the demo the options start from the demo's split date, and what the user sets is applied over the demo's marks; the
+  copper group says what the speciation assumes with the note of ADR-0026 (`analyses.CU_ALKALINITY_NOTE`).
+  The methodologist's decisions of 26/12 (PROVISIONAL, ADR-0025): the help of the control columns says what they are and are not
+  and the minimum of the analysis (`negative_control.MIN_TRIALS`), the page says how the control value is made, and a chosen column
+  that is not numeric is refused under the option (`response_csv.column_problem`); the help of the significance level says that it
+  sets the corrections and why stationarity stays at 0.05 (the KPSS p is tabulated only between 0.01 and 0.10); where `Rscript`
+  is not on the server the DLNM options are off with the reason.
+  No change to the engine or to any number.
+- M1.9, the experience of use (ADR-0025, PROVISIONAL): "Try it — no account needed", a demo of the generic app. A button on the
+  landing page (and one in step 1, also on a server that cannot download) fills step 1 with a SYNTHETIC environment generated at run
+  time by `demo.py` for a fictitious site at placeholder coordinates (a real point of open sea, whose data these are not; daily sea-surface temperature 1991–2025 and monthly pH, salinity, oxygen and CO₂, from one
+  generator seeded with `demo.DEMO_SEED`), with no download, no credentials and no file committed; the guided example starts with it.
+  Step 2 offers the test series of known lag only, and its study says that the environment is synthetic and declares a split date
+  (so the before/after analyses run). Every step, the results and the provenance table say that the data are synthetic; the manifests
+  of the series carry `synthetic` with the generator and its seed and a `product` of kind `synthetic`, and the run copies them into
+  `run.json`; the sentences about the grid cells are not said for synthetic data. The demo's step 3 (all
+  sixteen analyses but copper, negative control and forecast) takes about 40 seconds on the development machine. No analysis, number, golden-master file or credentials handling changes.
+- The world ocean (ADR-0026): every variable of the catalogue keeps its Mediterranean product first, unchanged, and gains a
+  global Copernicus Marine product for every other point: OSTIA reprocessed SST (0.05°, from 1981-10, kelvin converted to °C by
+  the named `KELVIN_TO_CELSIUS`), the global physics reanalysis (1/12°, from 1993) for the 0-10 m temperature and the salinity,
+  the global biogeochemistry hindcast (0.25°, from 1993) for pH, oxygen and CO2 (the same Pa to µatm conversion). One function,
+  `catalog.source_for`, chooses the product of a point (the Black Sea, the Sea of Marmara and the Bay of Biscay, inside the
+  Mediterranean box, take the global one; provisional). The download uses it and its manifest names the product, its grid and
+  its first day; the results page shows them; a format-2 study may record the dataset of each series (`environment[].dataset`,
+  checked against the catalogue's choice; schema regenerated). Step 1: a world map with the Mediterranean box and the excluded
+  seas, one sentence per variable for the chosen point (product, grid, depth, first day), the baseline checked against the
+  first day of that point's temperature product, a monthly product that starts after the baseline said, and what the analyses
+  assume that does not hold there (Mediterranean alkalinity, northern-hemisphere seasons). `scripts/verify_download.py`: the
+  Black Sea, the Atlantic off Lisbon and the Pacific off Monterey from the global products (and the monthly variables at the
+  Atlantic point with the third argument); the refusal of a point inside the box with no sea is now checked at an inland
+  point of Anatolia. No Livorno number changes.
+  After the review of the pull request: every product says whether it is a model or a satellite analysis and what its value is
+  (`kind`, `description`: OSTIA is the foundation temperature, with no daily warming and no depth), in step 1, in the manifest,
+  in `run.json` and on the results page; the manifest records the grid cells actually used, their distance from the site and how
+  many lie outside the box (`cells.used`, `cells.outside_box`; `cells.in_box` becomes `cells.returned`), and step 1 says them
+  after the download (on the 0.25° grid the one cell used can lie outside the 0.1° box); step 1 shows the sources of a point as a
+  table in words with the period from first to last day, says that the near-real-time continuation is not used, keeps the ids in
+  an expander, centres the map on the point and proposes the baseline from that point's temperature product; the calendar-year
+  analyses (`mhw_lag_annual`, `mhw_annual_changepoint`) and the season names of the mixed-effects model are said for a site in the
+  southern hemisphere; the Bay of Biscay box reaches 0° (the Gironde); the real client describes each dataset of the catalogue
+  once for all its variables; `scripts/verify_download.py` applies the whole conversion (factor and offset) to its two grid means.
+  Decided by the methodologist on 26/12 (PROVISIONAL): the box around a site is at least half the product's grid step wide on each
+  side (`grid_step_deg` per source; on the 0.25° global biogeochemistry ±0.125001° instead of ±0.1°, so that it holds the nearest
+  cell; every Mediterranean request unchanged), recorded in the manifest (`box_half_width_deg`, `box_reason`) and said in step 1;
+  the limits of step 3 and the provenance caption take the grid from the manifests instead of "about 4 km"; the copper speciation
+  runs anywhere under the conditions of MILESTONE-M1 §6, and its note says the Mediterranean alkalinity ratio, how little the
+  correction depends on it (measured by a test) and that copper bound to organic matter is not modelled.
+- Engine, family F1 (M1.9, ADR-0025, PROVISIONAL): `mhw_analysis` and `mhw_robustness` run in `ccsu-run-study`. The monthly peak
+  heatwave intensity against every variable (the monthly temperature left out: it is the SST the heatwaves come from) and the
+  response, lags 0..`analysis.max_lag_months`: correlation on levels (descriptive) and on month-to-month changes (response pairs only
+  between consecutive measured months, BH within each variable and over all the tests together), Granger and ARDL on the longest run
+  of consecutive months (nothing filled, nothing put side by side), the ARIMA pre-whitening not performed with its reason; both
+  summaries count declared, performed and not performed tests with the reasons, at `analysis.alpha`. The robustness battery: severe
+  events only (off below 3 Severe/Extreme events in 3 months; a lag tested only with 10 pairs where the severe value changes), the warm-season temperature (the
+  three warmest months of the baseline climatology unless declared), machine learning, cross mapping and wavelet coherence, each off
+  with its reason when the data cannot carry it. New optional study fields `analysis.mhw_lags` (ARDL response lags, warm season, CCM
+  embedding, wavelet band and surrogates, permutation repeats). Two panels under "Heatwaves and response" with every chart of the
+  case's lag tab (lag profile, lag map, Granger map, ARDL, the five checks) and sentences from the values. Livorno's numbers unchanged
+  (the pipeline calls the same functions with its values).
+- M1.9, the experience of use (ADR-0025): a landing page for the generic app (the question, an illustration of environment → delay →
+  response drawn as SVG in code, the three steps, what you need, what you get with the sections of the results, the limits), a guided
+  example that opens the own-data way with a hint for the next thing to do at every step (a download with Copernicus credentials is
+  still needed in step 1), a glossary of the words of the results (on the landing page and on the results page), the progress across
+  the three steps, the step titles and the chart of the lagged correlation in the theme's style (the lags that pass the correction in
+  colour and with a tick, the adverse direction on the axis, the known lag of a test series as a dashed line). The cards of the
+  sections of the results come from the registry: a section appears when an analysis of it runs in the command. The glossary says
+  which words belong to an analysis this version does not run yet. No analysis, number or credentials handling changes.
+- Family F6 of the engine (M1.9, ADR-0025, PROVISIONAL): `forecast` and `dlnm` run in `ccsu-run-study`, each with its panel
+  ("Forecast", "Heatwaves and response"). The forecast is off unless the study declares `analysis.forecast` (exogenous variables,
+  horizon, scenarios as change per decade from the recent monthly climatology, with their source); persistence and trend continuation
+  are always added, the model is a constant, two annual harmonics and AR(1) errors on the measured months only, with intervals that
+  include the uncertainty of its parameters and a rolling-origin skill against the monthly means (an upper bound); it is a
+  projection under the scenarios, not a prediction. The DLNM runs `r/dlnm_study.R` (shipped in the package) on the study's own
+  files: cross-basis 3×3 by default (`analysis.dlnm`, 9 columns), a missing heatwave month stays missing, measured months only, one
+  likelihood-ratio test with its p from circular time shifts of the exposure (`analysis.dlnm.surrogates`, seed `analysis.seed`); off
+  with its reason when R or the packages `dlnm`/`mgcv` are missing or the data are short. The app's analysis process gets the R
+  libraries of the app and one thread for the numerical libraries. Livorno's forecast and R script are unchanged.
+- M1.9, family F5 (dose and chemistry, ADR-0025, PROVISIONAL choices): `thermal_legacy` and `cu_speciation` run in the engine of
+  `ccsu-run-study`, each with its panel under "Regime shift" (the charts of the case's dashboard: per-window table and bars with both
+  tests, detrended scatter, dose series with the response, threshold sensitivity; the four numbers of the decomposition, measured and
+  corrected series, attribution of the decline, free copper from the pH). The thermal dose's threshold is declared in the study
+  (`analysis.thermal_dose`), by default the site's maximum of the monthly climatology of the baseline (MMM); windows in whole years; a
+  dose is missing when the daily SST does not cover its window; both tests allow for autocorrelation (rank p from the effective number
+  of pairs, partial coefficient with AR(1) errors, measured on an autocorrelated null at 5.8% and 7.3% for a nominal 5%); the sign
+  follows the adverse direction, and a window significant the other way round is said as such. The speciation runs only with copper,
+  a lower value worse, a recognised concentration unit, assays in natural seawater of the site (new field `responses[].assay_water`,
+  not declared for Livorno) and temperature and salinity inside the range of the carbonate constants; it always reports the chemistry
+  and the corrected series, and the share of the decline only when the response falls after the split date. Livorno's functions are
+  shared and its numbers do not change (byte-identical outputs on the frozen fixture, golden master).
+- The engine runs the family F4, events and years (M1.9, ADR-0025, choices PROVISIONAL): `mhw_lag_extra` (superposed epoch analysis
+  around the heatwave peaks, matched to the calendar month, against a null of the same calendar months in a nearby year, one shift per
+  peak year within ±5 years and balanced around it, its size measured on simulations without effect; lags corrected with
+  Benjamini-Hochberg; mixed-effects model of the months after each event, intensity centred at the events' median and months at the
+  first month after, three tested terms with Bonferroni, predicted curves at the 10th/50th/90th percentile of the events' intensity
+  averaged over the seasons, measurements shared by events counted, no coefficient when the fit does not converge or the variance
+  between events is zero, with one fixed reason on every machine) and `mhw_lag_annual` (annual metrics of the complete years against the annual response of the years with enough
+  measured months, lags 0..k years by the year, the strongest cell searched only in the study's adverse direction, said when there is
+  none). New optional fields `analysis.sea` (`lags_before_months` 6, `bootstrap` 999) and `analysis.annual` (`years`,
+  `min_response_months` 6, `max_lag_years` 3). Panels in "Heatwaves and response" with the charts of the case's dashboard (composite
+  with the chance band, predicted curves by intensity, grid of detrended correlations, the strongest pair year by year and without
+  trend). The significance level is `analysis.alpha`. Livorno's numbers do not change (golden master).
+- The engine runs the descriptive monthly series (M1.9, family F2, choices PROVISIONAL in ADR-0025): `timeseries` (seasonal
+  decomposition with the model the study declares, additive by default, each series on its longest run of consecutive months; trend
+  as Sen's slope with the Mann-Kendall test modified for autocorrelation, on measured months, Benjamini-Hochberg over the series; PCA
+  anomaly with blocks of 12 complete months, from 120), `correlations` (Spearman between trend components, all / before / after, p from
+  the effective number of pairs, descriptive) and `period_split` (Mann-Whitney before/after on each series' own months and on the
+  individual determinations, change toward the adverse direction, the basis of the split date said). Panels for the sections «Time
+  series», «Before / after» and «Correlations» with every chart of the case's tabs, drawn from the files. New study fields:
+  `analysis.alpha`, `analysis.decomposition`, `analysis.correlations.response_presmoothing_months`, `responses[].split_date_basis`.
+  Livorno's `run()` calls the same functions with its own values (golden master unchanged).
+- The engine of `ccsu-run-study` runs the analyses of the pipeline on a study's own dataset (M1.9, ADR-0025): `study_frames.py` gives
+  them the columns of Livorno's loader from the dataset (the response filled only as declared, the heatwave metrics of a month without
+  temperature missing), each analysis is a `run_in_study` listed in `run_study.RUNNERS`, with its own progress step, and a failure is
+  written as `failed` next to it while the others go on. First analysis in: the stationarity tests (a constant series is said, not
+  tested). Shared rules: adverse sign, longest run of consecutive real months, complete years with 0 for a quiet one, minimum detectable
+  r, one seed (`analysis.seed`). The results page has sections like the dashboard of the case (data, heatwaves, stationarity, …), one
+  panel per analysis (`panels/`), charts in one style. Livorno's pipeline and numbers are unchanged.
+- **The change points in the engine** (M1.9, family F3, ADR-0025, choices PROVISIONAL): `changepoint` (QLR with AR(1) on the
+  response's real months, and on the individual determinations ordered on date then line of the file), `regime_shift` (Pettitt,
+  descriptive, on the response, on three annual heatwave series over the complete years and on the yearly mean of each variable the
+  study lists, with Benjamini-Hochberg in the file; PC1 of the variables present, oriented by time and with no "stress" sign;
+  early-warning signals on the longest run of consecutive real months, detrended with the kernel of R's `ksmooth` as in Dakos et al.,
+  with AR(1) surrogates), `mhw_annual_changepoint` (one range: the complete years, a quiet year 0, within `analysis.annual.years`
+  when the study declares it) and `negative_control` (any number
+  of control columns, contrast only at a declared split date and with its `split_date_basis`, replicate check only with three columns
+  or more, a p that cannot be computed written as null and said). Significance at `analysis.alpha`. New study fields:
+  `analysis.breaks.bootstrap` (999), `analysis.breaks.negative_control_qlr_trims` ([0.15]), `responses[].source.tie_order`,
+  `control_label`, `control_unit`. Panels in "Regime shift", "Marine heatwaves" and "Before / after", with the charts of the case's
+  regime-shift tab; a break is shown as a number or a line only when a test that allows for autocorrelation finds it significant, and
+  the years between the breaks come from the two QLR tests. Livorno's numbers are unchanged (golden master).
+- **The site of a new study chosen on a map** (milestone M1.14, decision of the project owner on the two new dependencies). Step 1 of
+  the user's own data shows a map (`folium` and `streamlit-folium`, in place of the preview with `st.map`): a click writes its latitude
+  and longitude, to four decimals, into the two coordinate fields, which stay so the user can correct them. The map shows the domain of
+  the product (the catalogue's box), the chosen point and the box of `BBOX_DELTA` degrees whose sea cells are averaged. A point
+  outside the product is refused by the same validation as a typed one; the click does not start the download, panning and zooming do
+  not rerun the page, and the map's state holds only the last click, never the credentials. No number changes. The two libraries need Python
+  3.11 or later, so `requires-python` goes from 3.10 to 3.11 (CI, jobs and both apps already run 3.11 or 3.12); `requirements-lock.txt`,
+  the frozen environment of v1.5.0, is not changed and gets them at the next release.
 - **The temperature of 0-10 m as a catalogue variable of its own, and Livorno's temperature covariate declared** (milestone M1.8,
   ADR-0022). `temperature_monthly` is what `scripts/fetch_copernicus.py` downloads for Livorno, in its own column
   (`Temperature_0_10m`) next to the daily SST, which stays as it is for the heatwaves; it can be downloaded from step 1 and is kept in

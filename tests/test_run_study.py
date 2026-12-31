@@ -99,9 +99,12 @@ def _run(study, **kw):
 def test_runs_from_the_study_and_the_inputs_to_results_and_provenance(study):
     code, out = _run(study)
     assert code == 0
-    assert sorted(p.name for p in out.iterdir()) == ["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json"]
+    ran = {f for s in json.loads((out / "analyses.json").read_text())["analyses"] if s["status"] == "runs" for f in s.get("files", [])}
+    assert "stationarity_results.json" in ran
+    assert sorted(p.name for p in out.iterdir()) == sorted(["analyses.json", "ccf.csv", "dataset", "progress.json", "run.json", *ran])
     ccf = pd.read_csv(out / "ccf.csv")
-    assert list(ccf.columns) == ["driver", "response", "lag", "n", "spearman_r", "p_value", "p_bh", "r_toward_adverse"]
+    assert list(ccf.columns) == ["driver", "response", "lag", "n", "spearman_r", "p_value", "p_bh", "r_toward_adverse",
+                                 "echo_of", "echo_check", "partial_r", "partial_p", "partial_n"]       # the reading mark of the echoes (ADR-0025)
     assert ccf["lag"].tolist() == list(range(13))
     assert (ccf["driver"] == "SST anomaly").all() and (ccf["response"] == "Fertility").all()
 
@@ -246,10 +249,23 @@ def test_progress_is_readable_at_every_step(study):
     spec, inputs, out = study
     run_study.run_study(spec, inputs, out, now=CLOCK, on_step=lambda name: seen.append((name, json.loads((out / "progress.json").read_text()))))
     names = [n for n, _ in seen]
-    assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", "write_results"]
+    # every analysis the registry allows on this machine and the command has a runner for has its step, whether it ran or its own
+    # check on the data turned it off (the DLNM, where R is here)
+    from climate_change_on_sea_urchins import analyses
+    from climate_change_on_sea_urchins.study_spec import load_study
+    ran = [run_study.ANALYSIS_STEP + s["id"] for s in analyses.evaluate_study(load_study(spec), r_available=run_study._r_available())
+           if s["id"] in run_study.RUNNERS and s["status"] == "runs"]
+    assert ran, "no analysis of the engine ran: the test would not see their steps"
+    # a step for every analysis the command started; one may end off for this study's data (its own check), never pending
+    started = [n for n in names if n.startswith(run_study.ANALYSIS_STEP)]
+    assert names == ["load_study", "read_response", "read_sst", "build_dataset", "correlate", *started, "write_results"]
+    assert set(ran) <= set(started)
+    status = {s["id"]: s["status"] for s in json.loads((out / "analyses.json").read_text())["analyses"]}
+    assert all(status[n[len(run_study.ANALYSIS_STEP):]] in ("runs", "not_applicable") for n in started)
     assert all(p["status"] == "running" and p["step"] == n for n, p in seen)
     final = json.loads((out / "progress.json").read_text())
-    assert final["status"] == "done" and [s["status"] for s in final["steps"]] == ["done"] * 6
+    assert final["status"] == "done" and [s["name"] for s in final["steps"]] == names
+    assert [s["status"] for s in final["steps"]] == ["done"] * len(names)
 
 
 def test_a_failure_is_written_with_its_reason_and_no_results(tmp_path):
@@ -326,7 +342,8 @@ FORBIDDEN_ATTRS = {"DATA", "RESULTS", "SPLIT_DATE", "SPLIT_YEAR", "WINDOWS", "RO
                    "RESPONSE_SPEC", "STUDY_ID", "SITE_LAT", "SITE_LON", "SITE_NAME", "BBOX_DELTA"}
 FORBIDDEN_NAMES = FORBIDDEN_ATTRS | {"CLIM_START", "CLIM_END", "config", "load_data", "load_sst_daily", "load_ec50_raw", "load_ec50_monthly",
                                      "load_mhw_annual", "default_results_dir", "default_response_spec", "results_dir", "provenance",
-                                     "selected_study_path", "load_selected_study"}
+                                     "selected_study_path", "load_selected_study",
+                                     "ENV_COLS", "ALL_COLS", "MHW_COLS"}       # Livorno's five variables and two metrics
 
 
 def _modules():
@@ -353,6 +370,24 @@ def _reachable(entry=("run_study", "run_study")):
                     elif n.module in mods:
                         names[a.asname or a.name] = ("func", n.module, a.name)
         imports[m] = names
+    # module-level assignments whose value names functions of sibling modules (a dict of runners): every function they name
+    module_level = {}
+    for m, t in mods.items():
+        for node in t.body:
+            target = node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else \
+                node.target if isinstance(node, ast.AnnAssign) and node.value is not None else None
+            if not isinstance(target, ast.Name):
+                continue
+            refs = []
+            for x in ast.walk(node.value):
+                if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and imports[m].get(x.value.id, ("",))[0] == "module":
+                    refs.append((imports[m][x.value.id][1], x.attr))
+                elif isinstance(x, ast.Name) and imports[m].get(x.id, ("",))[0] == "func":
+                    refs.append(imports[m][x.id][1:])          # a function imported by name (`from .x import f as g`)
+                elif isinstance(x, ast.Name) and x.id in funcs[m]:
+                    refs.append((m, x.id))
+            if refs:
+                module_level.setdefault(m, {})[target.id] = refs
     seen, stack = set(), [entry]
     while stack:
         m, f = stack.pop()
@@ -369,15 +404,23 @@ def _reachable(entry=("run_study", "run_study")):
                     imp = imports[m].get(fn.value.id)
                     if imp and imp[0] == "module":
                         stack.append((imp[1], fn.attr))
+            elif isinstance(n, ast.Name) and n.id in module_level.get(m, ()):
+                stack.extend(module_level[m][n.id])     # a module-level table of functions (run_study.RUNNERS) is followed too
     return seen, funcs
 
 
 def test_the_chain_is_found():
     seen, _ = _reachable()
     for needed in [("run_study", "run_study"), ("dataset_builder", "build_dataset"), ("response_csv", "read_response"),
-                   ("mhw_hobday", "detect_events"), ("mhw_detection", "to_monthly"), ("analyses", "evaluate_study"), ("analyses", "evaluate"), ("mhw_analysis", "ccf_at_lags"), ("common", "aggregate_period"),
+                   ("mhw_hobday", "detect_events"), ("mhw_detection", "to_monthly"), ("analyses", "evaluate_study"), ("analyses", "evaluate"), ("mhw_analysis", "ccf_at_lags"), ("stationarity", "run_in_study"), ("stationarity", "test_series"), ("study_frames", "frames_from_dataset"), ("common", "aggregate_period"),
                    ("common", "impute_series")]:
         assert needed in seen, f"{needed} is not reached from run_study.run_study: the guard would look at nothing"
+
+
+def test_every_runner_of_the_command_is_on_the_path_the_guard_looks_at():
+    seen, _ = _reachable()
+    for analysis_id, fn in run_study.RUNNERS.items():
+        assert (fn.__module__.rsplit(".", 1)[1], fn.__name__) in seen, f"the runner of {analysis_id} is not followed by the guard"
 
 
 def test_nothing_on_the_path_reads_the_loaded_studys_state():
@@ -426,7 +469,11 @@ def test_the_same_results_whichever_study_the_process_has_loaded(tmp_path):
     loaded_a = _in_subprocess(spec, tmp_path / "inputs", tmp_path / "out_a", None)
     loaded_b = _in_subprocess(spec, tmp_path / "inputs", tmp_path / "out_b", _other_format_1_study(tmp_path))
     assert (loaded_a, loaded_b) == ("livorno-paracentrotus", "another-format-1")      # the premise: two different loaded studies
-    for name in ["ccf.csv", "analyses.json", "dataset/monthly.csv", "dataset/mhw_events.csv", "dataset/mhw_monthly.csv", "dataset/mhw_annual.csv"]:
+    ran = [f for s in json.loads((tmp_path / "out_a" / "analyses.json").read_text())["analyses"] if s["status"] == "runs"
+           for f in s.get("files", [])]
+    assert ran, "no file of an analysis of the engine: the comparison would not look at them"
+    for name in ["ccf.csv", "analyses.json", "dataset/monthly.csv", "dataset/mhw_events.csv", "dataset/mhw_monthly.csv",
+                 "dataset/mhw_annual.csv", "dataset/daily.csv", *ran]:
         assert (tmp_path / "out_a" / name).read_bytes() == (tmp_path / "out_b" / name).read_bytes(), name
     a, b = (json.loads((tmp_path / f"out_{x}" / "run.json").read_text()) for x in "ab")
     for r in (a, b):
@@ -450,12 +497,14 @@ def test_a_run_writes_the_state_of_every_analysis_for_the_study(tmp_path, monkey
     assert list(states) == [a.id for a in analyses.ANALYSES]
     assert states["ccf_sst_anomaly"]["status"] == "runs" and states["ccf_sst_anomaly"]["reasons"] == []
     # this study lists only the daily SST, has individual determinations, no controls, no split date, no contaminant
-    for off in ("cu_speciation", "forecast", "timeseries", "negative_control", "period_split", "dlnm"):
+    for off in ("cu_speciation", "forecast", "negative_control", "period_split", "dlnm"):
         assert states[off]["status"] == "not_applicable" and states[off]["reasons"], off
     assert any("pH" in r for r in states["cu_speciation"]["reasons"]) and any("copper" in r for r in states["cu_speciation"]["reasons"])
     assert any("Rscript" in r for r in states["dlnm"]["reasons"])
-    assert states["thermal_legacy"]["status"] == "pending" and states["mhw_lag_annual"]["status"] == "pending"
-    assert states["changepoint"]["status"] == "pending"            # individual determinations are there
+    assert states["thermal_legacy"]["status"] in ("runs", "not_applicable")
+    # run by the command, and off for this study's data (six years, no heatwave): its own check, with the reason
+    assert states["mhw_lag_annual"]["status"] == "not_applicable" and states["mhw_lag_annual"]["reasons"]
+    assert states["changepoint"]["status"] == "runs"               # in the command (M1.9): its monthly test needs the response only
 
 
 def test_no_file_of_an_analysis_that_is_not_run_is_written(tmp_path):
@@ -488,14 +537,36 @@ def test_a_failed_run_drops_the_analyses_of_the_previous_one(tmp_path):
     assert not (out / "analyses.json").exists()
 
 
-def test_r_is_available_when_rscript_is_found_and_not_otherwise(monkeypatch):
-    monkeypatch.setattr(run_study.shutil, "which", lambda name: None)
-    assert run_study._r_available() is False
-    monkeypatch.setattr(run_study.shutil, "which", lambda name: "/usr/bin/Rscript" if name == "Rscript" else None)
+def test_r_is_available_when_rscript_is_found_and_loads_the_packages_and_not_otherwise(monkeypatch):
+    from climate_change_on_sea_urchins import dlnm
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, loads)
+    monkeypatch.setattr(dlnm.subprocess, "run", fake_run)
+    monkeypatch.setattr(dlnm.shutil, "which", lambda name: None)
+    loads = 0
+    assert run_study._r_available() is False and not calls          # no Rscript: nothing is run
+    monkeypatch.setattr(dlnm.shutil, "which", lambda name: "/usr/bin/Rscript" if name == "Rscript" else None)
     assert run_study._r_available() is True
+    assert calls[-1][0] == "/usr/bin/Rscript" and "library(dlnm)" in calls[-1][-1] and "library(mgcv)" in calls[-1][-1]
+    loads = 1                                                        # Rscript is there, a package is not
+    assert run_study._r_available() is False
+
+    def broken(cmd, **kw):
+        raise OSError("cannot execute")
+    monkeypatch.setattr(dlnm.subprocess, "run", broken)
+    assert run_study._r_available() is False
 
 
-def test_the_months_of_the_study_are_counted_for_the_analyses_that_need_a_minimum(tmp_path):
+def test_the_months_of_the_study_are_counted_for_the_analyses_that_need_a_minimum(tmp_path, monkeypatch):
+    # no analysis declares a minimum of months today (M1.9): the count on one that would
+    import dataclasses
+    from climate_change_on_sea_urchins import analyses
+    monkeypatch.setattr(analyses, "ANALYSES", tuple(
+        dataclasses.replace(a, needs=a.needs.model_copy(update={"min_months": 221})) if a.id == "timeseries" else a
+        for a in analyses.ANALYSES))
     spec = _write_study(tmp_path / "study")
     _write_inputs(tmp_path / "inputs")
     assert run_study.run_study(spec, tmp_path / "inputs", tmp_path / "out", now=CLOCK) == 0

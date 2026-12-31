@@ -46,7 +46,7 @@ def test_the_study_is_valid_and_declares_what_the_run_needs(tmp_path):
     assert spec.format_version == 2 and spec.responses[0].source.type == "csv"
     assert spec.responses[0].adverse_direction == "decrease"
     assert (spec.mhw_climatology.baseline_start_year, spec.mhw_climatology.baseline_end_year) == BASELINE
-    assert spec.responses[0].imputation is not None            # declared, as in Livorno's study
+    assert spec.responses[0].imputation is None                # not declared: as an upload, which offers none (ADR-0017)
     assert (spec.sites[0].lat, spec.sites[0].lon) == (43.4278, 10.3956)
 
 
@@ -65,7 +65,8 @@ def test_the_declaration_says_everything_that_was_chosen(tmp_path):
     assert truth["signal_share_of_variance"] == 0.5
     assert truth["driver"] == "SST anomaly" and truth["driver_baseline"] == list(BASELINE)
     assert truth["expected_sign_of_r"] == "negative" and truth["noise_ar1"] == 0.3
-    assert truth["missing"]["mean_missing_run_months"] > 0 and truth["trials_per_month"]
+    assert truth["missing"]["gaps"] == "like_monitoring" and truth["missing"]["mean_missing_run_months"] > 0
+    assert truth["trials_per_month"]
     assert truth["months"]["with_value"] > 0
 
 
@@ -108,6 +109,102 @@ def test_the_missing_months_come_in_runs_not_one_by_one(tmp_path):
             if f: run += 1
             elif run: runs.append(run); run = 0
     assert 2.0 < np.mean(runs) < 3.2 and max(runs) >= 6      # mean 2.5 months in the sheet, the longest 9
+
+
+# --- B5a: the gaps are a choice (PROVISIONAL, ADR-0013) ----------------------------------------------------------
+
+# The response.csv of seed 1 on the fixture as the generator wrote it before the choice of the gaps (main at d2138cf, 29/12):
+# the default keeps the monitoring-like gaps and draws in the same order, so the same seed gives the same bytes.
+DEFAULT_SEED_1_SHA256 = "cdf9779e087cb6ebaf86a941ee592c8cf403b85b018390d6cbfb212e2c19e961"
+
+
+def test_the_default_keeps_the_gaps_and_the_bytes_of_before(tmp_path):
+    import hashlib
+    _make(tmp_path, "default", seed=1)
+    _make(tmp_path, "explicit", seed=1, gaps="like_monitoring")
+    data = (tmp_path / "default" / "response.csv").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == DEFAULT_SEED_1_SHA256
+    assert data == (tmp_path / "explicit" / "response.csv").read_bytes()
+
+
+def test_every_month_measured_keeps_the_trials_of_the_months_the_default_measures(tmp_path):
+    gapped, full = _make(tmp_path, "g", seed=4), _make(tmp_path, "f", seed=4, gaps="none")
+    assert full["missing"] == {"gaps": "none", "note": known_truth.NO_GAPS_NOTE}
+    assert full["months"]["with_value"] == full["months"]["defined"] == gapped["months"]["defined"]
+    assert gapped["months"]["with_value"] < gapped["months"]["defined"]
+    g = pd.read_csv(tmp_path / "g" / "response.csv")
+    f = pd.read_csv(tmp_path / "f" / "response.csv")
+    months = pd.to_datetime(f["date"]).dt.to_period("M")
+    assert months.nunique() == full["months"]["defined"]
+    kept = f[months.isin(set(pd.to_datetime(g["date"]).dt.to_period("M")))].reset_index(drop=True)
+    pd.testing.assert_frame_equal(kept, g)                       # the same trials, day and value, for every month both have
+    assert (tmp_path / "g" / "study.yaml").read_bytes() == (tmp_path / "f" / "study.yaml").read_bytes()
+
+
+def test_an_unknown_choice_of_gaps_is_refused(tmp_path):
+    with pytest.raises(known_truth.KnownTruthError, match="gaps"):
+        _make(tmp_path, gaps="some")
+
+
+IMPUTATION_BEFORE = {"method": "centered_rolling_mean", "window_months": 12, "min_periods": 3, "passes": 2}   # what it declared
+
+
+def _demo_study(tmp_path, name="demo"):
+    from climate_change_on_sea_urchins import demo, download
+    inputs = tmp_path / f"{name}-in"
+    for r in demo.environment().values():
+        download.write_result(r, inputs)
+    truth = known_truth.make_study(inputs / "sst_daily.csv", tmp_path / name, seed=1, lat=demo.SITE["lat"], lon=demo.SITE["lon"],
+                                   baseline=demo.BASELINE, variables=demo.MONTHLY_IDS)
+    demo.mark_study(tmp_path / name / "study.yaml", demo.DEMO_SEED, truth)
+    return tmp_path / name
+
+
+def test_the_demo_ccf_is_the_same_without_the_imputation_it_declared_before(tmp_path, monkeypatch):
+    for name in list(run_study.RUNNERS):                     # the lagged correlation only: it is what the verdict reads
+        monkeypatch.delitem(run_study.RUNNERS, name)
+    folder = _demo_study(tmp_path)
+    raw = yaml.safe_load((folder / "study.yaml").read_text())
+    assert "imputation" not in raw["responses"][0]
+    shutil.copytree(folder, tmp_path / "declared")
+    raw["responses"][0]["imputation"] = IMPUTATION_BEFORE
+    (tmp_path / "declared" / "study.yaml").write_text(yaml.safe_dump(raw, sort_keys=False))
+    now = _run(tmp_path, "demo", "out_now")
+    before = _run(tmp_path, "declared", "out_before")
+    assert (now / "ccf.csv").read_bytes() == (before / "ccf.csv").read_bytes()
+    assert known_truth.verify(now) == known_truth.verify(before)
+
+
+def test_with_every_month_measured_the_parts_that_need_an_unbroken_run_run(tmp_path, monkeypatch):
+    from climate_change_on_sea_urchins import demo, download
+    keep = {"timeseries", "correlations", "stationarity", "mhw_analysis", "mhw_robustness", "regime_shift"}
+    for name in [n for n in run_study.RUNNERS if n not in keep]:
+        monkeypatch.delitem(run_study.RUNNERS, name)
+    inputs = tmp_path / "in"
+    for r in demo.environment().values():
+        download.write_result(r, inputs)
+    for gaps in ("like_monitoring", "none"):
+        known_truth.make_study(inputs / "sst_daily.csv", tmp_path / gaps, seed=1, lat=demo.SITE["lat"], lon=demo.SITE["lon"],
+                               baseline=demo.BASELINE, variables=demo.MONTHLY_IDS, gaps=gaps)
+        _run(tmp_path, gaps, f"out_{gaps}")
+    parts = {gaps: _unbroken_parts(tmp_path / f"out_{gaps}") for gaps in ("like_monitoring", "none")}
+    assert all(parts["none"].values()), parts["none"]
+    assert not any(parts["like_monitoring"].values()), parts["like_monitoring"]
+
+
+def _unbroken_parts(out) -> dict:
+    """Whether each part that needs a long run of measured months of the response ran, from the files of the run."""
+    rob = json.loads((out / "mhw_robustness_summary.json").read_text())["arms"]
+    lag = json.loads((out / "mhw_analysis_summary.json").read_text())
+    reg = json.loads((out / "regime_shift_summary.json").read_text())
+    st = [r for r in json.loads((out / "stationarity_results.json").read_text()) if r["variable"] == known_truth.LABEL]
+    ts = json.loads((out / "timeseries_summary.json").read_text())["series"]["response"]
+    corr = pd.read_csv(out / "corr_pairs.csv")
+    return {"cross mapping": rob["ccm"]["status"] == "runs", "wavelet": rob["wavelet"]["status"] == "runs",
+            "ardl": lag["ardl"]["status"] == "runs", "early warning": reg["early_warning_signals"] is not None,
+            "stationarity": bool(st) and "conclusion" in st[0],
+            "decomposition": ts["decomposed"] is True,
+            "correlations": bool(((corr["a"] == "response") | (corr["b"] == "response")).any())}
 
 
 # --- the run carries the declaration -----------------------------------------------------------------

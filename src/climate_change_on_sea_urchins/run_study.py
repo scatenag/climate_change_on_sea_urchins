@@ -9,7 +9,9 @@ The correlation: Spearman between the driver's first difference at t-k and the r
 at t, lags 0..`analysis.max_lag_months` of the study, on pairs of **consecutive months that are both real**
 (a real measurement, not an imputed one) whatever imputation the study declares: a difference with an
 imputed end is not an observation. Benjamini-Hochberg over the lags performed. The number of tests is
-declared in `run.json`; a lag with fewer than MIN_PAIRS pairs is listed there with its reason, not dropped.
+declared in `run.json`; a lag with fewer than MIN_PAIRS pairs is listed there with its reason, not dropped. The lags that
+pass the correction at the study's `analysis.alpha` carry the reading mark of a probable echo of a stronger lag
+(`mhw_analysis.echo_marks`): it is not a test and changes no p, no corrected p and no count.
 
 The driver is the **monthly SST anomaly** (`anomaly_mean` of the dataset builder: the monthly mean of the daily
 anomalies against the climatology of the baseline years the study declares), not the temperature: with the
@@ -35,7 +37,6 @@ import hashlib
 import json
 import os
 import platform
-import shutil
 import subprocess
 import sys
 from importlib import metadata
@@ -46,7 +47,9 @@ import numpy as np
 import pandas as pd
 from statsmodels.stats.multitest import multipletests
 
-from . import analyses, catalog, dataset_builder, download, mhw_analysis, response_csv
+from . import (analyses, catalog, changepoint, correlations, cu_speciation, dataset_builder, dlnm, download, forecast, mhw_analysis,
+               mhw_annual_changepoint, mhw_lag_annual, mhw_lag_extra, mhw_robustness, negative_control, period_split, regime_shift,
+               response_csv, stationarity, study_frames, thermal_legacy, timeseries)
 from .study_spec import load_study
 
 STEPS = ["load_study", "read_response", "read_sst", "build_dataset", "correlate", "write_results"]
@@ -54,6 +57,20 @@ MIN_PAIRS = 10        # a lag with fewer pairs is not tested (the rule of mhw_an
 DRIVER = "SST anomaly"
 SST_FILE = "sst_daily.csv"
 SST_MANIFEST = "sst_daily.manifest.json"
+# The analyses of the pipeline the command runs (M1.9), by registry id: each module's `run_in_study` (study_frames.py says the
+# contract). An analysis is run when the registry marks it `in_command` and the study allows it; its progress step is
+# ANALYSIS_STEP + its id.
+RUNNERS = {"stationarity": stationarity.run_in_study, "timeseries": timeseries.run_in_study,
+           "correlations": correlations.run_in_study, "period_split": period_split.run_in_study,
+           "mhw_analysis": mhw_analysis.run_in_study, "mhw_robustness": mhw_robustness.run_in_study,
+           "mhw_lag_extra": mhw_lag_extra.run_in_study, "mhw_lag_annual": mhw_lag_annual.run_in_study,
+           "cu_speciation": cu_speciation.run_in_study, "thermal_legacy": thermal_legacy.run_in_study,
+           "changepoint": changepoint.run_in_study,
+           "regime_shift": regime_shift.run_in_study,
+           "mhw_annual_changepoint": mhw_annual_changepoint.run_in_study,
+           "negative_control": negative_control.run_in_study,
+           "forecast": forecast.run_in_study, "dlnm": dlnm.run_in_study}
+ANALYSIS_STEP = "analysis:"
 
 
 class RunError(Exception):
@@ -70,7 +87,8 @@ def consecutive_real_difference(monthly: pd.DataFrame, value_col: str, imputed_c
 
 
 def _r_available() -> bool:
-    return shutil.which("Rscript") is not None
+    """Rscript is here and loads the packages of the R analyses (dlnm, mgcv): a fact of this machine."""
+    return dlnm.r_available()
 
 
 def _sha256(path: Path) -> str:
@@ -118,13 +136,38 @@ def _check_servable(spec):
         raise RunError("the response source must be a csv file: remote sources are not read by ccsu-run-study")
 
 
+def _run_one(state: dict, study_run) -> None:
+    """Run one analysis of the engine and write what happened into its state: `runs` with its files, tests and notes;
+    `not_applicable` when the data of this study cannot carry it; `failed` with the error, its files removed. A failure of one
+    analysis never stops the others."""
+    analysis = analyses.get(state["id"])
+    try:
+        outcome = RUNNERS[state["id"]](study_run)
+    except study_frames.AnalysisNotApplicable as e:
+        state.update(status="not_applicable", reasons=[str(e)])
+    except Exception as e:      # shown on the page next to the analysis, never filtered out
+        state.update(status="failed", reasons=[f"{type(e).__name__}: {e}"])
+    else:
+        unknown = [f for f in outcome.files if f not in analysis.outputs]
+        if unknown:
+            state.update(status="failed", reasons=[f"it wrote files the registry does not list: {', '.join(unknown)}"])
+        else:
+            state.update(files=list(outcome.files), tests=outcome.tests, notes=list(outcome.notes),
+                         note_kinds=[study_frames.note_kind(n) for n in outcome.notes])
+            return
+        for name in unknown:
+            (study_run.out / name).unlink(missing_ok=True)
+    for name in analysis.outputs:
+        (study_run.out / name).unlink(missing_ok=True)
+
+
 def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime] | None = None,
               on_step: Callable[[str], None] | None = None) -> int:
     """Run the study; 0 on success, 1 on a failure (written to progress.json with the step and the reason)."""
     now = now or (lambda: dt.datetime.now(dt.timezone.utc))
     study_path, inputs, out = Path(study_path), Path(inputs_dir), Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    for stale in ("ccf.csv", "run.json", "analyses.json"):
+    for stale in ("ccf.csv", "run.json", "analyses.json", *{f for a in analyses.ANALYSES for f in a.outputs}):
         (out / stale).unlink(missing_ok=True)
     started = now().isoformat()
     progress = {"status": "running", "step": None, "steps": [{"name": s, "status": "pending", "at": None} for s in STEPS],
@@ -153,7 +196,7 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
         spec = load_study(study_path)
         _check_servable(spec)
         response, site = spec.responses[0], spec.sites[0]
-        max_lag = spec.analysis.max_lag_months
+        max_lag, alpha = spec.analysis.max_lag_months, spec.analysis.alpha
         finish("load_study")
 
         begin("read_response")
@@ -186,6 +229,16 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
             baseline=(spec.mhw_climatology.baseline_start_year, spec.mhw_climatology.baseline_end_year),
             variables=variables or None)
         finish("build_dataset")
+        # which analyses this study allows and why the others are off (M1.7): names and rules only, never a word the study wrote
+        r_ok = _r_available()
+        months = int((ds.monthly["response"].notna() & ds.monthly["Temperature"].notna()).sum())
+        states = analyses.evaluate_study(spec, r_available=r_ok, months=months)
+        for s in states:        # the registry says the command runs it, this command has no runner for it: not run, and said
+            if s["status"] == "runs" and s["id"] not in RUNNERS and s["id"] != "ccf_sst_anomaly":
+                s.update(status="pending", reasons=[analyses.PENDING_REASON])
+        to_run = [s for s in states if s["status"] == "runs" and s["id"] in RUNNERS]
+        at = [s["name"] for s in progress["steps"]].index("write_results")
+        progress["steps"][at:at] = [{"name": ANALYSIS_STEP + s["id"], "status": "pending", "at": None} for s in to_run]
 
         begin("correlate")
         monthly = ds.monthly
@@ -201,18 +254,25 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
         ccf = pd.DataFrame({"driver": DRIVER, "response": response.label, "lag": raw["lag"], "n": raw["n"],
                             "spearman_r": raw["spearman_r"], "p_value": raw["p_value"], "p_bh": raw["p_bh"],
                             "r_toward_adverse": sign * raw["spearman_r"]})
+        ccf = ccf.join(mhw_analysis.echo_marks(frame, DRIVER, "response", raw, alpha))     # a reading mark, not a test
         not_performed = [{"lag": int(r.lag), "n": int(r.n), "reason": f"fewer than {MIN_PAIRS} pairs ({int(r.n)})"}
                          for r in raw[~ok].itertuples()]
         finish("correlate")
 
+        study_run = study_frames.StudyRun(spec=spec, frames=study_frames.frames_from_dataset(ds, sst), out=out,
+                                          observations=series.observations)
+        for state in to_run:
+            begin(ANALYSIS_STEP + state["id"])
+            _run_one(state, study_run)
+            finish(ANALYSIS_STEP + state["id"])
+
         begin("write_results")
         ccf.to_csv(out / "ccf.csv", index=False)
-        # which analyses this study allows and why the others are off (M1.7): names and rules only, never a word the study wrote
-        r_ok = _r_available()
-        months = int((ds.monthly["response"].notna() & ds.monthly["Temperature"].notna()).sum())
-        _write_json_atomic(out / "analyses.json", analyses.document(analyses.evaluate_study(spec, r_available=r_ok, months=months), r_available=r_ok))
-        dataset_builder.write_dataset(ds, out / "dataset", now=now)
+        _write_json_atomic(out / "analyses.json", analyses.document(states, r_available=r_ok))
         manifest_path = inputs / SST_MANIFEST
+        sst_manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else None
+        # a copy of real data shipped with the app records the credit its licence asks for: the dataset carries it too
+        dataset_builder.write_dataset(ds, out / "dataset", now=now, credit=((sst_manifest or {}).get("copy") or {}).get("credit"))
         # a declaration next to the response file (the known-truth generator writes one), copied as it is
         response_manifest_path = response_file.with_name(response_file.stem + ".manifest.json")
         run_record = {
@@ -220,18 +280,23 @@ def run_study(study_path, inputs_dir, out_dir, *, now: Callable[[], dt.datetime]
             "study": {"id": spec.id, "sha256": _sha256(study_path)},
             "inputs": {response.source.file: {"sha256": _sha256(response_file)}, SST_FILE: {"sha256": _sha256(sst_file)},
                        **{f.name: {"sha256": _sha256(f)} for f in variable_files.values()}},
-            "download_manifest": json.loads(manifest_path.read_text()) if manifest_path.is_file() else None,
+            "download_manifest": sst_manifest,
             "variable_manifests": {i: (json.loads(m.read_text()) if (m := inputs / download.series_files(i)[1]).is_file() else None)
                                    for i in variable_files},
             "response_manifest": json.loads(response_manifest_path.read_text()) if response_manifest_path.is_file() else None,
             "site": {"id": site.id, "name": site.name, "lat": site.lat, "lon": site.lon},
             "parameters": {"driver": DRIVER, "transform": "first differences", "pairs": "consecutive months, both real",
                            "max_lag_months": max_lag, "correction": "Benjamini-Hochberg", "min_pairs": MIN_PAIRS,
+                           "alpha": alpha, "echo_rule": mhw_analysis.ECHO_RULE,
+                           "driver_diff_acf1": mhw_analysis.lag1_autocorrelation(frame[DRIVER]),
                            "response_label": response.label, "response_unit": response.unit,
                            "adverse_direction": response.adverse_direction,
+                           "split_date": response.split_date, "split_date_basis": response.split_date_basis,
                            "imputation_declared": None if response.imputation is None else response.imputation.model_dump(),
-                           "climatology_baseline": [spec.mhw_climatology.baseline_start_year, spec.mhw_climatology.baseline_end_year]},
+                           "climatology_baseline": [spec.mhw_climatology.baseline_start_year, spec.mhw_climatology.baseline_end_year],
+                           "heatwave_year": dict(zip(("year_start_month", "year_start_basis"), study_run.year_start))},
             "tests": {"declared": max_lag + 1, "performed": int(ok.sum()), "not_performed": not_performed},
+            "analyses_tests": {s["id"]: s["tests"] for s in states if s["status"] == "runs" and s.get("tests") is not None},
             "response_csv": series.notes,
             "coverage": ds.coverage,
             "code": _code_info(), "versions": _versions(),

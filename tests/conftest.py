@@ -196,3 +196,26 @@ def golden_pipeline_results(tmp_path_factory):
         # the project's "R is an optional dependency" stance.
 
     return results_dir
+
+
+@pytest.fixture(scope="session")
+def livorno_engine_run(tmp_path_factory):
+    """`ccsu-run-study` on the Livorno study of the engine (examples/livorno_paracentrotus/study_engine.yaml), with the inputs
+    made by scripts/prepare_livorno_engine_inputs.py from the frozen fixture, both in a temporary folder; R switched off, so
+    the result does not depend on the machine (the CI has no R). Shared by tests/test_livorno_engine_study.py and
+    tests/test_livorno_engine_equivalence.py: the run takes about two minutes. Returns (exit code, inputs, results)."""
+    import importlib.util
+
+    from climate_change_on_sea_urchins import run_study
+
+    spec = importlib.util.spec_from_file_location("prepare_livorno_engine_inputs",
+                                                  REPO_ROOT / "scripts" / "prepare_livorno_engine_inputs.py")
+    prepare = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prepare)
+    base = tmp_path_factory.mktemp("livorno_engine")
+    prepare.prepare(FIXTURE_ROOT / "data", base / "inputs")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(run_study, "_r_available", lambda: False)
+        code = run_study.main([str(REPO_ROOT / "examples" / "livorno_paracentrotus" / "study_engine.yaml"),
+                               "--inputs", str(base / "inputs"), "--out", str(base / "out")])
+    return code, base / "inputs", base / "out"

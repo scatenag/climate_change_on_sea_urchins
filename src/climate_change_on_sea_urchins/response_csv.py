@@ -107,14 +107,44 @@ def _rows(text: str, delimiter: str) -> list[tuple[int, list[str]]]:
     return rows
 
 
-def suggest_format(text: str, *, date_column: str, value_column: str) -> dict:
+_DECIMAL_VALUE = re.compile(r"^[+-]?\d+([.,])(\d+)$")
+
+
+def _settled_delimiter(counts: dict[str, int]) -> str | None:
+    """The separator the header settles: exactly one candidate appears in it (the others not at all)."""
+    present = [d for d, n in counts.items() if n]
+    return present[0] if len(present) == 1 else None
+
+
+def _settled_decimal(values: list[str]) -> str | None:
+    """The decimal mark the values settle: every value with a '.' or a ',' is a plain decimal with the same mark, and not
+    every one has exactly three digits after it (1,234 may be a thousands separator). None when the values do not say."""
+    marked = [v for v in values if "." in v or "," in v]
+    found = [_DECIMAL_VALUE.match(v) for v in marked]
+    if not marked or not all(found) or len({m.group(1) for m in found}) != 1:
+        return None
+    if all(len(m.group(2)) == 3 for m in found):
+        return None
+    return found[0].group(1)
+
+
+def suggest_format(text: str, *, date_column: str, value_column: str, delimiter: str | None = None) -> dict:
     """What a file looks like, for asking the user -- never a decision. delimiter: the separator the
     header suggests; decimal: '.' or ',' from the numbers of the value column (None if undecided);
-    date_formats: every candidate format that parses all the dates; date_ambiguous: more than one does."""
+    date_formats: every candidate format that parses all the dates; date_ambiguous: more than one does.
+    `delimiter`, when given (the user's answer), is the one the columns are read with.
+
+    preselect (PROVISIONAL, amendment to ADR-0017): the answers the file settles beyond doubt, which step 2 shows already
+    chosen with "detected from the file -- check it"; None for each the file does not settle. The separator only when exactly
+    one candidate is in the header; the decimal mark only when every decimal value uses the same one and not every value has
+    exactly three digits after it, and never the mark that is the separator of the columns; the date format only when exactly
+    one candidate reads every date (a two-digit year fits none: `%Y` reads four digits)."""
     header_line = next((l for l in text.splitlines() if l.strip()), "")
     counts = {d: header_line.count(d) for d in _DELIMITERS}
-    delimiter = max(counts, key=counts.get) if any(counts.values()) else None
-    out = {"delimiter": delimiter, "decimal": None, "date_formats": [], "date_ambiguous": False, "two_digit_year": False}
+    guess = max(counts, key=counts.get) if any(counts.values()) else None
+    out = {"delimiter": guess, "decimal": None, "date_formats": [], "date_ambiguous": False, "two_digit_year": False,
+           "preselect": {"delimiter": _settled_delimiter(counts), "decimal": None, "date_format": None}}
+    delimiter = delimiter or guess
     if delimiter is None:
         return out
     rows = _rows(text, delimiter)
@@ -138,6 +168,50 @@ def suggest_format(text: str, *, date_column: str, value_column: str) -> dict:
         if dates:
             out["date_formats"].append(fmt)
     out["date_ambiguous"] = len(out["date_formats"]) > 1
+    settled_decimal = _settled_decimal(values)
+    out["preselect"]["decimal"] = settled_decimal if settled_decimal != delimiter else None
+    if len(out["date_formats"]) == 1:
+        out["preselect"]["date_format"] = out["date_formats"][0]
+    return out
+
+
+def preview_rows(text: str, *, delimiter: str, decimal: str, date_format: str, date_column: str, value_column: str,
+                 n: int = 5) -> list[dict]:
+    """The first `n` data rows as the reader will read them, for step 2 to show before the study is built: the line, the date
+    and the value as in the file, as read (the date as YYYY-MM-DD, the value as a number; None when missing or refused), and
+    the reader's reason for a cell or a row it refuses. The same parsing as the reader (`_parse_date`, `_number`). Never raises: a file
+    it cannot read gives no rows and the reader says what is wrong when the study is built."""
+    try:
+        rows = _rows(text, delimiter)
+    except ResponseCsvError:
+        return []
+    if not rows or date_column not in rows[0][1] or value_column not in rows[0][1]:
+        return []
+    header = rows[0][1]
+    di, vi = header.index(date_column), header.index(value_column)
+    out = []
+    for line, row in rows[1:n + 1]:
+        d_raw = row[di] if len(row) > di else ""
+        v_raw = row[vi] if len(row) > vi else ""
+        rec = {"line": line, "date_in_file": d_raw, "date": None, "value_in_file": v_raw, "value": None, "problem": None}
+        if len(row) != len(header):                      # the reader refuses the whole row (`read_response_text`)
+            rec["problem"] = f"{len(row)} fields, the header has {len(header)}"
+            out.append(rec)
+            continue
+        problems = []
+        try:
+            rec["date"] = _parse_date(d_raw, date_format).date().isoformat()
+        except DateOutOfRange as e:
+            problems.append(f"the date {e}")
+        except ValueError:
+            problems.append(f"the date does not match the date format {date_format!r}")
+        if v_raw:
+            try:
+                rec["value"] = _number(v_raw, decimal)
+            except ValueError as e:
+                problems.append(f"the value {e}")
+        rec["problem"] = "; ".join(problems) or None
+        out.append(rec)
     return out
 
 
@@ -386,3 +460,25 @@ def missing_code_suspects(text: str, delimiter: str, decimal: str, value_column:
             if count >= 5 and count / n >= REPEAT_SHARE and not already:
                 findings.append({"kind": "repeated", "value": value, "count": count, "of": n, "lines": lines_of(values == value)})
     return findings
+
+
+def column_problem(text: str, delimiter: str, decimal: str, column: str) -> str | None:
+    """The first cell of `column` that the reader would refuse as a number, said as the reader says it ("line 5: 'ok' is not a
+    number"), or None. For step 2, which shows it under the option that chose the column; the reader refuses the same cell when
+    the study is built. Never raises: a file it cannot read gives None and the reader says what is wrong."""
+    try:
+        rows = _rows(text, delimiter)
+    except ResponseCsvError:
+        return None
+    if not rows or column not in rows[0][1]:
+        return None
+    ci = rows[0][1].index(column)
+    for line, row in rows[1:]:
+        raw = row[ci] if len(row) > ci else ""
+        if raw == "":
+            continue
+        try:
+            _number(raw, decimal)
+        except ValueError as e:
+            return f"line {line}: {raw!r} {e}"
+    return None

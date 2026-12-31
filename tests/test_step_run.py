@@ -8,6 +8,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -16,7 +17,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from climate_change_on_sea_urchins import app_entry, known_truth, step_run, step_site
+from climate_change_on_sea_urchins import app_entry, known_truth, panels, step_run, step_site
 from test_step_response import (after_step1, _build, _csv, _ctx, _errors, _full_flow, _generate, _pick, _shown, _trials,  # noqa: F401
                                 _start_upload, _fill_answers)
 from test_step_site import _open  # noqa: F401
@@ -90,7 +91,8 @@ def test_for_data_without_a_known_lag_the_sentence_comes_from_the_values_and_no_
     ccf = pd.read_csv(_ctx(at).workdir / "run" / "ccf.csv")
     sig = step_run.significant_lags(ccf)
     shown = _shown(at)
-    assert "were tested" in shown and "FOUND" not in shown and "known lag" not in shown
+    assert "were tested" in shown and "FOUND" not in shown and "The known lag" not in shown        # the glossary names the test series; no verdict is given
+    assert "generated with that lag" not in shown
     if sig.empty:
         assert "No lag passes the Benjamini-Hochberg correction" in shown
     else:
@@ -127,8 +129,34 @@ def test_the_environment_of_the_process_is_built_from_an_allowlist(tmp_path):
     parent = {"PATH": "/usr/bin", "PYTHONPATH": "/x", "HOME": "/home/me", "COPERNICUSMARINE_SERVICE_PASSWORD": SECRET,
               "COPERNICUS_USER": "u", "SECRET_TOKEN": SECRET, "AWS_SECRET_ACCESS_KEY": SECRET, "CCSU_STUDY": "x", "LANG": "C"}
     env = step_run.child_env(parent, tmp_path / "home")
-    assert set(env) == {"PATH", "PYTHONPATH", "LANG", "HOME", "PYTHONDONTWRITEBYTECODE", "OMP_NUM_THREADS"}
-    assert env["HOME"] == str(tmp_path / "home") and SECRET not in repr(env)
+    threads = {"OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"}
+    # R_LIBS: the R libraries of the parent, only where Rscript is on its PATH (none named by the parent here)
+    assert set(env) - {"R_LIBS"} == {"PATH", "PYTHONPATH", "LANG", "HOME", "PYTHONDONTWRITEBYTECODE"} | threads
+    assert env["HOME"] == str(tmp_path / "home") and SECRET not in repr(env) and all(env[t] == "1" for t in threads)
+
+
+def test_the_r_libraries_reach_the_process_and_nothing_else_of_r(tmp_path, monkeypatch):
+    named = {"PATH": "/usr/bin", "R_LIBS_USER": "/lib/user", "R_LIBS_SITE": "/lib/site", "R_HOME": "/opt/r", "R_PROFILE": "/x"}
+    monkeypatch.setattr(step_run, "r_library_paths", lambda parent: pytest.fail("the parent names its libraries"))
+    env = step_run.child_env(named, tmp_path / "home")
+    assert (env["R_LIBS_USER"], env["R_LIBS_SITE"]) == ("/lib/user", "/lib/site") and not {"R_HOME", "R_PROFILE", "R_LIBS"} & set(env)
+    monkeypatch.setattr(step_run, "r_library_paths", lambda parent: "/home/me/R/library:/usr/lib/R/library")
+    assert step_run.child_env({"PATH": "/usr/bin"}, tmp_path / "home")["R_LIBS"] == "/home/me/R/library:/usr/lib/R/library"
+    monkeypatch.setattr(step_run, "r_library_paths", lambda parent: None)
+    assert "R_LIBS" not in step_run.child_env({"PATH": "/usr/bin"}, tmp_path / "home")
+
+
+@pytest.mark.skipif(shutil.which("Rscript") is None, reason="R is not on this machine")
+def test_the_dlnm_sees_r_and_its_packages_in_the_environment_of_the_process(tmp_path):
+    """Where this process finds R with dlnm and mgcv, so does the analysis process, with its empty HOME."""
+    from climate_change_on_sea_urchins import dlnm
+    here = dlnm.r_available()
+    (tmp_path / "home").mkdir()
+    env = step_run.child_env(dict(os.environ), tmp_path / "home")
+    code = "from climate_change_on_sea_urchins import dlnm; print(dlnm.r_available())"
+    done = subprocess.run([sys.executable, "-c", code], env=env, cwd=tmp_path / "home", capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == str(here)
 
 
 def test_a_variable_of_the_app_process_does_not_reach_the_analysis_and_nothing_secret_is_an_argument(after_step1, monkeypatch):
@@ -141,6 +169,10 @@ def test_a_variable_of_the_app_process_does_not_reach_the_analysis_and_nothing_s
         return real(cmd, *a, **k)
     monkeypatch.setattr(step_run.subprocess, "Popen", spy)
     at = _run_to_the_end(_generate(after_step1))
+    # besides the analysis, only R may be asked where its libraries are (where Rscript is here), with nothing secret either
+    others = [s for s in seen if s[0][1:3] != ["-m", "climate_change_on_sea_urchins.run_study"]]
+    assert all(c[1:] == ["-e", "cat(.libPaths(), sep = ':')"] and SECRET not in repr(e) for c, e, _ in others)
+    seen = [s for s in seen if s not in others]
     assert len(seen) == 1
     cmd, env, cwd = seen[0]
     assert SECRET not in " ".join(cmd) + repr(env) and "MY_APP_SECRET" not in env
@@ -213,6 +245,8 @@ def test_changing_the_choice_or_deleting_the_data_stops_the_analysis(after_step1
     _run_button(at2).click().run()
     proc2 = _ctx(at2).data["run"]["proc"]
     next(b for b in at2.button if "Delete my data" in b.label).click().run()
+    assert proc2.poll() is None                                          # the first press only asks
+    next(b for b in at2.button if "Yes, delete my data" in b.label).click().run()
     assert proc2.poll() is not None
 
 
@@ -303,10 +337,11 @@ def test_two_sessions_have_their_own_analysis_and_results(after_step1, monkeypat
 
 
 def test_the_streamlit_lower_bound_has_the_fragments_the_page_uses():
+    """Fragments came with 1.37; the bound is 1.52, the first with st.dataframe's `placeholder` the tables use."""
     import tomllib
     deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
-    assert any(d.replace(" ", "").startswith("streamlit>=1.37") for d in deps)
-    assert re.search(r"(?m)^streamlit>=1\.37,", (ROOT / "requirements.txt").read_text())
+    assert any(d.replace(" ", "").startswith("streamlit>=1.52") for d in deps)
+    assert re.search(r"(?m)^streamlit>=1\.52,", (ROOT / "requirements.txt").read_text())
 
 
 @pytest.mark.parametrize("forbidden", [r"\bprint\(", r"logging", r"st\.cache", r"\bshell\s*=\s*True", r"\bos\.system\(", r"COPERNICUS", r"password"])
@@ -355,7 +390,7 @@ def test_a_verdict_that_did_not_find_the_lag_names_the_criterion_that_failed(ver
 
 
 def test_the_limits_say_where_the_null_rate_was_measured_and_what_the_correction_runs_over():
-    joined = " ".join(step_run.LIMITS)
+    joined = " ".join(step_run.limits({"download_manifest": None}))
     assert "simulation" in joined and "tested" in joined and "grid cell" in joined
 
 
@@ -471,8 +506,8 @@ def test_an_independent_test_series_is_reported_as_not_found(after_step1):
 # --- the other analyses of the tool, which this study allows or not (M1.7) -------------------------------------------
 
 def _analyses_table(at):
-    """The table of analyses on the result page: the dataframe with an 'analysis' column."""
-    return next(d.value for d in at.dataframe if "analysis" in d.value.columns)
+    """The table of analyses on the result page: the table (it wraps its text) indexed by the analysis."""
+    return next(t.value for t in at.table if t.value.index.name == "analysis").reset_index()
 
 
 def test_the_result_page_lists_the_analyses_that_are_off_with_the_same_reasons_as_the_file(after_step1):
@@ -485,22 +520,27 @@ def test_the_result_page_lists_the_analyses_that_are_off_with_the_same_reasons_a
     for a in doc:
         row = by_label[a["label"]]
         assert row["state"] == step_run.STATE_WORDS[a["status"]]
-        assert row["why"] == "; ".join(a["reasons"])
+        assert row["why"] == "; ".join(panels.user_reason(r) for r in a["reasons"])
     assert table["analysis"].tolist() == [a["label"] for a in doc]                  # the order of the registry
     off = [a for a in doc if a["status"] == "not_applicable"]
     assert off and any("pH" in " ".join(a["reasons"]) for a in off)            # a study with the SST only has no pH
-    assert "Other analyses" in _shown(at)
+    assert "All the analyses of this tool" in _shown(at)
 
 
 def test_the_page_says_that_an_analysis_that_is_off_wrote_nothing_and_one_that_is_possible_is_not_yet_run(after_step1):
     at = _run_to_the_end(_generate(after_step1))
     shown = _shown(at)
-    assert "does not run it yet" in " ".join(_analyses_table(at)["why"]) and "wrote no file" in shown
-    assert 'possible, not run": the data are there' in shown.replace("\\", "")        # the word is defined where it is shown
+    # every analysis of the registry is in the command (M1.9): none is "possible, not run", and the page does not define the word
+    assert "does not run it yet" not in " ".join(_analyses_table(at)["why"]) and "wrote no file" in shown
+    assert "possible, not run" not in shown and step_run.STATE_WORDS["pending"] not in set(_analyses_table(at)["state"])
+    # the word is defined where it is shown, when an analysis is in that state
+    pending = [{"id": "x", "status": "pending"}, {"id": "y", "status": "runs"}]
+    assert 'possible, not run": the data are there' in step_run.analyses_caption(pending)
+    assert "possible, not run" not in step_run.analyses_caption(pending[1:])
 
 
 def test_the_states_are_the_same_words_in_the_table_and_in_the_function():
-    assert step_run.STATE_WORDS == {"runs": "ran", "pending": "possible, not run", "not_applicable": "off"}
+    assert step_run.STATE_WORDS == {"runs": "ran", "pending": "possible, not run", "not_applicable": "off", "failed": "failed"}
     table = step_run.analyses_table([{"id": "x", "label": "L", "status": "not_applicable", "reasons": ["a", "b"], "note": "n", "outputs": []}])
     assert table.iloc[0].to_dict() == {"analysis": "L", "state": step_run.STATE_WORDS["not_applicable"], "why": "a; b", "note": "n"}
     assert step_run.analyses_table([{"id": "x", "label": "L", "status": "runs", "reasons": [], "note": None, "outputs": []}]).iloc[0]["note"] == ""
@@ -537,3 +577,28 @@ def test_a_study_with_a_chosen_variable_runs_and_the_result_says_it_is_in_the_da
     reasons = {r["analysis"]: r["why"] for _, r in _analyses_table(at).iterrows()}
     cu = next(v for k, v in reasons.items() if k.startswith("Copper speciation"))
     assert "pH" not in cu and "salinity" in cu                                          # the pH is there now; the salinity is not
+
+
+def test_the_results_page_offers_the_glossary_of_its_terms(after_step1):
+    from climate_change_on_sea_urchins import glossary
+    at = _run_to_the_end(_generate(after_step1))
+    assert not at.exception, [e.value for e in at.exception]
+    assert any(e.label == glossary.EXPANDER_LABEL for e in at.expander)
+    shown = _shown(at)
+    for term, _ in glossary.TERMS:
+        assert f"**{term}**" in shown, term
+
+
+def test_the_chart_of_the_lags_marks_those_that_pass_the_correction():
+    from climate_change_on_sea_urchins.panels import theme
+    ccf = pd.DataFrame({"lag": [0, 1, 2, 3], "n": [30, 30, 30, 3], "spearman_r": [0.1, -0.5, 0.45, float("nan")],
+                        "r_toward_adverse": [-0.1, 0.5, -0.45, float("nan")], "p_value": [0.5, 0.001, 0.004, float("nan")],
+                        "p_bh": [0.5, 0.003, 0.006, float("nan")]})
+    fig = step_run.ccf_figure(ccf, adverse_direction="decrease", known_lag=2)
+    colors = {t.marker.color[0]: t for t in fig.data}
+    assert set(colors[theme.PASS].x) == {1, 2} and set(colors[theme.NOT_PASS].x) == {0}
+    assert list(colors[theme.PASS].text) == ["★", "★"] and not colors[theme.NOT_PASS].text      # not colour alone
+    assert all("passes" in t.name or "does not" in t.name for t in fig.data)
+    assert "decrease" in fig.layout.yaxis.title.text
+    assert [s.x0 for s in fig.layout.shapes if s.line.dash == "dash"] == [2]                   # the known lag
+    assert not [s for s in step_run.ccf_figure(ccf, adverse_direction="decrease").layout.shapes if s.line.dash == "dash"]

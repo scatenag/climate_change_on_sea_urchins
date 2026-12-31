@@ -8,7 +8,7 @@ version = "1.5.0"
 description = "Open-source, FAIR pipeline integrating Copernicus Marine oceanographic data with biological sentinel bioassay data, with Paracentrotus lividus EC50 toxicity as a proof of concept"
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [
     { name = "Guido Scatena", email = "guido.scatena@isprambiente.it" },
     { name = "Andrea Gaion" , email = "andrea.gaion@isprambiente.it" },
@@ -33,13 +33,16 @@ dependencies = [
     "scipy>=1.11",
     "statsmodels>=0.14",
     "scikit-learn>=1.3",
-    "streamlit>=1.37,<1.57",
+    "streamlit>=1.52,<1.57",
     "plotly>=5.18",
     "Pillow>=10.0",
     "skccm==0.2.dev0",
     "pycwt==0.4.0b0",
     "pydantic>=2,<3",
     "PyYAML>=6,<7",
+    # The map of step 1 of the generic app, where a click chooses the site (M1.14): the series it was tested with.
+    "folium>=1.0,<1.1",
+    "streamlit-folium>=0.29,<0.30",
 ]
 
 [project.optional-dependencies]
@@ -64,7 +67,12 @@ ccsu-run-study      = "climate_change_on_sea_urchins.run_study:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+# the R model of the generic engine's DLNM (dlnm.py runs it with Rscript); the copy of the Livorno environment of the demo on
+# real data (demo_real.py, made by scripts/copy_demo_environment.py)
+climate_change_on_sea_urchins = ["r/*.R", "example_data/livorno_environment/*.csv", "example_data/livorno_environment/*.json"]
+
 [tool.pytest.ini_options]
 markers = [
-    "golden: full-pipeline regression test against tests/fixtures/results_v1_5_0/ (slow: reruns the whole pipeline, plus R/DLNM if available -- run alone with `pytest -m golden`)",
+    "golden: full-pipeline regression test against tests/fixtures/results_v1_5_0/, and the pipeline-engine equivalence test on the same run (slow: reruns the whole pipeline, plus R/DLNM if available -- run alone with `pytest -m golden`)",
 ]

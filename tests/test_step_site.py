@@ -120,6 +120,20 @@ def _ctx(at):
     return at.session_state[app_entry.CONTEXT_KEY]
 
 
+def _preview_series(at):
+    """How many series the step-1 preview draws: one Plotly chart of small multiples, one trace each."""
+    charts = at.get("plotly_chart")
+    assert len(charts) == 1 and not at.get("arrow_vega_lite_chart")
+    return len(json.loads(charts[0].proto.spec)["data"])
+
+
+def _regional_only(monkeypatch, *ids):
+    """The entries with their own (Mediterranean) product only: since ADR-0026 a point outside it takes the global one
+    (tests/test_step_site_world.py), and the refusals of a point no product covers are shown this way."""
+    for i in ids:
+        monkeypatch.setitem(catalog.CATALOG, i, catalog.get(i).model_copy(update={"other_sources": ()}))
+
+
 def _files_text(folder: Path) -> str:
     return "\n".join(p.read_bytes().decode("utf-8", "replace") for p in folder.rglob("*") if p.is_file())
 
@@ -179,7 +193,8 @@ def test_an_input_that_is_missing_or_wrong_is_refused_with_the_reason_and_nothin
     assert not [c for c in client.calls if c[0] == "subset"] and client.credentials_seen == []
 
 
-def test_a_site_outside_the_domain_is_refused_before_any_download_call(client):
+def test_a_site_outside_the_domain_is_refused_before_any_download_call(client, monkeypatch):
+    _regional_only(monkeypatch, "sst_daily")
     at = _submit(_fill(_open(), lat="60.0", lon="10.0"))
     assert "outside the domain" in _text(at)
     assert not [c for c in client.calls if c[0] == "subset"] and client.credentials_seen == []
@@ -203,6 +218,124 @@ def test_a_land_cell_and_a_sea_the_product_does_not_cover_are_told_apart(client)
 def test_a_missing_credential_is_refused_by_the_download_with_a_plain_message(client):
     at = _submit(_fill(_open(), password=""))
     assert not at.exception and "username and password are required" in _text(at)
+
+
+# --- the site chosen on the map (M1.14) ----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("value, expect", [
+    ({"last_clicked": {"lat": 42.512345678, "lng": 11.0}}, ("42.5123", "11.0000")),
+    ({"last_clicked": {"lat": -0.00001, "lng": 10.39996}}, ("-0.0000", "10.4000")),
+    ({"last_clicked": None}, None),
+    ({}, None),
+    (None, None),
+])
+def test_a_click_on_the_map_gives_the_coordinates_as_the_text_of_the_inputs(value, expect):
+    assert step_site.clicked_coordinates(value) == expect
+
+
+def test_a_click_writes_the_two_coordinates_and_nothing_else_in_the_state():
+    state = {"s1_lat": "43.4", "s1_lon": "10.4", "s1_name": "Mine", step_site.USER_KEY: "u", step_site.PW_KEY: "p"}
+    step_site.apply_click(state, {"last_clicked": {"lat": 42.5, "lng": 11.0}})
+    assert state == {"s1_lat": "42.5000", "s1_lon": "11.0000", "s1_name": "Mine", step_site.USER_KEY: "u", step_site.PW_KEY: "p"}
+    step_site.apply_click(state, {"last_clicked": None})                        # no click: the inputs stay as they are
+    assert state["s1_lat"] == "42.5000" and state["s1_lon"] == "11.0000"
+
+
+def test_the_step_shows_the_map_component(client):
+    at = _open()
+    components = [e.proto.component_name for e in _walk(at.main) if getattr(e, "type", None) == "component_instance"]
+    assert not at.exception and components == ["streamlit_folium.st_folium"]
+
+
+@dataclass
+class FakeMap:
+    """st_folium replaced: records what the page asks of the map and, when given a click, does what the component does on a
+    click in the browser (its value under the key, then the callback, before the inputs are drawn)."""
+    click: dict | None = None
+    last: dict | None = None
+    calls: list = field(default_factory=list)
+
+    def __call__(self, fig, *, key, on_change, **kw):
+        self.calls.append({"fig": fig, "key": key, **kw})
+        if self.click is not None:
+            import streamlit as st
+            st.session_state[key] = {"last_clicked": self.click}
+            self.last, self.click = self.click, None
+            on_change()
+        return {"last_clicked": self.last}                                        # like the component: the last click, at every run
+
+
+@pytest.fixture
+def fake_map(monkeypatch):
+    m = FakeMap()
+    monkeypatch.setattr(step_site, "st_folium", m)
+    return m
+
+
+def _children(element):
+    return list(element._children.values())
+
+
+def test_a_click_on_the_map_fills_the_inputs_downloads_nothing_and_a_correction_stays(client, fake_map):
+    at = _open()
+    fake_map.click = {"lat": 42.51, "lng": 11.02}
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert _by_label(at, "Latitude (degrees north)").value == "42.5100"
+    assert _by_label(at, "Longitude (degrees east)").value == "11.0200"
+    assert fake_map.calls[-1]["returned_objects"] == ["last_clicked"]            # panning and zooming do not rerun the page
+    assert fake_map.calls[-1]["wrap_longitude"] is True                          # a click on a copy of the world stays in ±180
+    assert not [c for c in client.calls if c[0] == "subset"] and "step1" not in _ctx(at).data
+    _by_label(at, "Latitude (degrees north)").set_value("42.6").run()             # the user corrects the field by hand
+    assert _by_label(at, "Latitude (degrees north)").value == "42.6"
+    at.run()                                                                      # and the old click is not applied again
+    assert _by_label(at, "Latitude (degrees north)").value == "42.6"
+
+
+def test_a_click_on_the_map_changes_no_other_key_of_the_state(client, fake_map):
+    at = _open()
+    at.session_state[step_site.USER_KEY], at.session_state[step_site.PW_KEY], at.session_state["s1_name"] = "someone", "secret-value", "Bay"
+    at.run()
+    before = {k: at.session_state[k] for k in at.session_state.filtered_state}
+    fake_map.click = {"lat": 42.51, "lng": 11.02}
+    at.run()
+    after = {k: at.session_state[k] for k in at.session_state.filtered_state}
+    changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+    assert changed <= {"s1_lat", "s1_lon", step_site.MAP_KEY} and {"s1_lat", "s1_lon"} <= changed
+
+
+def test_the_map_shows_the_point_the_box_averaged_and_the_domain_of_the_product(client, fake_map):
+    at = _open()
+    at.session_state["s1_lat"], at.session_state["s1_lon"] = "42.5", "11.0"
+    at.run()
+    assert _by_label(at, "Latitude (degrees north)").value == "42.5"
+    call = fake_map.calls[-1]
+    d = catalog.get(step_site.CATALOG_ID).domain
+    base = [c for c in _children(call["fig"]) if type(c).__name__ == "Rectangle"]
+    assert [r.locations for r in base][0] == [[d.lat_min, d.lon_min], [d.lat_max, d.lon_max]]          # then the seas it excludes
+    layers = _children(call["feature_group_to_add"])
+    marker = next(c for c in layers if type(c).__name__ == "Marker")
+    box = next(c for c in layers if type(c).__name__ == "Rectangle")
+    δ = step_site.BBOX_DELTA
+    assert marker.location == [42.5, 11.0]
+    assert box.locations == [[42.5 - δ, 11.0 - δ], [42.5 + δ, 11.0 + δ]]
+
+
+def test_without_valid_coordinates_the_map_shows_no_point(client, fake_map):
+    at = _open()
+    at.session_state["s1_lat"], at.session_state["s1_lon"] = "42,5", "11.0"
+    at.run()
+    assert not at.exception and _children(fake_map.calls[-1]["feature_group_to_add"]) == []
+
+
+def test_a_click_outside_the_domain_is_refused_by_the_validation_of_the_step(client, fake_map, monkeypatch):
+    _regional_only(monkeypatch, "sst_daily")
+    at = _open()
+    fake_map.click = {"lat": 55.0, "lng": 11.0}                                   # the Baltic: outside the box of the product
+    at.run()
+    at = _submit(_fill(at, lat=_by_label(at, "Latitude (degrees north)").value, lon=_by_label(at, "Longitude (degrees east)").value))
+    assert "outside the domain" in _text(at)
+    assert not [c for c in client.calls if c[0] == "subset"] and client.credentials_seen == []
 
 
 # --- the download ------------------------------------------------------------------------------------------
@@ -510,13 +643,13 @@ def test_a_chosen_variable_is_downloaded_with_the_temperature_in_the_same_submit
     done = _ctx(at).data["step1"]["variables"]["ph_monthly"]
     assert done["n_months"] == len(ph) and done["start"] == "2003-01-01" and done["missing_months"] == 0
     assert f"{len(ph)} months of {PH_LABEL}" in " ".join(e.value for e in at.success)
-    assert len(at.get("vega_lite_chart")) == 2                                                # the temperature and the pH
+    assert _preview_series(at) == 2                                                          # the temperature and the pH
 
 
 def test_without_a_choice_nothing_but_the_temperature_is_downloaded(two_kinds):
     at = _submit(_fill(_open()))
     assert sorted(p.name for p in (_ctx(at).workdir / "inputs").iterdir()) == ["sst_daily.csv", "sst_daily.manifest.json"]
-    assert _ctx(at).data["step1"]["variables"] == {} and len(at.get("vega_lite_chart")) == 1
+    assert _ctx(at).data["step1"]["variables"] == {} and _preview_series(at) == 1
 
 
 def test_the_credentials_reach_every_download_of_the_submit_and_are_nowhere_after_it(two_kinds, capsys, caplog):
@@ -527,7 +660,8 @@ def test_the_credentials_reach_every_download_of_the_submit_and_are_nowhere_afte
         _assert_nowhere(at, capsys, caplog, secret)
 
 
-def test_a_site_outside_the_domain_of_the_chosen_variable_is_refused_before_any_download_call(two_kinds):
+def test_a_site_outside_the_domain_of_the_chosen_variable_is_refused_before_any_download_call(two_kinds, monkeypatch):
+    _regional_only(monkeypatch, "ph_monthly")
     at = _submit(_choose_variables(_fill(_open(), lon="-5.8"), PH_LABEL))               # inside the temperature product, outside the pH one
     assert "ph_monthly" in _errors(at) and "outside" in _errors(at) and not two_kinds.credentials_seen
     assert not (_ctx(at).workdir / "inputs").exists()
@@ -588,11 +722,12 @@ def test_two_chosen_variables_are_downloaded_in_the_same_submit_in_the_catalogue
     inputs = _ctx(at).workdir / "inputs"
     assert sorted(p.name for p in inputs.iterdir()) == ["ph_monthly.csv", "ph_monthly.manifest.json", "salinity_monthly.csv",
                                                         "salinity_monthly.manifest.json", "sst_daily.csv", "sst_daily.manifest.json"]
-    assert list(_ctx(at).data["step1"]["variables"]) == ["ph_monthly", "salinity_monthly"] and len(at.get("vega_lite_chart")) == 3
+    assert list(_ctx(at).data["step1"]["variables"]) == ["ph_monthly", "salinity_monthly"] and _preview_series(at) == 3
     assert set(two_kinds.credentials_seen) == {(USER, PASSWORD)}
 
 
-def test_a_site_west_of_the_biogeochemical_domain_keeps_the_salinity_and_refuses_the_ph(two_kinds):
+def test_a_site_west_of_the_biogeochemical_domain_keeps_the_salinity_and_refuses_the_ph(two_kinds, monkeypatch):
+    _regional_only(monkeypatch, "ph_monthly")
     at = _submit(_choose_variables(_fill(_open(), lon="-5.8"), SAL_LABEL))               # the physics box starts at -6.0
     assert not at.exception and _ctx(at).data["step1"]["variables"]["salinity_monthly"]["n_months"] > 0
     at = _submit(_choose_variables(_fill(at, lon="-5.8"), SAL_LABEL, PH_LABEL))
@@ -601,7 +736,7 @@ def test_a_site_west_of_the_biogeochemical_domain_keeps_the_salinity_and_refuses
 
 def test_a_site_outside_the_domain_of_the_salinity_is_refused_before_any_download_call_and_the_error_names_it(two_kinds, monkeypatch):
     # the physics products share one box today, so the check is shown with a narrower box for the salinity alone
-    narrow = catalog.CATALOG["salinity_monthly"].model_copy(update={"domain": catalog.Domain(lat_min=30.0, lat_max=46.0, lon_min=11.0, lon_max=36.0)})
+    narrow = catalog.CATALOG["salinity_monthly"].model_copy(update={"domain": catalog.Domain(lat_min=30.0, lat_max=46.0, lon_min=11.0, lon_max=36.0), "other_sources": ()})
     monkeypatch.setitem(catalog.CATALOG, "salinity_monthly", narrow)
     at = _submit(_choose_variables(_fill(_open()), SAL_LABEL))                           # the site is at 10.40 east: inside the temperature's box
     assert "salinity_monthly" in _errors(at) and "ph_monthly" not in _errors(at) and "outside" in _errors(at) and not two_kinds.credentials_seen
@@ -609,17 +744,18 @@ def test_a_site_outside_the_domain_of_the_salinity_is_refused_before_any_downloa
 
 
 def test_every_chosen_variable_is_checked_not_only_the_first(two_kinds, monkeypatch):
-    narrow = catalog.CATALOG["salinity_monthly"].model_copy(update={"domain": catalog.Domain(lat_min=30.0, lat_max=46.0, lon_min=11.0, lon_max=36.0)})
+    narrow = catalog.CATALOG["salinity_monthly"].model_copy(update={"domain": catalog.Domain(lat_min=30.0, lat_max=46.0, lon_min=11.0, lon_max=36.0), "other_sources": ()})
     monkeypatch.setitem(catalog.CATALOG, "salinity_monthly", narrow)
     at = _submit(_choose_variables(_fill(_open()), PH_LABEL, SAL_LABEL))                 # the pH is fine at this site, the salinity is not
     assert "salinity_monthly" in _errors(at) and "ph_monthly" not in _errors(at) and not two_kinds.credentials_seen
 
 
-def test_the_oxygen_is_downloaded_with_the_others_in_the_catalogues_order_and_has_the_biogeochemical_box(two_kinds):
+def test_the_oxygen_is_downloaded_with_the_others_in_the_catalogues_order_and_has_the_biogeochemical_box(two_kinds, monkeypatch):
     at = _submit(_choose_variables(_fill(_open()), O2_LABEL, PH_LABEL))
     assert not at.exception, [e.value for e in at.exception]
     assert list(_ctx(at).data["step1"]["variables"]) == ["ph_monthly", "o2_monthly"]
     assert (_ctx(at).workdir / "inputs" / "o2_monthly.csv").is_file() and set(two_kinds.credentials_seen) == {(USER, PASSWORD)}
+    _regional_only(monkeypatch, "o2_monthly")
     at = _submit(_choose_variables(_fill(at, lon="-5.8"), O2_LABEL))                    # west of -5.54: inside the temperature's box, outside the oxygen's
     assert "o2_monthly" in _errors(at) and "outside" in _errors(at)
 

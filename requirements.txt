@@ -57,7 +57,8 @@ plotly>=5.18
 # very first interaction after load produces a blank page with zero
 # server-side trace) right around when it drifted onto a 1.57+ build.
 # Revisit once that migration has had time to mature upstream.
-streamlit>=1.37,<1.57
+# Lower bound 1.52: the first with st.dataframe's `placeholder` (what a missing cell shows; without it the browser draws "None").
+streamlit>=1.52,<1.57
 Pillow>=10.0
 # pyarrow comes in through streamlit (which asks only pyarrow>=7.0) and the numpy bound above does not
 # reach it: pyarrow 26.0.0, published 2026-10-09, requires NumPy 2 and fails at import ("pyarrow
@@ -65,6 +66,11 @@ Pillow>=10.0
 # test job red on main the same day. Bounded below 26 -- 25.x and the locked 23.0.1 work with the
 # numpy range above. Revisit together with the numpy bound.
 pyarrow>=7.0,<26
+# The map of step 1 of the generic app (M1.14): a click on it chooses the site. Plotly's maps do not return the
+# coordinates of a click on an arbitrary point, streamlit-folium does. Bounded to the series tested with streamlit
+# 1.56 (both need Python 3.11 or newer).
+folium>=1.0,<1.1
+streamlit-folium>=0.29,<0.30
 
 # Marine Heatwave detection: own implementation in mhw_detection.py, no
 # install needed. marineHeatWaves.py is vendored at the repo root for

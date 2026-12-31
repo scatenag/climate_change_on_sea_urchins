@@ -151,8 +151,10 @@ def test_after_step_1_the_two_sources_are_offered_and_none_is_preselected(after_
 
 # --- the test series ------------------------------------------------------------------------------------------
 
-def _generate(at, seed=1, lag=3, share=0.5):
+def _generate(at, seed=1, lag=3, share=0.5, gaps=None):
     _pick(at, "Where does the response series come from?", TEST_SERIES); at.run()
+    if gaps is not None:
+        _pick(at, step_response.GAPS_LABEL, step_response.GAPS[gaps])
     next(n for n in at.number_input if n.label == "Seed").set_value(seed)
     next(n for n in at.number_input if n.label == "Lag (months)").set_value(lag)
     next(s for s in at.slider if s.label.startswith("Share of the variance")).set_value(share)
@@ -174,6 +176,44 @@ def test_the_test_series_is_the_one_the_generator_makes_with_the_same_seed(after
     assert "known lag" in _text(at) and "4" in _text(at) and "seed 5" in _text(at)
 
 
+def test_the_test_series_offers_its_gaps_with_the_monitoring_like_ones_first(after_step1):
+    _pick(after_step1, "Where does the response series come from?", TEST_SERIES); after_step1.run()
+    radio = next(r for r in after_step1.radio if r.label == step_response.GAPS_LABEL)
+    assert radio.options == [step_response.GAPS["like_monitoring"], step_response.GAPS["none"]]
+    assert radio.value == step_response.GAPS["like_monitoring"]
+    share = known_truth.MEAN_MISSING_RUN / (known_truth.MEAN_MISSING_RUN + known_truth.MEAN_REAL_RUN)
+    assert f"about {share:.0%} missing" in radio.value
+    assert "about 42% missing" in radio.value      # pinned: the realised share is 41-45% on seeds 1-5 of the fixture (review, 29/12)
+
+
+def test_the_help_of_the_gaps_says_each_minimum_run_from_the_module_constants(after_step1, monkeypatch):
+    from climate_change_on_sea_urchins import correlations, mhw_robustness, regime_shift, stationarity, timeseries
+    for module, name, odd in ((mhw_robustness, "MIN_RUN_MONTHS", 97), (regime_shift, "EWS_MIN_MONTHS", 61),
+                              (stationarity, "MIN_CONTIGUOUS_MONTHS", 49), (timeseries, "MIN_RUN_MONTHS", 25),
+                              (correlations, "MIN_MONTHS", 37)):
+        monkeypatch.setattr(module, name, odd)
+    _pick(after_step1, "Where does the response series come from?", TEST_SERIES); after_step1.run()
+    h = next(r for r in after_step1.radio if r.label == step_response.GAPS_LABEL).help
+    for odd in (97, 61, 49, 25, 37):
+        assert f"{odd} months" in h, odd
+    from climate_change_on_sea_urchins import mhw_analysis
+    from climate_change_on_sea_urchins.study_spec import AnalysisSpec
+    assert f"{mhw_analysis.min_ardl_months(AnalysisSpec().max_lag_months)} months" in h
+
+
+def test_every_month_measured_writes_the_series_the_generator_makes_without_gaps(after_step1, tmp_path):
+    at = _generate(after_step1, seed=2, gaps="none")
+    assert not at.exception, [e.value for e in at.exception]
+    folder, step1 = _study_dir(at), _ctx(at).data["step1"]
+    known_truth.make_study(_ctx(at).workdir / "inputs" / "sst_daily.csv", tmp_path / "ref", seed=2, lat=step1["site"]["lat"],
+                           lon=step1["site"]["lon"], baseline=tuple(step1["baseline"]), name=step1["site"]["name"], gaps="none")
+    for name in ("response.csv", "response.manifest.json"):
+        assert (folder / name).read_bytes() == (tmp_path / "ref" / name).read_bytes()
+    truth = json.loads((folder / "response.manifest.json").read_text())
+    assert truth["missing"]["gaps"] == "none" and truth["months"]["with_value"] == truth["months"]["defined"]
+    assert "every month" in _text(at)
+
+
 @pytest.mark.parametrize("lag", [0, 12, 13])
 def test_a_lag_the_generator_refuses_is_shown_with_its_reason(after_step1, lag):
     at = _generate(after_step1, lag=lag)
@@ -191,15 +231,83 @@ def test_the_study_of_a_test_series_runs_in_the_command(after_step1, tmp_path):
 
 def test_the_suggestions_say_what_the_file_looks_like_and_the_choice_is_still_the_users(after_step1, monkeypatch):
     text = _csv(_trials(), ";", ",", "%d/%m/%Y")
+    assert any(int(d[:2]) > 12 for d in text.splitlines()[1:])            # the file settles day/month itself
     at = _start_upload(after_step1, monkeypatch, text)
     assert "looks like" in _shown(at) and "';'" in _shown(at)
     sep = next(s for s in at.selectbox if s.label == "Field separator in the file")
-    assert sep.value is None
+    assert sep.value == "semicolon (;)" and step_response.DETECTED in _captions(at)       # preselected, said, changeable
+    _pick(at, "Field separator in the file", "comma (,)"); at.run()
+    assert next(s for s in at.selectbox if s.label == "Field separator in the file").value == "comma (,)"
     _pick(at, "Field separator in the file", "semicolon (;)"); at.run()
     _pick(at, "Column with the date", "when"); _pick(at, "Column with the measurement value", "ec"); at.run()
     assert "decimal separator" in _shown(at) and "','" in _shown(at)
-    assert next(r for r in at.radio if r.label == "Decimal separator of the numbers").value is None
-    assert next(s for s in at.selectbox if s.label == "Format of the dates").value is None
+    assert next(r for r in at.radio if r.label == "Decimal separator of the numbers").value == "comma (12,5)"
+    assert next(s for s in at.selectbox if s.label == "Format of the dates").value == "31/01/2020 (day/month/year)"
+    assert _captions(at).count(step_response.DETECTED) == 3
+    for label in ("Column with the date", "Column with the measurement value"):           # never preselected
+        assert next(s for s in at.selectbox if s.label == label).value is not None        # (chosen above)
+    _pick(at, "Decimal separator of the numbers", "point (12.5)"); at.run()                # the user can still change it
+    assert next(r for r in at.radio if r.label == "Decimal separator of the numbers").value == "point (12.5)"
+
+
+def _captions(at):
+    return [c.value for c in at.caption]
+
+
+def _choices(at):
+    return (next(s for s in at.selectbox if s.label == "Field separator in the file").value,
+            next(r for r in at.radio if r.label == "Decimal separator of the numbers").value,
+            next(s for s in at.selectbox if s.label == "Format of the dates").value)
+
+
+ROWS_12 = [(m, d) for m in range(1, 5) for d in (3, 7, 11)]
+POINT, COMMA, ISO = "point (12.5)", "comma (12,5)", "2020-01-31 (year-month-day)"
+
+
+@pytest.mark.parametrize("text, value_col, before, after", [
+    ("when,ec\n" + "".join(f"{d:02d}/{m:02d}/2010,{20 + d + m}.5\n" for m, d in ROWS_12), "ec",
+     "comma (,)", ("comma (,)", POINT, None)),
+    ("when;ec\n" + "".join(f"2010-{m:02d}-{d:02d};{d},{m}23\n" for m, d in ROWS_12), "ec",
+     "semicolon (;)", ("semicolon (;)", None, ISO)),
+    ("when;ec,x\n" + "".join(f"2010-{m:02d}-{d:02d};{d}.5\n" for m, d in ROWS_12), "ec,x",
+     None, ("semicolon (;)", POINT, ISO)),
+    ("when,ec\n" + "".join(f"{d:02d}-Jan-{m:02d},{d}.5\n" for m, d in ROWS_12), "ec",
+     "comma (,)", ("comma (,)", POINT, None)),
+], ids=["day-month dates", "values like 1,234", "header with ; and ,", "two-digit years"])
+def test_what_the_file_does_not_settle_stays_unanswered(after_step1, monkeypatch, text, value_col, before, after):
+    at = _start_upload(after_step1, monkeypatch, text)
+    assert next(s for s in at.selectbox if s.label == "Field separator in the file").value == before
+    if before is None:                                                          # the user answers it
+        _pick(at, "Field separator in the file", after[0]); at.run()
+    _pick(at, "Column with the date", "when"); _pick(at, "Column with the measurement value", value_col); at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert _choices(at) == after
+    assert _captions(at).count(step_response.DETECTED) == (before is not None) + sum(v is not None for v in after[1:])
+
+
+def test_the_preview_shows_the_first_five_rows_as_they_will_be_read(after_step1, monkeypatch):
+    text = "when;ec\n31/01/2010;12,5\n15/02/2010;\n01/03/2010;abc\n20/04/2010;4\n01/05/2010;5,25\n01/06/2010;6\n"
+    at = _start_upload(after_step1, monkeypatch, text)
+    _pick(at, "Column with the date", "when"); _pick(at, "Column with the measurement value", "ec"); at.run()
+    assert _choices(at) == ("semicolon (;)", "comma (12,5)", "31/01/2020 (day/month/year)")
+    frame = next(d.value for d in at.dataframe if list(d.value.columns) == list(step_response.PREVIEW_COLUMNS))
+    assert frame["line"].tolist() == [2, 3, 4, 5, 6]
+    assert frame.iloc[0][step_response.PREVIEW_COLUMNS[2]] == "2010-01-31" and frame.iloc[0][step_response.PREVIEW_COLUMNS[4]] == 12.5
+    assert frame.iloc[0][step_response.PREVIEW_COLUMNS[1]] == "31/01/2010" and frame.iloc[0][step_response.PREVIEW_COLUMNS[3]] == "12,5"
+    assert "not a number" in frame.iloc[2][step_response.PREVIEW_COLUMNS[5]]
+    assert frame.iloc[0][step_response.PREVIEW_COLUMNS[5]] == ""                 # a row read as it is: an empty cell, not None
+    _pick(at, "Decimal separator of the numbers", "point (12.5)"); at.run()      # the preview follows the choice
+    frame = next(d.value for d in at.dataframe if list(d.value.columns) == list(step_response.PREVIEW_COLUMNS))
+    assert pd.isna(frame.iloc[0][step_response.PREVIEW_COLUMNS[4]]) and "decimal" in frame.iloc[0][step_response.PREVIEW_COLUMNS[5]]
+
+
+def test_with_the_preselected_answers_only_the_others_are_needed_to_build(after_step1, monkeypatch):
+    at = _start_upload(after_step1, monkeypatch, _csv(_trials()))
+    _fill_answers(at, delimiter="comma (,)", decimal=None, date_format=None)      # the two preselected ones left as they are
+    _build(at)
+    assert not at.error, _errors(at) + _code(at)
+    r = load_study(_study_dir(at) / "study.yaml").responses[0]
+    assert (r.source.delimiter, r.source.decimal, r.source.date_format) == (",", ".", "%Y-%m-%d")
 
 
 def test_a_file_that_is_read_with_the_declared_format_builds_the_study(after_step1, monkeypatch):
@@ -434,11 +542,23 @@ def test_ordinary_data_give_no_missing_code_warning(after_step1, monkeypatch):
     assert not [w for w in at.warning if "read as real measurements" in w.value]
 
 
+CODED_WHOLE = "when,ec\n" + "\n".join(f"{2005 + i // 12}-{1 + i % 12:02d}-10,{-999 if i % 7 == 3 else 20 + (i * 7) % 13}" for i in range(60)) + "\n"
+
+
 def test_the_warning_waits_for_the_decimal_separator_the_user_chose(after_step1, monkeypatch):
-    at = _start_upload(after_step1, monkeypatch, CODED)
-    _pick(at, "Field separator in the file", "comma (,)"); at.run()
+    at = _start_upload(after_step1, monkeypatch, CODED_WHOLE)                          # whole numbers: no decimal mark is detected
     _pick(at, "Column with the date", "when"); _pick(at, "Column with the measurement value", "ec"); at.run()
+    assert next(r for r in at.radio if r.label == "Decimal separator of the numbers").value is None
     assert not [w for w in at.warning if "read as real measurements" in w.value]       # no decimal chosen yet: nothing is assumed
+    _pick(at, "Decimal separator of the numbers", "point (12.5)"); at.run()
+    assert [w for w in at.warning if "read as real measurements" in w.value]
+
+
+def test_with_a_detected_decimal_mark_the_warning_uses_it_at_once(after_step1, monkeypatch):
+    at = _start_upload(after_step1, monkeypatch, CODED)                                # 20.5, 27.5, ...: the point is detected
+    _pick(at, "Column with the date", "when"); _pick(at, "Column with the measurement value", "ec"); at.run()
+    assert next(r for r in at.radio if r.label == "Decimal separator of the numbers").value == "point (12.5)"
+    assert [w for w in at.warning if "read as real measurements" in w.value]
 
 
 def test_the_suspect_values_are_looked_for_once_per_file_and_choices_not_at_every_run(after_step1, monkeypatch):
@@ -524,11 +644,13 @@ def test_changing_an_answer_after_the_build_flags_the_study_as_not_matching(afte
 
 def test_a_second_file_does_not_leave_the_first_ones_study_standing(after_step1, monkeypatch):
     at = _full_flow(after_step1, monkeypatch, _csv(_trials()))
-    up = Upload(_csv(_trials(seed=9)).encode())
+    up = Upload(_csv(_trials(seed=9), ";", ",").encode())
     monkeypatch.setattr(step_response.st, "file_uploader", lambda *a, **k: up)
     at.run()
     assert "answers changed since" in _shown(at)
-    assert next(s for s in at.selectbox if s.label == "Field separator in the file").value is None      # the new file starts unanswered
+    # the new file starts from what it settles itself, never from the answers given for the first one
+    assert next(s for s in at.selectbox if s.label == "Field separator in the file").value == "semicolon (;)"
+    assert next(s for s in at.selectbox if s.label == "Column with the date").value is None
 
 
 def test_a_test_series_whose_settings_were_moved_after_generating_is_flagged(after_step1):
@@ -557,8 +679,8 @@ def test_the_upload_limit_is_set_in_the_server_configuration_too():
 
 
 @pytest.mark.parametrize("missing", ["decimal", "rows", "date_format", "nature", "adverse"])
-def test_every_question_is_required_and_none_is_preset(after_step1, monkeypatch, missing):
-    at = _start_upload(after_step1, monkeypatch, _csv(_trials()))
+def test_every_question_is_required_and_none_is_preset_when_the_file_does_not_settle_it(after_step1, monkeypatch, missing):
+    at = _start_upload(after_step1, monkeypatch, AMBIGUOUS)          # whole numbers and day/month dates: nothing to detect
     _fill_answers(at, **{missing: None})
     _build(at)
     assert not at.exception and at.error and not (_study_dir(at) / "study.yaml").exists(), missing
@@ -698,3 +820,27 @@ def test_a_chosen_variable_whose_file_is_missing_stops_the_study_from_being_writ
     ctx = types.SimpleNamespace(workdir=tmp_path)
     with pytest.raises(FileNotFoundError):
         step_response.write_study(ctx, _step1({"ph_monthly": {}}), {"id": "response"}, b"d,v\n")
+
+
+# --- the folded step 2 says its warnings and opens (review of #109) -----------------------------------------------------------
+
+def test_a_folded_step_2_says_its_suspect_values_and_opens(after_step1, monkeypatch):
+    from climate_change_on_sea_urchins import own_data
+    at = _full_flow(after_step1, monkeypatch, CODED)
+    at.run()
+    ctx = _ctx(at)
+    warnings = step_response.step_warnings(ctx)
+    assert warnings and all(w in [x.value for x in at.warning] for w in warnings) and any("-999" in w for w in warnings)
+    lines = [t.value for t in at.text if t.value.startswith("✓ ")]
+    assert own_data.done_line(step_response.summary_line(ctx), warnings) in lines
+    assert own_data.done_line(step_site.summary_line(ctx), step_site.step_warnings(ctx)) in lines
+    details = [e for e in at.expander if e.label == own_data.DETAILS]
+    assert len(details) == 2 and details[1].proto.expanded
+
+
+def test_a_built_study_keeps_the_unit_and_the_suspects_and_its_preview_says_the_unit(after_step1, monkeypatch):
+    at = _full_flow(after_step1, monkeypatch, _csv(_trials()))
+    done = _ctx(at).data["step2"]
+    assert done["unit"] == "ug/L" and "suspects" in done and isinstance(done["suspects"], list)
+    preview = next(c for c in at.get("plotly_chart") if "Fertility" in c.proto.spec)
+    assert "Fertility (ug/L)" in json.loads(preview.proto.spec)["layout"]["annotations"][0]["text"]

@@ -117,6 +117,8 @@ def test_delete_my_data_removes_the_folder_and_starts_over(tmp_path):
     ctx = at.session_state[app_entry.CONTEXT_KEY]
     (ctx.workdir / "something.csv").write_text("a,b\n")
     _button(at, "Delete my data").click().run()
+    assert (ctx.workdir / "something.csv").exists()                     # the first press asks
+    _button(at, app_entry.CONFIRM_DELETE).click().run()
     assert not at.exception
     assert not (ctx.workdir / "something.csv").exists()
     assert at.session_state[app_entry.CONTEXT_KEY].workdir.is_dir()
