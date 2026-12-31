@@ -64,9 +64,13 @@ Il criterio è scritto in ADR-0024 (formulazione **provvisoria**) con argomenti 
 `drafts/baseline-fissa-mobile-2026-11-28/DOSSIER.md`.
 **Scadenza 12/1/2027 (#88):** Copernicus ritira l'analysis-forecast `202511`; dopo, l'aggiornamento mensile deve usare la versione
 successiva (proprietario). Per salinità, O₂, pH e CO₂ il successore ha lo stesso identificativo (che il toolbox lo scelga da sé è
-letto dal codice, non provato); per la temperatura ne ha uno nuovo, che script di aggiornamento e catalogo non usano. Se una variabile
-non arriva e un'altra sì, il mese è scritto con la cella vuota e non viene più richiesto (per la temperatura `load_data` la riempie
-con la media mensile della SST). Il primo job dopo il ritiro è quello del 5/2/2027.
+letto dal codice, e nei log del 5/12 il toolbox ha scelto `202611`). Per la temperatura ne ha uno nuovo. **31/12, PR #92 (decisioni
+D1a, D1b, D1d prese per delega del proprietario, PROVVISORIE, ADR-0027):** script mensili e catalogo usano il successore malgrado
+il salto misurato il 29/11 (media del riquadro fino a 0.62 °C mensile e 0.40 giornaliero; il multiyear sta sopra entrambe);
+`verify_download.yml` confronta le due versioni e fallisce solo per un errore grossolano (soglia larga di ADR-0021 sulla media del
+riquadro, 5.6 °C mensile e 3.6 giornaliero, differenze riportate); lo script mensile non scrive più un mese senza tutte le variabili
+(né i mesi dopo), lo richiede al giro successivo ed esce con errore, e `update_ec50.yml` committa comunque EC50 e mesi completi e poi
+fallisce. Il primo job dopo il ritiro è quello del 5/2/2027.
 
 ## Dove siamo
 
@@ -151,8 +155,9 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 - Lancio della verifica sul servizio vero (`verify_download.yml`, da `main`); poi completamento delle issue #84 e #85.
 - Domanda ai coautori sull'acqua delle prove di Livorno (la fa il proprietario).
 - M1.9: gli anni di riferimento di Livorno, e conferma della formulazione del criterio (ADR-0024: indica 1991–2020).
-- #88, prima del 12/1/2027: la correzione dell'identificativo della temperatura, che cosa portare sul branch del lavoro, e se lo
-  script debba fallire invece di scrivere una cella vuota.
+- #88, prima del 12/1/2027: la fusione della PR #92 e il lancio di `verify_download.yml` sulla PR aggiornata; che cosa portare sul
+  branch del lavoro (D1c: almeno l'identificativo della temperatura in `scripts/fetch_copernicus_update.py`, ADR-0009); la conferma
+  di D1a, D1b, D1d (ADR-0027).
 - M1.15: se «Livorno ricostruito» valga per le sole analisi generiche.
 - Livorno nel motore, dopo L0 e L1: l'ambito dell'unico aggiornamento del golden master (solo Hobday, coppie reali e #84/#85, oppure anche i metodi provvisori del motore, e che cosa resta nella pipeline). Difetti trovati dal confronto del 30/12, da aprire come issue se il proprietario lo chiede: con la baseline 1991–2020 il riempimento della risposta tocca mesi prima della prima misura; il verdetto della dose termica non prevede il caso «regge solo il test parziale»; le medie del test di Pettitt usano convenzioni diverse fra pipeline e motore (`[:k]` contro `[:k+1]`), nessuna dichiarata.
 - I sei artefatti delle verifiche passate: li controlla lui; si cancellano dopo il suo esito.
@@ -168,7 +173,11 @@ prodotto di oggi (entrambe da correggere in M1.9) · #88 ritiro dell'analysis-fo
 documenti non versionati · #43 percorsi risolti all'import negli script · #74 `update_ec50.yml` su `ubuntu-latest` (tutte, tranne la #9, difetti
 noti che non bloccano M1). Chiuse l'8/10: #23 (esercitazione) e #45 (data di fine della SST, corretta
 su `main` con la #44 e sul branch del lavoro). Difetti noti non ancora in una issue (28/11): i riquadri «Environment shifts» e «Years between breaks» della dashboard mostrano anno e distanza anche quando il verdetto li dice non significativi. L'identificativo di ripiego di `fetch_copernicus_daily.py` (`…phy-temp_anfc…`), segnalato in passato come inesistente, è quello
-del prodotto `202611` pubblicato il 24/11 (#88).
+del prodotto `202611` pubblicato il 24/11 (#88). **Rischio nato con quel prodotto, non in una issue (29/11):** se il download
+primario della SST giornaliera fallisse, quello di ripiego dal 2003 verrebbe tagliato dal toolbox ai dati da 2024-11 (letto nel
+codice del toolbox 2.3.0, non provato; il job installa l'ultima versione) e `data/sst_daily.csv` sarebbe riscritto così; il
+rilevamento delle ondate su una serie del genere termina senza errore, con 23 mesi senza ondate (provato su una copia). Lo stesso
+script è sul branch del lavoro.
 
 ## Prossimo passo
 

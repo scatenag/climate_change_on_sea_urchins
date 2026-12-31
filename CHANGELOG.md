@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Decided
 
+- 31/12, by delegation of the project owner ("go on autonomously, with agents for the decisions"), all PROVISIONAL (ADR-0027,
+  #88): **D1a** the analysis-forecast temperature takes the successor identifiers despite the measured jump between the two
+  versions (after 2027-01-12 the retiring one no longer exists, and the jump only touches months the multiyear does not have yet);
+  **D1b** the verification of the successor fails only on a gross error of the box mean, with ADR-0021's wide limit (5.6 °C
+  monthly, 3.6 °C daily), the differences always reported; **D1d** the monthly update writes a month only when every variable has
+  a value, and fails visibly when it leaves one out. What to bring to the branch of the published work (D1c) stays the owner's.
 - 26–29/12, by delegation of the project owner ("decide through subagents"): the method choices of PRs #103–#113 for the generic
   engine are the methodologist's and PROVISIONAL (ADR-0013, ADR-0017 amendment, ADR-0025, ADR-0026); the ADR-0017 amendment needs the
   owner's confirmation, since the owner had confirmed ADR-0017. No Livorno number changed.
@@ -35,6 +41,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The analysis-forecast temperature uses the successor identifiers** (`…phy-temp_anfc…`, version 202611) in the monthly scripts and
+  the catalogue, ahead of the retirement of version 202511 on 2027-01-12 (#88). The two versions give different values on Livorno's
+  box (box mean up to 0.62 °C monthly, over 2024-11 → 2026-10). `scripts/verify_download.py` downloads both over the period they share,
+  up to yesterday, and fails on any difference in units, standard name, grid, times or sea cells, and on a box mean that differs by
+  ADR-0021's wide limit or more (the differences are reported); the new one is also checked on its own, so that the check holds after
+  the retirement. No file of Livorno changes; the packaged copy of the real-environment demo keeps the identifier its file was
+  written with.
+- **The monthly update no longer writes a month with an empty cell** (#88). A month without every variable, and any month after it,
+  is not written and is asked for again at the next run; `scripts/fetch_copernicus_update.py` then exits 1, and `update_ec50.yml`
+  still commits the EC50 and the months written before failing in its last step. Before, the month was written with the cell empty
+  and never asked for again, and for the temperature `load_data` filled it with the SST's monthly mean without saying so.
 - **Minor defects of the generic app** (the owner's request of 30/12). No number of any analysis changes; golden master identical.
   - **Test series.** Its label is "Test response (synthetic)" (`known_truth.LABEL`) in both demos and on the command line; it was
     "Synthetic response", which the real-environment demo showed over a real environment.
