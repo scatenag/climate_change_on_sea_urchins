@@ -1,7 +1,8 @@
 """The monthly update of data/env_copernicus.csv (scripts/fetch_copernicus_update.py) writes a month only when every variable has
 a value for it (D1d, 31/12, by delegation of the project owner; issue #88). A month with a missing variable is not written, and
-neither is any month after it, so that the next run asks for it again; the run then ends with an error, so that it is seen. When
-no variable gives anything (the month is not published yet) nothing is written and the run ends normally.
+neither is any month after it, so that the next run asks for it again; the run then ends with status 3 (MONTHS_LEFT_OUT), which
+the workflow tells from a crash. When no variable gives anything (the month is not published yet) nothing is written and the run
+ends normally.
 
 The script runs against a stand-in for the download: no copernicusmarine, no credentials, no service."""
 import importlib.util
@@ -75,33 +76,39 @@ def test_the_months_every_variable_has_are_written(script, monkeypatch, capsys):
 
 def test_a_variable_that_fails_while_the_others_arrive_writes_nothing_and_fails(script, monkeypatch, capsys):
     code, df, _ = _run(script, monkeypatch, {**{c: ["2026-10-01"] for c in COLUMNS}, "Temperature": None})
-    assert code == 1 and _written(df) == ["2026-08", "2026-09"]
+    assert code == script.MONTHS_LEFT_OUT == 3 and _written(df) == ["2026-08", "2026-09"]
     out = capsys.readouterr().out
     assert "2026-10: no Temperature" in out and "not written" in out
 
 
 def test_a_month_one_variable_lacks_is_not_written_nor_any_after_it(script, monkeypatch, capsys):
     code, df, _ = _run(script, monkeypatch, {**{c: ALL for c in COLUMNS}, "Temperature": ["2026-10-01"]})
-    assert code == 1 and _written(df) == ["2026-08", "2026-09", "2026-10"]
+    assert code == script.MONTHS_LEFT_OUT == 3 and _written(df) == ["2026-08", "2026-09", "2026-10"]
     assert "2026-11: no Temperature" in capsys.readouterr().out
 
 
 def test_a_complete_month_after_a_missing_one_is_withheld(script, monkeypatch, capsys):
     code, df, _ = _run(script, monkeypatch, {**{c: ALL for c in COLUMNS}, "Temperature": ["2026-11-01"]})
-    assert code == 1 and _written(df) == ["2026-08", "2026-09"]      # 2026-11 alone would leave 2026-10 behind for good
+    assert code == script.MONTHS_LEFT_OUT == 3 and _written(df) == ["2026-08", "2026-09"]      # 2026-11 alone would leave 2026-10 behind for good
     out = capsys.readouterr().out
     assert "2026-10: no Temperature" in out and "2026-11: withheld, an earlier month is missing" in out
 
 
 def test_a_month_after_one_no_variable_has_is_withheld(script, monkeypatch, capsys):
     code, df, _ = _run(script, monkeypatch, {c: ["2026-11-01"] for c in COLUMNS})
-    assert code == 1 and _written(df) == ["2026-08", "2026-09"]      # 2026-10 is not published by any product yet
+    assert code == script.MONTHS_LEFT_OUT == 3 and _written(df) == ["2026-08", "2026-09"]      # 2026-10 is not published by any product yet
     assert "2026-11: withheld, an earlier month is missing" in capsys.readouterr().out
+
+
+def test_a_month_every_variable_gives_without_a_value_is_reported(script, monkeypatch, capsys):
+    code, df, _ = _run(script, monkeypatch, {c: ["2026-10-01"] for c in COLUMNS}, nan={c: ["2026-10-01"] for c in COLUMNS})
+    assert code == script.MONTHS_LEFT_OUT and _written(df) == ["2026-08", "2026-09"]
+    assert "2026-10: no Temperature, Salinity, O2, pH, CO2" in capsys.readouterr().out
 
 
 def test_a_missing_value_counts_as_a_missing_variable(script, monkeypatch, capsys):
     code, df, _ = _run(script, monkeypatch, {c: ALL for c in COLUMNS}, nan={"CO2": ["2026-10-01"]})
-    assert code == 1 and _written(df) == ["2026-08", "2026-09"]
+    assert code == script.MONTHS_LEFT_OUT == 3 and _written(df) == ["2026-08", "2026-09"]
     assert "2026-10: no CO2" in capsys.readouterr().out
 
 

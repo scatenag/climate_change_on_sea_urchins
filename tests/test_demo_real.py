@@ -115,10 +115,10 @@ def test_each_column_of_the_monthly_file_is_the_catalogue_variable_the_update_sc
         assert by_dataset[catalog.get(catalog_id).dataset_multiyear] == column, catalog_id
 
 
-# The fallback the update script named before #88 (version 202511, retired on 2027-01-12). A copy taken from a file the script wrote
-# before the change keeps it: the months that file may have taken from the analysis-forecast product came from there. The next
-# copy records the script's identifier of now.
-NAMED_BEFORE_88 = {"cmems_mod_med_phy-temp_anfc_4.2km_P1M-m": ("cmems_mod_med_phy-tem_anfc_4.2km_P1M-m", "2026-12-31")}
+# The fallback the update script named before #88: version 202511, retired on 2027-01-12. A copy taken from a file written before
+# the retirement may name either: the retiring one if the job that wrote the file ran before the change reached main, the new one
+# after. From the retirement on, only the new one.
+NAMED_BEFORE_88 = {"cmems_mod_med_phy-temp_anfc_4.2km_P1M-m": ("cmems_mod_med_phy-tem_anfc_4.2km_P1M-m", "2027-01-12")}
 
 
 def test_the_datasets_of_each_series_are_those_its_scripts_name_multiyear_and_analysis_forecast():
@@ -127,10 +127,11 @@ def test_the_datasets_of_each_series_are_those_its_scripts_name_multiyear_and_an
     files = demo_real.provenance()["files"]
     for catalog_id in MONTHLY:
         d = files["env_copernicus.csv"]["datasets"][catalog_id]
-        named = anfc[d["multiyear"]]
-        if named in NAMED_BEFORE_88 and files["env_copernicus.csv"]["commit_date"] < NAMED_BEFORE_88[named][1]:
-            named = NAMED_BEFORE_88[named][0]
-        assert d["multiyear"] == catalog.get(catalog_id).dataset_multiyear and d["analysis_forecast"] == named, catalog_id
+        named = {anfc[d["multiyear"]]}
+        before = NAMED_BEFORE_88.get(anfc[d["multiyear"]])
+        if before and files["env_copernicus.csv"]["commit_date"] < before[1]:
+            named.add(before[0])
+        assert d["multiyear"] == catalog.get(catalog_id).dataset_multiyear and d["analysis_forecast"] in named, catalog_id
     sst = files["sst_daily.csv"]["datasets"]["sst_daily"]
     script = (ROOT / "scripts" / "fetch_copernicus_daily.py").read_text()
     assert sst["multiyear"] == catalog.get("sst_daily").dataset_multiyear and f'"{sst["analysis_forecast"]}"' in script

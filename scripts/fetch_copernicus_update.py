@@ -7,8 +7,9 @@ Much faster than fetch_copernicus.py which downloads the full period.
 
 A month is written only when every variable has a value for it, and only after the months before it
 (D1d, 31/12, issue #88): a month with a missing variable is not written, nor any month after it, so
-the next run asks for it again, and the script exits with status 1 after writing the months before it.
-When no variable gives anything (the month is not published yet) nothing is written and it exits 0.
+the next run asks for it again, and the script exits with status MONTHS_LEFT_OUT (3) after writing the
+months before it; update_ec50.yml tells that status from a crash. When no variable gives anything (the
+month is not published yet) nothing is written and it exits 0.
 
 Usage:
     python scripts/fetch_copernicus_update.py
@@ -45,6 +46,7 @@ DEPTH_MAX  = 10.0
 CO2_PHYSICAL_RANGE_UATM = (250.0, 700.0)
 
 OUT_PATH = Path(__file__).parent.parent / "data" / "env_copernicus.csv"
+MONTHS_LEFT_OUT = 3       # exit status when months were not written (D1d); any other failure exits otherwise
 
 DATASETS = [
     {"name": "temperature", "my_id": "cmems_mod_med_phy-temp_my_4.2km_P1M-m",
@@ -112,7 +114,7 @@ def fetch_variable(cfg: dict, start: str, end: str) -> pd.Series:
 def months_to_write(new_df: pd.DataFrame, start: pd.Timestamp) -> tuple[pd.DataFrame, list[str]]:
     """The months to append: from `start`, one after the other, as long as every variable has a value (D1d, 31/12: a month
     with a missing variable is not written, nor any month after it, so that the next run asks for it again). Returns them and
-    a line for each month that has a value of some variable and is not written."""
+    a line for each month that is not written."""
     columns = [cfg["column"] for cfg in DATASETS]
     by_month = new_df.set_index("Datetime")
     write, expected, skipped = [], start, []
@@ -122,9 +124,8 @@ def months_to_write(new_df: pd.DataFrame, start: pd.Timestamp) -> tuple[pd.DataF
             write.append(month)
             expected = month + pd.DateOffset(months=1)
             continue
-        if row[columns].notna().any():
-            skipped.append(f"{month.strftime('%Y-%m')}: " + (f"no {', '.join(missing)}" if missing else
-                                                            "withheld, an earlier month is missing"))
+        skipped.append(f"{month.strftime('%Y-%m')}: " + (f"no {', '.join(missing)}" if missing else
+                                                        "withheld, an earlier month is missing"))
     return new_df[new_df["Datetime"].isin(write)], skipped
 
 
@@ -184,10 +185,11 @@ def main():
         print(f"  New range: {updated['Datetime'].min().strftime('%Y-%m')} → "
               f"{updated['Datetime'].max().strftime('%Y-%m')}")
     if skipped:
-        print(f"\nERROR: month(s) not written to {OUT_PATH.name}, asked for again at the next run:")
+        print(f"\nERROR: month(s) not written to {OUT_PATH.name}, asked for again at the next run (a product may not have "
+              "published them yet, or may be gone):")
         for line in skipped:
             print(f"  {line}")
-        raise SystemExit(1)
+        raise SystemExit(MONTHS_LEFT_OUT)
 
 
 if __name__ == "__main__":
