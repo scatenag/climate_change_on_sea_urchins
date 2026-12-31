@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 
 from climate_change_on_sea_urchins import (analyses, catalog, changepoint, common, mhw_lag_annual, mhw_lag_extra,
-                                      mhw_robustness, run_study, thermal_legacy)
+                                      mhw_robustness, thermal_legacy)
 from climate_change_on_sea_urchins.study_spec import load_study
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,15 +42,11 @@ NOT_APPLICABLE = {
 LONGEST_RUN = 10        # measured consecutive months of the response in the fixture (2010-09 -> 2011-06)
 
 
-@pytest.fixture(scope="module")
-def engine_run(tmp_path_factory):
-    """The inputs made by the script from the fixture, and `ccsu-run-study` on the study, both in a temporary folder."""
-    base = tmp_path_factory.mktemp("livorno_engine")
-    prepare.prepare(FIXTURE, base / "inputs")
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(run_study, "_r_available", lambda: False)
-        code = run_study.main([str(STUDY), "--inputs", str(base / "inputs"), "--out", str(base / "out")])
-    return code, base / "inputs", base / "out"
+@pytest.fixture
+def engine_run(livorno_engine_run):
+    """The inputs made by the script from the fixture, and `ccsu-run-study` on the study (conftest.py, shared with the
+    equivalence test)."""
+    return livorno_engine_run
 
 
 def _states(out):
