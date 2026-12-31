@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from climate_change_on_sea_urchins import catalog
 from climate_change_on_sea_urchins.study_spec import (
     StudySpec, StudySpecError, export_schema, load_study,
 )
@@ -226,7 +227,7 @@ def test_a_daily_product_cannot_be_declared_as_the_monthly_covariate(tmp_path):
     {"dataset": "cmems_mod_glo_phy-thetao_anfc_0.083deg_P1M-m"},        # monthly thetao of another product
     {"dataset": "anything_P1M-m"},
     {"dataset": "cmems_mod_med_phy-sal_my_4.2km_P1M-m"},
-    {"dataset": "cmems_mod_med_phy-tem_anfc_4.2km_P1M-m"},              # the product that follows, not the series' backbone
+    {"dataset": catalog.get("temperature_monthly").dataset_analysis_forecast},              # the product that follows, not the series' backbone
     {"provider": "somebody_else"},
     {"unit": "K"},
     {"variable": "bottomT"},                                            # another variable of the same product

@@ -71,12 +71,20 @@ jobs:
         if: steps.check_monthly.outputs.run_copernicus == 'true'
         run: pip install copernicusmarine xarray netcdf4 h5netcdf
 
+      # A month without every variable is not written and the script exits 3 (D1d, issue #88). Then the job goes on, so
+      # that the EC50 and the months that were written are committed, and its last step makes it fail. Any other failure
+      # of the script stops the job here, as before.
       - name: Update Copernicus environmental data (incremental)
+        id: copernicus_update
         if: steps.check_monthly.outputs.run_copernicus == 'true'
         env:
           COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
           COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
-        run: python scripts/fetch_copernicus_update.py
+        run: |
+          code=0
+          python scripts/fetch_copernicus_update.py || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 3 ]; then exit "$code"; fi
 
       # Full re-fetch (not incremental) of the daily SST cache used for MHW
       # detection. Runs on the same monthly cadence as the env-variable
@@ -155,3 +163,9 @@ jobs:
                   results/
           git diff --cached --quiet || git commit -m "Auto-update: env+EC50+SST data, Python+R analysis [skip ci]"
           git push origin main
+
+      - name: Fail if the Copernicus update left months out
+        if: steps.copernicus_update.outputs.code == '3'
+        run: |
+          echo "::error::scripts/fetch_copernicus_update.py left months out of data/env_copernicus.csv (its step lists them): the complete months before them, if any, were committed; the others are asked for again at the next monthly run"
+          exit 1
