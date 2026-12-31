@@ -5,7 +5,9 @@
 > (milestone in corso), [`../COME_SI_LAVORA.md`](../COME_SI_LAVORA.md) (regole), negli ADR e
 > nelle issue.
 
-**Ultimo aggiornamento:** 29 dicembre 2026
+**Ultimo aggiornamento:** 31 dicembre 2026
+
+**30–31/12, Livorno nel motore: i primi due passi, senza decisioni e senza numeri cambiati.** Fuse dopo una rilettura indipendente, sabotaggi visti fallire e CI verde; golden master invariato. Difetti minori dell'app di sviluppo (#115: etichetta «Test response (synthetic)» nella demo reale, CO₂ «surface (no depth axis)», «—» nelle celle vuote, data prima/dopo per regola in entrambe le demo, colonna «passes» al passo 3, numeri non finiti rifiutati nello studio, `ccsu-dashboard` corretto, chiude #61; minimo di Streamlit 1.52), verificata sull'app pubblicata dopo il riavvio del proprietario. L0 (#116): `examples/livorno_paracentrotus/study_engine.yaml`, lo studio di Livorno nel formato del motore accanto a quello della pipeline, che resta; `scripts/prepare_livorno_engine_inputs.py` prepara gli ingressi da `data/`; sulla fixture girano 14 analisi, spente speciazione (acqua delle prove non dichiarata), forecast (non chiesto) e DLNM (senza R), e le parti che chiedono una risposta continua (la serie misurata più lunga è di 10 mesi). L1 (#117): test di equivalenza fra pipeline e motore, marcato `golden`, solo dove il confronto del 30/12 (fuori da git) li ha trovati uguali (punto di svolta, controllo negativo, Pettitt, prima/dopo e scomposizione della risposta e delle variabili, stazionarietà di O₂, pH e salinità), contro la pipeline della stessa sessione e contro i file congelati del golden master; le altre differenze sono elencate con la causa, senza fissarne i numeri. Il resto del percorso (aggiornamento unico del golden master, M1.9) aspetta le decisioni del proprietario elencate sotto.
 
 **26–29/12, copertura mondiale, due demo senza credenziali, revisione dell'esperienza d'uso.** Fuse, ognuna dopo una rilettura
 indipendente, sabotaggi visti fallire, CI verde e golden master invariato (nessun numero di Livorno cambiato); le decisioni di metodo,
@@ -20,7 +22,7 @@ grafici e tabelle con colori, unità e p coerenti (#110); demo e CSV (#113): la 
 con ogni mese misurato e senza imputazione, data prima/dopo «per illustrazione» nella demo reale, formati del CSV proposti solo
 quando non ambigui (emendamento **provvisorio** di ADR-0017, che il proprietario aveva confermato: va riconfermato), riga dei limiti
 del passo 3 con il tasso nullo misurato più vicino all'autocorrelazione della corsa (6–8% su una serie come Livorno, 12–14% sulla
-temperatura della demo); primo ingresso e tutorial (#112): un solo pulsante principale «Try it now» che porta alla demo reale senza account, suggerimento della guida sopra il pulsante d'azione di ogni passo, illustrazione di un risultato marcata come tale, schema leggibile a 400 px, definizioni del glossario al passaggio del mouse, mappa che si apre sul Mar Ionio a scala regionale con l'avviso di controllare che il punto sia in mare. «About 1 minute» non è ancora misurato su Streamlit Cloud (MA.5). Dopo: Livorno nel motore.
+temperatura della demo); primo ingresso e tutorial (#112): un solo pulsante principale «Try it now» che porta alla demo reale senza account, suggerimento della guida sopra il pulsante d'azione di ogni passo, illustrazione di un risultato marcata come tale, schema leggibile a 400 px, definizioni del glossario al passaggio del mouse, mappa che si apre sul Mar Ionio a scala regionale con l'avviso di controllare che il punto sia in mare. «About 1 minute» non è ancora misurato su Streamlit Cloud (MA.5). Dopo: Livorno nel motore (sopra, 30–31/12).
 
 **24–26/12, le sedici analisi sono nel motore generico.** Fuse, ognuna dopo una rilettura indipendente, sabotaggi visti fallire
 e golden master invariato: mappa del passo 1 (#93), contratto del motore e pagina a sezioni (#94), F2 descrittive (#95), F4 eventi e
@@ -154,6 +156,7 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 - #88, prima del 12/1/2027: la correzione dell'identificativo della temperatura, che cosa portare sul branch del lavoro, e se lo
   script debba fallire invece di scrivere una cella vuota.
 - M1.15: se «Livorno ricostruito» valga per le sole analisi generiche.
+- Livorno nel motore, dopo L0 e L1: l'ambito dell'unico aggiornamento del golden master (solo Hobday, coppie reali e #84/#85, oppure anche i metodi provvisori del motore, e che cosa resta nella pipeline). Difetti trovati dal confronto del 30/12, da aprire come issue se il proprietario lo chiede: con la baseline 1991–2020 il riempimento della risposta tocca mesi prima della prima misura; il verdetto della dose termica non prevede il caso «regge solo il test parziale»; le medie del test di Pettitt usano convenzioni diverse fra pipeline e motore (`[:k]` contro `[:k+1]`), nessuna dichiarata.
 - I sei artefatti delle verifiche passate: li controlla lui; si cancellano dopo il suo esito.
 - MA.5, prova a mano sull'app di sviluppo.
 - Parte sulla seconda scheda del foglio in `note-dati-sorgente.md`: fuori finché non è chiarito
