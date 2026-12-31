@@ -32,8 +32,9 @@ and the months of the file that today's product does not have are listed. A grid
 Also with the third argument, the two analysis-forecast temperatures (monthly and daily, issue #88): the identifier the catalogue
 names now against the one that is retired on 2027-01-12, each downloaded on Livorno's box over the period both have, up to
 yesterday (the forecast days are not compared). The new one must download, with the expected units and standard name, values and
-enough times. Against the retiring one, it fails if units, standard name, grid, times, sea cells or any value differ (a difference
-of 1e-3 or more); the retiring one may be missing only from the retirement date.
+enough times. Against the retiring one, it fails if units, standard name, grid, times or sea cells differ, or if the mean of the
+box differs by the wide limit of ADR-0021 or more (the two versions are known to differ by less; the differences are reported); the
+retiring one may be missing only from the retirement date.
 usage: verify_download.py <output dir> [path to data/sst_daily.csv [path to data/env_copernicus.csv]]
 """
 import contextlib
@@ -122,6 +123,11 @@ RETIRING = {"temperature_monthly": "cmems_mod_med_phy-tem_anfc_4.2km_P1M-m",
 RETIRED_ON = dt.date(2027, 1, 12)
 MIN_COMMON_TIMES = {"temperature_monthly": MIN_COMMON_MONTHS, "sst_daily": 365}
 SUCCESSOR_UNITS, SUCCESSOR_STANDARD_NAME = "degrees_C", "sea_water_potential_temperature"      # as the catalogue declares thetao
+# PROVISIONAL (D1b, 31/12, by delegation of the owner; ADR-0022): the two versions are known to differ (box mean up to 0.62 degC
+# monthly and 0.40 daily, 29/11), so only a gross error of the box mean fails, with ADR-0021's rule: the largest change between
+# consecutive times of the file the script writes (data/env_copernicus.csv, 5.58 degC; data/sst_daily.csv, 3.55 degC), rounded up.
+# The differences are always reported.
+SUCCESSOR_MAX_DIFF = {"temperature_monthly": MONTHLY_CASES["temperature"]["max_diff_after"], "sst_daily": 3.6}
 
 
 def interval_limit(case: dict, interval: str) -> float:
@@ -368,8 +374,8 @@ def check_successor(key: str, report: dict, today: dt.date) -> list[str]:
         failures.append(f"{name}: {c['mask_differs']} values are there for one identifier only (sea cells or missing values)")
     if c["same_grid"] and not c["values_compared"]:
         failures.append(f"{name}: no value to compare")
-    elif c["max_abs_cell"] is not None and c["max_abs_cell"] >= MAX_DIFF_UNTIL_SPLIT:
-        failures.append(f"{name}: max |diff| of a cell {c['max_abs_cell']:.3g} is not below {MAX_DIFF_UNTIL_SPLIT}")
+    elif c["max_abs_box"] is not None and c["max_abs_box"] >= SUCCESSOR_MAX_DIFF[key]:
+        failures.append(f"{name}: max |diff| of the box mean {c['max_abs_box']:.3g} is not below {SUCCESSOR_MAX_DIFF[key]}")
     return failures
 
 
@@ -380,7 +386,8 @@ def successor_summary(successor: dict) -> list[str]:
         return "-" if v is None else f"{v:.4g}" if isinstance(v, float) else str(v)
     lines = ["", "## Analysis-forecast temperature: the successor identifier (issue #88)", "",
              "Livorno's box, the catalogue's depths, the period both have up to yesterday. "
-             f"Retirement of the old one: {RETIRED_ON.isoformat()}.", "",
+             f"Retirement of the old one: {RETIRED_ON.isoformat()}. Only a gross error fails: limit on the box mean "
+             + ", ".join(f"{k} {v}" for k, v in SUCCESSOR_MAX_DIFF.items()) + " (provisional); the differences are reported.", "",
              "| Case | Identifier | Version | Coverage (catalogue) | Units | Standard name | Depths (m) |", "|---|---|---|---|---|---|---|"]
     for key, r in successor.items():
         for side in (r["old"], r["new"]):

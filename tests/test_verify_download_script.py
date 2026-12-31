@@ -707,6 +707,13 @@ def test_the_successor_cases_are_the_two_temperatures_against_the_retiring_ident
     assert vd.RETIRED_ON == dt.date(2027, 1, 12) and vd.MIN_COMMON_TIMES == {"temperature_monthly": 12, "sst_daily": 365}
 
 
+def test_the_limit_on_the_values_is_the_wide_one_of_adr_0021():
+    # D1b, 31/12, by delegation of the owner: the largest change between consecutive times of the file the script writes
+    # (data/env_copernicus.csv 5.58 degC, data/sst_daily.csv 3.55 degC), rounded up; the monthly one is ADR-0021's for the temperature
+    assert vd.SUCCESSOR_MAX_DIFF == {"temperature_monthly": 5.6, "sst_daily": 3.6}
+    assert vd.SUCCESSOR_MAX_DIFF["temperature_monthly"] == vd.MONTHLY_CASES["temperature"]["max_diff_after"]
+
+
 @pytest.mark.parametrize("key,step,common", [("temperature_monthly", "M", 24), ("sst_daily", "D", 700)])
 def test_both_identifiers_are_downloaded_on_the_box_the_catalogue_depths_and_the_common_period(key, step, common):
     report, failures, client = _successor(key)
@@ -725,14 +732,33 @@ def test_both_identifiers_are_downloaded_on_the_box_the_catalogue_depths_and_the
 
 
 @pytest.mark.parametrize("sign", [1, -1])
-def test_one_value_that_differs_is_a_failure_and_is_measured_cell_and_box(sign):
+def test_one_value_that_differs_is_measured_cell_and_box(sign):
     report, failures, _ = _successor("temperature_monthly", {"one_value": sign * 0.3, "at": 3})
     c = report["comparison"]
-    # month 0: depth 1 has three sea cells, so its mean moves by 0.1 and the mean of the two depths by 0.05; 24 months
+    # month 3: depth 1 has three sea cells, so its mean moves by 0.1 and the mean of the two depths by 0.05; 24 months
     assert c["max_abs_cell"] == pytest.approx(0.3) and c["max_abs_box"] == pytest.approx(0.05)
     assert c["mean_box"] == pytest.approx(sign * 0.05 / 24)             # new - old, with its sign
     assert c["max_abs_cell_at"] == "2025-02-01"
-    assert failures == ["temperature_monthly, successor: max |diff| of a cell 0.3 is not below 0.001"], failures
+    assert failures == [], failures                                     # reported, below the wide limit
+
+
+@pytest.mark.parametrize("key,cell,fails", [
+    ("temperature_monthly", 33.0, False), ("temperature_monthly", 34.0, True),       # box mean 5.5 and 5.67 against 5.6
+    ("sst_daily", 21.0, False), ("sst_daily", 22.0, True),                           # box mean 3.5 and 3.67 against 3.6
+])
+def test_only_a_box_mean_that_differs_by_the_wide_limit_or_more_fails(key, cell, fails):
+    report, failures, _ = _successor(key, {"one_value": -cell, "at": 2})
+    box = report["comparison"]["max_abs_box"]
+    assert box == pytest.approx(cell / 6)
+    expected = [f"{key}, successor: max |diff| of the box mean {box:.3g} is not below {vd.SUCCESSOR_MAX_DIFF[key]}"]
+    assert failures == (expected if fails else []), failures
+
+
+def test_a_box_mean_that_differs_by_exactly_the_limit_fails(monkeypatch):
+    monkeypatch.setitem(vd.SUCCESSOR_MAX_DIFF, "temperature_monthly", 0.5)
+    report, failures, _ = _successor("temperature_monthly", {"one_value": -3.0, "at": 0})       # box means 14.25 and 13.75, exactly
+    assert report["comparison"]["max_abs_box"] == 0.5
+    assert failures == ["temperature_monthly, successor: max |diff| of the box mean 0.5 is not below 0.5"], failures
 
 
 @pytest.mark.parametrize("change,said", [
@@ -831,7 +857,8 @@ def test_the_summary_shows_the_measured_differences(tmp_path, monkeypatch):
     client.change = {"one_value": 0.3}
     code, out = _main(tmp_path, monkeypatch, _values(), client=client)
     text = (out / "summary.md").read_text()
-    assert code == 1 and "| temperature_monthly | 24 | 0 | 2024-11-01 | 2026-10-01 | True | 0 | 120 | 0.3 | 2024-11-01 | 0.05 | 0.002083 |" in text
+    assert code == 0 and "| temperature_monthly | 24 | 0 | 2024-11-01 | 2026-10-01 | True | 0 | 120 | 0.3 | 2024-11-01 | 0.05 | 0.002083 |" in text
+    assert "limit on the box mean temperature_monthly 5.6, sst_daily 3.6 (provisional)" in text
     assert _report(out)["successor"]["temperature_monthly"]["comparison"]["values_compared"] == 120      # 24 months x 5 sea values
 
 
