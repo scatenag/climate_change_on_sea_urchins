@@ -49,9 +49,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the retirement. No file of Livorno changes; the packaged copy of the real-environment demo keeps the identifier its file was
   written with.
 - **The monthly update no longer writes a month with an empty cell** (#88). A month without every variable, and any month after it,
-  is not written and is asked for again at the next run; `scripts/fetch_copernicus_update.py` then exits 1, and `update_ec50.yml`
-  still commits the EC50 and the months written before failing in its last step. Before, the month was written with the cell empty
-  and never asked for again, and for the temperature `load_data` filled it with the SST's monthly mean without saying so.
+  is not written and is asked for again at the next run; `scripts/fetch_copernicus_update.py` then exits 3, and `update_ec50.yml`
+  still commits the EC50 and the months written before failing in its last step (any other failure of the script stops the job, as
+  before). Before, the month was written with the cell empty and never asked for again. A month not written still enters
+  `data/data_extended.csv` when the EC50 goes further, with the temperature filled from the SST's monthly mean as for any month after
+  the end of the file (ADR-0027, unchanged here).
 - **Minor defects of the generic app** (the owner's request of 30/12). No number of any analysis changes; golden master identical.
   - **Test series.** Its label is "Test response (synthetic)" (`known_truth.LABEL`) in both demos and on the command line; it was
     "Synthetic response", which the real-environment demo showed over a real environment.

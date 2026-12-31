@@ -69,8 +69,9 @@ D1a, D1b, D1d prese per delega del proprietario, PROVVISORIE, ADR-0027):** scrip
 il salto misurato il 29/11 (media del riquadro fino a 0.62 °C mensile e 0.40 giornaliero; il multiyear sta sopra entrambe);
 `verify_download.yml` confronta le due versioni e fallisce solo per un errore grossolano (soglia larga di ADR-0021 sulla media del
 riquadro, 5.6 °C mensile e 3.6 giornaliero, differenze riportate); lo script mensile non scrive più un mese senza tutte le variabili
-(né i mesi dopo), lo richiede al giro successivo ed esce con errore, e `update_ec50.yml` committa comunque EC50 e mesi completi e poi
-fallisce. Il primo job dopo il ritiro è quello del 5/2/2027.
+(né i mesi dopo), lo richiede al giro successivo ed esce con stato 3, e `update_ec50.yml` committa comunque EC50 e mesi completi e poi
+fallisce. Limiti detti in ADR-0027: uno scarto sistematico sotto la soglia larga passa; un mese non scritto entra ancora in
+`data_extended.csv` con la temperatura dalla SST se l'EC50 va oltre. Il primo job dopo il ritiro è quello del 5/2/2027.
 
 ## Dove siamo
 
