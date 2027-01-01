@@ -118,6 +118,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Decisions N2–N6 of 31/12 applied to the generic engine and app** (ADR-0025, «Decisioni per delega del proprietario»). Livorno's
+  pipeline, the shared `classify` and the golden master are unchanged; L1 changes only in the wording of the expected difference on
+  the Pettitt means.
+  - **Dose verdict** (`thermal_legacy.engine_classify`). Every window falls in one bucket: both tests, rank test only, partial test
+    only (new; it was counted among "neither"), opposite direction, the two tests disagreeing in sign (new: one holds and the other's
+    estimate goes strictly the other way), neither. New verdicts `mixed_directions`, `partial_test_only`, `tests_disagree_in_sign`;
+    new summary keys `windows_partial_only` and `windows_sign_disagreement`. The panel colours and names the new cases and says that
+    one test alone is not a significant result.
+  - **Pettitt.** The summary of `regime_shift` declares how the means before and after are taken (`pettitt_means`), and the panel
+    shows it; a constant series is not tested (said as not performed).
+  - **Null rate in step 3.** Farther than 0.05 from the autocorrelations measured, the line gives both rates and says the rate of
+    the run is not known.
+  - **Map.** Without a point it opens on the world, not on the Ionian Sea.
+  - **Copernicus Marine credit.** Same wording, with the DOI of each product (analysis-forecast included) instead of the product page.
+  - **Demo outputs.** Real demo: the dose verdict goes from `no_window_significant` to `partial_test_only` (24-month window: partial
+    test Bonferroni p 0.027, coefficient −0.048; rank test not significant), with a note; `run.json` carries the new credit. Both
+    demos: the new keys above. CSV files identical.
+
 - **Onboarding and tour of the generic app after the UX review of 27/12** (no number of any analysis changes; golden master
   identical). The landing has one primary button, *Try it now: about 1 minute, no account*: the guided example on the copy of
   the real environment off Livorno, with the test series already chosen in step 2; then *Use my own data* (the three steps with

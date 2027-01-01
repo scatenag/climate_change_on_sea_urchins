@@ -5,7 +5,11 @@
 > (milestone in corso), [`../COME_SI_LAVORA.md`](../COME_SI_LAVORA.md) (regole), negli ADR e
 > nelle issue.
 
-**Ultimo aggiornamento:** 31 dicembre 2026
+**Ultimo aggiornamento:** 1 gennaio 2027
+
+**1/1, N2–N6 applicate nel motore e nell'app** (solo motore generico; golden master invariato, L1 cambia solo nel testo della
+differenza attesa sulle medie del Pettitt). Nella demo reale il verdetto della dose passa da «nessuna finestra» a «solo il test
+parziale» (finestra di 24 mesi); gli altri numeri delle demo sono identici.
 
 **31/12, decisioni di metodo del motore generico per delega del proprietario** (ADR-0025, sezione «Decisioni per delega del
 proprietario»). Il metodologo, contestato da un secondo metodologo indipendente, ha confermato le sette scelte del 24/12 e quelle del
@@ -145,8 +149,6 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 
 ## Da fare
 
-- La PR che applica N2–N6 di ADR-0025 (verdetto della dose, medie del Pettitt, riga del tasso nullo, mappa sul mondo, DOI
-  nell'attribuzione).
 - Confrontare la formula dell'attribuzione Copernicus Marine con il testo della licenza, quando lo si può aprire (ADR-0025, N6).
 - Misurare il nullo di una regressione con errori CAR(1) per la dose con serie molto persistenti (φ 0.8), candidata a sostituire il
   GLSAR (ADR-0025, voce 7).
