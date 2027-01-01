@@ -402,6 +402,49 @@ def test_the_assay_water_is_one_of_three_values_and_livorno_declares_none():
         StudySpec.model_validate(d)
 
 
+def _windows_res(rows):
+    """A per-window table as `run_in_study` builds it: (window, rank r, rank p, partial coefficient, partial p)."""
+    return pd.DataFrame([{"window_months": w, "detrended_spearman_r": r, "detrended_p": p, "dose_coef_given_time": c,
+                          "partial_p_dose_given_time": q} for w, r, p, c, q in rows])
+
+
+@pytest.mark.parametrize("rows, expected", [
+    # (window, rank r, rank p, partial coefficient, partial p); adverse = decrease (sign -1); three windows: Bonferroni x3
+    ([(12, -0.3, 1e-4, -0.2, 1e-4), (24, -0.3, 1e-4, -0.2, 1e-4), (36, -0.3, 1e-4, -0.2, 1e-4)], "robust_in_every_window"),
+    ([(12, -0.3, 1e-4, -0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "robust_in_some_windows"),
+    ([(12, -0.3, 1e-4, -0.2, 0.5), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "rank_test_only"),
+    ([(12, -0.1, 0.5, -0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "partial_test_only"),
+    ([(12, -0.3, 1e-4, -0.2, 0.5), (24, -0.1, 0.5, -0.2, 1e-4), (36, -0.1, 0.5, -0.1, 0.5)], "one_test_only"),
+    ([(12, -0.3, 1e-4, -0.2, 1e-4), (24, 0.3, 1e-4, 0.2, 1e-4), (36, -0.1, 0.5, -0.1, 0.5)], "mixed_directions"),
+    ([(12, -0.1, 0.5, -0.2, 1e-4), (24, 0.3, 1e-4, 0.2, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "mixed_directions"),
+    ([(12, 0.3, 1e-4, 0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "significant_in_the_opposite_direction"),
+    ([(12, 0.1, 0.5, -0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "tests_disagree_in_sign"),
+    # one test significant each way in the same window: opposite, never also a disagreement
+    ([(12, -0.3, 1e-4, 0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "significant_in_the_opposite_direction"),
+    # an estimate of exactly 0 is not "the other way": the window is among "neither"
+    ([(12, 0.0, 0.5, -0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "no_window_significant"),
+    ([(12, -0.1, 0.5, -0.1, 0.5), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "no_window_significant"),
+])
+def test_the_verdict_of_the_dose_names_every_case_of_the_two_tests(rows, expected):
+    # ADR-0025, N2 of 31/12: a window where only the partial test holds is said (it was counted among "neither"), so is one where
+    # a test holds and the other's estimate goes the other way, and a verdict with windows in both directions is "mixed".
+    from climate_change_on_sea_urchins import thermal_legacy
+    c = thermal_legacy.engine_classify(_windows_res(rows), -1, 0.05)
+    assert c["verdict"] == expected
+    buckets = [c[k] for k in ("windows_robust", "windows_suggestive_rank_only", "windows_partial_only",
+                              "windows_opposite_direction", "windows_sign_disagreement", "windows_not_surviving")]
+    assert sorted(w for b in buckets for w in b) == [12, 24, 36]          # every window in exactly one bucket
+
+
+def test_a_window_where_only_the_partial_test_holds_is_said_as_such():
+    from climate_change_on_sea_urchins import thermal_legacy
+    c = thermal_legacy.engine_classify(_windows_res([(12, -0.1, 0.5, -0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5)]), -1, 0.05)
+    assert c["windows_partial_only"] == [12] and 12 not in c["windows_not_surviving"]
+    # the same with the study's adverse direction the other way: more heat with a higher response is now the worse one
+    c = thermal_legacy.engine_classify(_windows_res([(12, 0.1, 0.5, 0.2, 1e-4), (24, 0.1, 0.5, 0.1, 0.5)]), +1, 0.05)
+    assert c["windows_partial_only"] == [12] and c["verdict"] == "partial_test_only"
+
+
 # --- the panels ---------------------------------------------------------------------------------------------------------------
 
 def _tl_summary(**kw):
@@ -424,7 +467,8 @@ def test_the_thermal_dose_sentence_and_table_come_from_the_values():
     assert text.startswith("Heat dose above 23.5 °C: the mean of the warmest month (August) in the 2000–2009 climatology of the "
                            "site. It is a threshold of the site, not a known limit of the species.")
     assert "with a lower response" in text
-    assert text.endswith("Both tests agree after correcting for the windows: 24 months; rank test only: 12 months; neither: 36 months.")
+    assert text.endswith("Both tests agree after correcting for the windows: 24 months; rank test only: 12 months; neither: 36 months. "
+                         "One test alone is not a significant result: each test is corrected on its own.")
     up = tl_panel.sentence(_tl_summary(adverse_direction="increase", windows_robust=[], windows_suggestive_rank_only=[],
                                        windows_not_surviving=[12, 24, 36]))
     assert "with a higher response" in up and up.endswith("Both tests agree after correcting for the windows: none; rank test "
@@ -443,6 +487,26 @@ def test_the_thermal_dose_sentence_and_table_come_from_the_values():
     assert tl_panel.best_window(s) == 24
     assert tl_panel.best_window(_tl_summary(windows_robust=[], windows_suggestive_rank_only=[])) == 24     # smallest p of all
     assert tl_panel.best_window(_tl_summary(windows_robust=[], windows_suggestive_rank_only=[12])) == 12
+
+
+def test_the_panel_says_the_partial_only_and_the_disagreeing_windows():
+    s = _tl_summary(windows_robust=[], windows_suggestive_rank_only=[], windows_partial_only=[24], windows_sign_disagreement=[12],
+                    windows_not_surviving=[36], verdict="partial_test_only")
+    text = tl_panel.sentence(s)
+    assert "partial test only: 24 months; " in text and "the other's estimate goes the other way: 12 months; " in text
+    assert text.endswith("neither: 36 months. One test alone is not a significant result: each test is corrected on its own.")
+    assert tl_panel.status_of(s) == {12: tl_panel.DISAGREE, 24: tl_panel.PARTIAL_ONLY, 36: tl_panel.NEITHER}
+    assert tl_panel.best_window(s) == 24 and tl_panel.glance_note(s) == "rank test only: 0; partial test only: 1"
+    assert tl_panel.best_window(_tl_summary(windows_robust=[], windows_suggestive_rank_only=[], windows_partial_only=[12],
+                                            windows_not_surviving=[24, 36])) == 12     # not the smallest p of all (24)
+    assert tl_panel.STATUS_COLORS[tl_panel.DISAGREE] != tl_panel.STATUS_COLORS[tl_panel.NEITHER]
+    only_disagree = _tl_summary(windows_robust=[], windows_suggestive_rank_only=[], windows_sign_disagreement=[24],
+                                windows_not_surviving=[12, 36])
+    assert tl_panel.sentence(only_disagree).endswith("One test alone is not a significant result: each test is corrected on its own.")
+    mixed = _tl_summary(windows_opposite_direction=[36], windows_not_surviving=[], verdict="mixed_directions")
+    assert tl_panel.sentence(mixed).endswith("Windows go in both directions: they are nested, so read them as a warning.")
+    old = _tl_summary()                                                     # a run written before 31/12: no new lists
+    assert "partial test only" not in tl_panel.sentence(old) and tl_panel.status_of(old)[12] == tl_panel.RANK_ONLY
 
 
 def _cu_summary(**kw):

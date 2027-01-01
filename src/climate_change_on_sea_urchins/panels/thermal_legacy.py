@@ -17,8 +17,10 @@ from .. import glossary
 from . import theme
 
 SECTION = "Heat dose"
-ROBUST, RANK_ONLY, OPPOSITE, NEITHER = "both tests", "rank test only", "significant, opposite direction", "neither"
-STATUS_COLORS = {ROBUST: theme.GOOD, RANK_ONLY: "#e9c46a", OPPOSITE: "#7b6fb0", NEITHER: theme.NEUTRAL}
+ROBUST, RANK_ONLY, PARTIAL_ONLY = "both tests", "rank test only", "partial test only"
+OPPOSITE, DISAGREE, NEITHER = "significant, opposite direction", "tests disagree in sign", "neither"
+STATUS_COLORS = {ROBUST: theme.GOOD, RANK_ONLY: "#e9c46a", PARTIAL_ONLY: "#f4a261", OPPOSITE: "#7b6fb0", DISAGREE: "#5c677d",
+                 NEITHER: theme.NEUTRAL}
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 
 
@@ -36,18 +38,20 @@ def plain(text: str) -> str:
 
 
 def categories(summary: dict) -> dict[str, list[int]]:
-    """The windows in the categories the analysis writes: both tests agree after the correction, the rank test only, significant in
-    the opposite direction, neither. The sentence, the colours and the card of the results at a glance all read them here."""
+    """The windows in the categories the analysis writes: both tests agree after the correction, the rank test only, the partial
+    test only, significant in the opposite direction, the tests disagree in sign, neither (ADR-0025, N2 of 31/12; a run written
+    before has no partial-only or disagreement lists). The sentence, the colours and the card of the results at a glance all read
+    them here."""
     return {ROBUST: list(summary["windows_robust"]), RANK_ONLY: list(summary["windows_suggestive_rank_only"]),
-            OPPOSITE: list(summary["windows_opposite_direction"]), NEITHER: list(summary["windows_not_surviving"])}
+            PARTIAL_ONLY: list(summary.get("windows_partial_only", [])), OPPOSITE: list(summary["windows_opposite_direction"]),
+            DISAGREE: list(summary.get("windows_sign_disagreement", [])), NEITHER: list(summary["windows_not_surviving"])}
 
 
 def status_of(summary: dict) -> dict[int, str]:
     c = categories(summary)
-    robust, rank, opposite = set(c[ROBUST]), set(c[RANK_ONLY]), set(c[OPPOSITE])
 
     def one(w):
-        return ROBUST if w in robust else RANK_ONLY if w in rank else OPPOSITE if w in opposite else NEITHER
+        return next((k for k in (ROBUST, RANK_ONLY, PARTIAL_ONLY, OPPOSITE, DISAGREE) if w in c[k]), NEITHER)
     return {int(r["window_months"]): one(r["window_months"]) for r in summary["per_window"]}
 
 
@@ -72,8 +76,12 @@ def sentence(summary: dict) -> str:
     c = categories(summary)
     return (lead + f"Both tests agree after correcting for the windows: {_windows(c[ROBUST])}; "
             f"rank test only: {_windows(c[RANK_ONLY])}; "
+            + (f"partial test only: {_windows(c[PARTIAL_ONLY])}; " if c[PARTIAL_ONLY] else "")
             + (f"significant in the opposite direction, more heat with a better response: {_windows(c[OPPOSITE])}; " if c[OPPOSITE] else "")
-            + f"neither: {_windows(c[NEITHER])}.")
+            + (f"one test holds while the other's estimate goes the other way: {_windows(c[DISAGREE])}; " if c[DISAGREE] else "")
+            + f"neither: {_windows(c[NEITHER])}."
+            + (" One test alone is not a significant result: each test is corrected on its own." if c[RANK_ONLY] or c[PARTIAL_ONLY] or c[DISAGREE] else "")
+            + (" Windows go in both directions: they are nested, so read them as a warning." if summary.get("verdict") == "mixed_directions" else ""))
 
 
 def glance(out: Path) -> dict:
@@ -82,7 +90,12 @@ def glance(out: Path) -> dict:
     summary = json.loads((out / "thermal_legacy_summary.json").read_text())
     c = categories(summary)
     return {"headline": sentence(summary), "passing": len(c[ROBUST]), "of": len(summary["windows_tested"]),
-            "label": "windows where both tests agree", "corrected": True, "note": f"rank test only: {len(c[RANK_ONLY])}"}
+            "label": "windows where both tests agree", "corrected": True, "note": glance_note(summary)}
+
+
+def glance_note(summary: dict) -> str:
+    c = categories(summary)
+    return f"rank test only: {len(c[RANK_ONLY])}" + (f"; partial test only: {len(c[PARTIAL_ONLY])}" if c[PARTIAL_ONLY] else "")
 
 
 def window_table(summary: dict) -> pd.DataFrame:
@@ -100,9 +113,10 @@ def window_table(summary: dict) -> pd.DataFrame:
 
 
 def best_window(summary: dict) -> int:
-    """The window of the scatter: the strongest robust one, else the strongest rank-only one, else the strongest of all
+    """The window of the scatter: the strongest robust one, else the strongest one-test-only one, else the strongest of all
     (smallest detrended p), as in the case's figure."""
-    pool = summary["windows_robust"] or summary["windows_suggestive_rank_only"] or [r["window_months"] for r in summary["per_window"]]
+    pool = (summary["windows_robust"] or summary["windows_suggestive_rank_only"] + summary.get("windows_partial_only", [])
+            or [r["window_months"] for r in summary["per_window"]])
     rows = [r for r in summary["per_window"] if r["window_months"] in pool]
     return int(min(rows, key=lambda r: r["detrended_p"])["window_months"])
 
@@ -111,7 +125,7 @@ def bars_figure(summary: dict) -> go.Figure:
     status = status_of(summary)
     rows = sorted(summary["per_window"], key=lambda r: r["window_months"])
     fig = go.Figure()
-    for s in (ROBUST, RANK_ONLY, OPPOSITE, NEITHER):
+    for s in (ROBUST, RANK_ONLY, PARTIAL_ONLY, OPPOSITE, DISAGREE, NEITHER):
         part = [r for r in rows if status[int(r["window_months"])] == s]
         if not part:
             continue
@@ -193,8 +207,9 @@ def render(out: Path, state: dict) -> None:
                "The colours are this panel's own key (two tests per window), not the ★ key of the lag charts. "
                "Green: both the rank test and the regression test (the dose added to time in a linear model) stay "
                f"below {summary['alpha']} after the Bonferroni correction over the windows, with more heat going with a worse "
-               "response; yellow: the rank test only, a fragile result; purple: significant the other way round, more heat "
-               "with a better response; grey: neither. Labels: both Bonferroni p values.")
+               "response; yellow: the rank test only, a fragile result; orange: the regression test only, also fragile; purple: "
+               "significant the other way round, more heat with a better response; slate: one test holds while the other's "
+               "estimate goes the other way; grey: neither. Labels: both Bonferroni p values.")
 
     win = best_window(summary)
     status = status_of(summary)[win]

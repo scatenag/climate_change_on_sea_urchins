@@ -377,15 +377,52 @@ def opposite_windows(res, adverse_sign, alpha):
     return sorted(int(w) for w in res.loc[wrong_rank | wrong_partial, "window_months"])
 
 
-def engine_verdict(robust, suggestive, opposite, tested):
-    """A neutral name of what the windows show."""
-    if robust:
-        return "robust_in_every_window" if len(robust) == len(tested) else "robust_in_some_windows"
-    if suggestive:
-        return "rank_test_only"
-    if opposite:
-        return "significant_in_the_opposite_direction"
-    return "no_window_significant"
+def engine_classify(res, adverse_sign, alpha):
+    """The windows of the generic engine in one bucket each (ADR-0025, F5 and N2 of 31/12), and the verdict. Bonferroni (and BH)
+    over the windows on both tests (`classify`, Livorno's function, unchanged). A window is
+    - robust: both tests clear Bonferroni, both estimates in the adverse direction (more dose, worse response);
+    - rank test only / partial test only: one clears it, both estimates in the adverse direction;
+    - opposite: a test clears it with its estimate the other way round (more dose, better response);
+    - sign disagreement: a test clears it in the adverse direction while the other's estimate goes the other way, not
+      significantly;
+    - not surviving: the rest.
+    Verdict, in this order: `mixed_directions` (a window holds in the adverse direction, with one test or both, and another is
+    significant in the opposite one: the windows are nested, so that is a warning), `robust_in_every_window`,
+    `robust_in_some_windows`, `one_test_only` (rank-only windows and partial-only windows), `rank_test_only`,
+    `partial_test_only`, `significant_in_the_opposite_direction`, `tests_disagree_in_sign`, `no_window_significant`."""
+    classify(res, adverse_sign, alpha)                          # adds the BH and Bonferroni columns
+    up_r = adverse_sign * res["detrended_spearman_r"] > 0
+    up_c = adverse_sign * res["dose_coef_given_time"] > 0
+    rank_sig, part_sig = res["p_bonferroni"] < alpha, res["partial_p_bonferroni"] < alpha
+    windows = lambda mask: sorted(int(w) for w in res.loc[mask, "window_months"])
+    robust = windows(up_r & up_c & rank_sig & part_sig)
+    rank_only = windows(up_r & up_c & rank_sig & ~part_sig)
+    partial_only = windows(up_r & up_c & part_sig & ~rank_sig)
+    opposite = opposite_windows(res, adverse_sign, alpha)
+    down_r = adverse_sign * res["detrended_spearman_r"] < 0           # strictly the other way: 0 or NaN is neither
+    down_c = adverse_sign * res["dose_coef_given_time"] < 0
+    disagree = [w for w in windows((up_r & rank_sig & down_c) | (up_c & part_sig & down_r)) if w not in opposite]
+    taken = set(robust) | set(rank_only) | set(partial_only) | set(opposite) | set(disagree)
+    not_surviving = sorted(int(w) for w in res["window_months"] if int(w) not in taken)
+    if (robust or rank_only or partial_only) and opposite:
+        verdict = "mixed_directions"
+    elif robust:
+        verdict = "robust_in_every_window" if len(robust) == len(res) else "robust_in_some_windows"
+    elif rank_only and partial_only:
+        verdict = "one_test_only"
+    elif rank_only:
+        verdict = "rank_test_only"
+    elif partial_only:
+        verdict = "partial_test_only"
+    elif opposite:
+        verdict = "significant_in_the_opposite_direction"
+    elif disagree:
+        verdict = "tests_disagree_in_sign"
+    else:
+        verdict = "no_window_significant"
+    return {"verdict": verdict, "windows_robust": robust, "windows_suggestive_rank_only": rank_only,
+            "windows_partial_only": partial_only, "windows_opposite_direction": opposite,
+            "windows_sign_disagreement": disagree, "windows_not_surviving": not_surviving}
 
 
 def run_in_study(run):
@@ -460,10 +497,9 @@ def run_in_study(run):
 
     res = pd.DataFrame(rows)
     alpha = run.spec.analysis.alpha
-    robust, suggestive, not_surviving, _ = classify(res, sign, alpha)
-    opposite = [w for w in opposite_windows(res, sign, alpha) if w not in robust and w not in suggestive]
-    not_surviving = [w for w in not_surviving if w not in opposite]
-    verdict = engine_verdict(robust, suggestive, opposite, rows)
+    buckets = engine_classify(res, sign, alpha)
+    opposite, partial_only, disagree = (buckets[k] for k in ("windows_opposite_direction", "windows_partial_only",
+                                                             "windows_sign_disagreement"))
 
     sens_rows = []
     for win, ok in covered.items():
@@ -504,8 +540,7 @@ def run_in_study(run):
         "rank_test": "detrended Spearman, p from the effective number of pairs (Pyper & Peterman 1998)",
         "partial_test": "coefficient of the dose given time, regression with AR(1) errors (GLSAR, iterated)",
         "years_above_threshold": above, "n_assays": int(len(real)),
-        "verdict": verdict, "windows_robust": robust, "windows_suggestive_rank_only": suggestive,
-        "windows_opposite_direction": opposite, "windows_not_surviving": not_surviving,
+        **buckets,
         "per_window": res.to_dict("records"),
         "tests": {"declared": 2 * len(cfg.windows_months), "performed": performed,
                   "not_performed": [{"window_months": w["window_months"], "reason": w["reason"]} for w in not_tested],
@@ -534,6 +569,12 @@ def run_in_study(run):
     if opposite:
         notes.append("Significant in the opposite direction (more heat with a better response): "
                      + ", ".join(f"{w} months" for w in opposite) + ".")
+    if partial_only:
+        notes.append("Only the partial test (dose given time, AR(1) errors) holds after the correction, not the rank test: "
+                     + ", ".join(f"{w} months" for w in partial_only) + ".")
+    if disagree:
+        notes.append("One test holds after the correction while the other's estimate goes the other way: "
+                     + ", ".join(f"{w} months" for w in disagree) + ".")
     notes.append(f"The threshold sensitivity adds {n_sens} descriptive tests, not counted above.")
     return AnalysisOutcome(files=["thermal_legacy.csv", "thermal_legacy_summary.json", "thermal_threshold_sensitivity.csv"],
                            tests=performed, notes=notes)

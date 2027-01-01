@@ -58,8 +58,8 @@ EXPECTED_DIFFERENCES = {
                                "differently (the order is the same: the input script writes the trials by date, then ID)",
     "negative_control: published split": "the pipeline's extra contrast at 2016-01-01 has no field in format 2",
     "negative_control: outlier identity": "the pipeline names the trial by ID, the engine by the line of the file",
-    "regime_shift: Pettitt means": "the mean before and after the response's break use different conventions on the two "
-                                   "sides, neither declared (candidate defect)",
+    "regime_shift: Pettitt means": "the engine's mean before includes the break, the last value before the change (Pettitt "
+                                   "1979, declared in its summary: ADR-0025, N3); the pipeline's leaves it out",
     "regime_shift: other series": "heatwave catalogue (Hobday against the pipeline's detection), complete years only, and the "
                                   "temperature source (ADR-0022)",
     "period_split: environment": "the pipeline tests the rows complete in every variable (joint dropna: the CO2 gap removes "

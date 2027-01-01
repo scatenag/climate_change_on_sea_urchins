@@ -66,12 +66,15 @@ NULL_RATES = (
            "measured, 13 lags, α = 0.05; 300 simulations each)", "driver_diff_acf1": -0.37, "band": "12–14%"},
 )
 NULL_LIMIT = "null rate"                 # formatted in limits() with the autocorrelation the run measured
+# Beyond the two measurements by more than this the rate is not known (ADR-0025, N4 of 31/12): both are given, not the nearer.
+NULL_RATE_REACH = 0.05
 
 
 def null_rate_limit(acf1: float | None, declared: int | None = None) -> str:
     """The limit of the p values, with the number of lags the run declared (`tests.declared` of run.json), the measured null rate
     whose autocorrelation is nearer the run's (on a tie the higher rate), and what it was measured on; both, with their
-    conditions, for a run that does not say its autocorrelation (or where it is not a number, as with a constant driver)."""
+    conditions, for a run that does not say its autocorrelation (or where it is not a number, as with a constant driver), and
+    for one whose autocorrelation is farther than NULL_RATE_REACH from every measurement, saying the rate is not known."""
     declared_words = f"the {declared} declared" if declared is not None else "all the lags declared"
     head = ("The p values are **Spearman's, corrected by Benjamini-Hochberg over the lags that were actually tested** (not "
             f"{declared_words} when some had too few pairs). The first differences are autocorrelated, which makes each p a little "
@@ -80,6 +83,11 @@ def null_rate_limit(acf1: float | None, declared: int | None = None) -> str:
                        f"anomaly is {r['driver_diff_acf1']:+.2f}, {r['band']} of analyses showed a lag that passes the correction")
     if acf1 is None or not math.isfinite(acf1):
         return head + "; ".join(words(r) for r in NULL_RATES) + ". With a shorter series or another autocorrelation it can differ."
+    measured = [r["driver_diff_acf1"] for r in NULL_RATES]
+    acf1 = round(acf1, 2)                          # as the line writes it: the test and the words agree at the bounds
+    if not min(measured) - NULL_RATE_REACH - 1e-9 <= acf1 <= max(measured) + NULL_RATE_REACH + 1e-9:
+        return (head + "; ".join(words(r) for r in NULL_RATES) + f"; here it is {acf1:+.2f}, outside the range measured, so the "
+                "rate for this run is not known.")
     nearest = min(NULL_RATES, key=lambda r: (abs(r["driver_diff_acf1"] - acf1), -NULL_RATES.index(r)))
     return (head + words(nearest) + f"; here it is {acf1:+.2f}, nearer that one. With a shorter series or another "
             "autocorrelation it can differ.")

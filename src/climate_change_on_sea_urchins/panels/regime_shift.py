@@ -242,6 +242,8 @@ def render(out: Path, state: dict) -> None:
                    "Not detecting them does not exclude a change of state; detecting them does not prove one is coming.")
 
     with st.expander("All the rank splits (Pettitt, descriptive)"):
+        if summary.get("pettitt_means"):                  # a run before 31/12 does not say it
+            st.caption(f"Means: {summary['pettitt_means']}.")
         shown = table.rename(columns={"break": "last value before the split", "first_after": "first value after"})
         st.dataframe(theme.styled(shown, {"mean_before": "{:.3g}", "mean_after": "{:.3g}"}),
                      hide_index=True, use_container_width=True, placeholder=theme.MISSING, column_config=theme.column_help(shown))
