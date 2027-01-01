@@ -399,7 +399,9 @@ def engine_classify(res, adverse_sign, alpha):
     rank_only = windows(up_r & up_c & rank_sig & ~part_sig)
     partial_only = windows(up_r & up_c & part_sig & ~rank_sig)
     opposite = opposite_windows(res, adverse_sign, alpha)
-    disagree = [w for w in windows((up_r & rank_sig & ~up_c) | (up_c & part_sig & ~up_r)) if w not in opposite]
+    down_r = adverse_sign * res["detrended_spearman_r"] < 0           # strictly the other way: 0 or NaN is neither
+    down_c = adverse_sign * res["dose_coef_given_time"] < 0
+    disagree = [w for w in windows((up_r & rank_sig & down_c) | (up_c & part_sig & down_r)) if w not in opposite]
     taken = set(robust) | set(rank_only) | set(partial_only) | set(opposite) | set(disagree)
     not_surviving = sorted(int(w) for w in res["window_months"] if int(w) not in taken)
     if (robust or rank_only or partial_only) and opposite:

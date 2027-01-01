@@ -84,6 +84,7 @@ def null_rate_limit(acf1: float | None, declared: int | None = None) -> str:
     if acf1 is None or not math.isfinite(acf1):
         return head + "; ".join(words(r) for r in NULL_RATES) + ". With a shorter series or another autocorrelation it can differ."
     measured = [r["driver_diff_acf1"] for r in NULL_RATES]
+    acf1 = round(acf1, 2)                          # as the line writes it: the test and the words agree at the bounds
     if not min(measured) - NULL_RATE_REACH - 1e-9 <= acf1 <= max(measured) + NULL_RATE_REACH + 1e-9:
         return (head + "; ".join(words(r) for r in NULL_RATES) + f"; here it is {acf1:+.2f}, outside the range measured, so the "
                 "rate for this run is not known.")

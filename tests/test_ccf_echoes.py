@@ -466,12 +466,13 @@ def test_the_null_rate_of_the_limits_is_the_one_measured_nearer_the_autocorrelat
     assert (livorno["band"], livorno["driver_diff_acf1"]) == ("6–8%", -0.17)
     assert (synthetic["band"], synthetic["driver_diff_acf1"]) == ("12–14%", -0.37)
     for acf1, chosen, other in ((-0.17, livorno, synthetic), (-0.26, livorno, synthetic), (-0.28, synthetic, livorno),
-                                (-0.374, synthetic, livorno), (-0.42, synthetic, livorno), (-0.12, livorno, synthetic)):
+                                (-0.374, synthetic, livorno), (-0.42, synthetic, livorno), (-0.12, livorno, synthetic),
+                                (-0.4249, synthetic, livorno), (-0.1151, livorno, synthetic)):
         line = step_run.null_rate_limit(acf1)
         assert chosen["band"] in line and chosen["on"] in line and other["band"] not in line, acf1
         assert f"{chosen['driver_diff_acf1']:+.2f}" in line and f"{acf1:+.2f}" in line
     # ADR-0025, N4 of 31/12: far from both measurements the rate is not known; both are given, never "nearer that one"
-    for acf1 in (0.1, -0.6, -0.43, -0.11):
+    for acf1 in (0.1, -0.6, -0.43, -0.11, -0.4251, -0.1149):
         line = step_run.null_rate_limit(acf1)
         assert all(r["band"] in line and r["on"] in line for r in step_run.NULL_RATES), acf1
         assert "nearer" not in line and f"here it is {acf1:+.2f}, outside the range measured" in line, acf1

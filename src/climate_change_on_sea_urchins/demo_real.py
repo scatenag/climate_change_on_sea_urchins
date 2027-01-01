@@ -112,7 +112,8 @@ def dataset_words(d: dict) -> str:
 
 def credit() -> str:
     """The credit the CMEMS licence asks for, with the DOI of each product the copy comes from (the products from the catalogue),
-    and of the analysis-forecast product of each, whose months the copy may hold (its provenance names a fallback dataset)."""
+    and of the analysis-forecast product of each series whose provenance names an analysis-forecast dataset its script falls back
+    on (today every series: the copy does not record which months came from it)."""
     prov = provenance()
     ids = ["sst_daily", *catalog.monthly_ids()]
     products = list(dict.fromkeys(catalog.get(i).product for i in ids))

@@ -419,6 +419,10 @@ def _windows_res(rows):
     ([(12, -0.1, 0.5, -0.2, 1e-4), (24, 0.3, 1e-4, 0.2, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "mixed_directions"),
     ([(12, 0.3, 1e-4, 0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "significant_in_the_opposite_direction"),
     ([(12, 0.1, 0.5, -0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "tests_disagree_in_sign"),
+    # one test significant each way in the same window: opposite, never also a disagreement
+    ([(12, -0.3, 1e-4, 0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "significant_in_the_opposite_direction"),
+    # an estimate of exactly 0 is not "the other way": the window is among "neither"
+    ([(12, 0.0, 0.5, -0.2, 1e-4), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "no_window_significant"),
     ([(12, -0.1, 0.5, -0.1, 0.5), (24, -0.1, 0.5, -0.1, 0.5), (36, -0.1, 0.5, -0.1, 0.5)], "no_window_significant"),
 ])
 def test_the_verdict_of_the_dose_names_every_case_of_the_two_tests(rows, expected):
@@ -493,6 +497,12 @@ def test_the_panel_says_the_partial_only_and_the_disagreeing_windows():
     assert text.endswith("neither: 36 months. One test alone is not a significant result: each test is corrected on its own.")
     assert tl_panel.status_of(s) == {12: tl_panel.DISAGREE, 24: tl_panel.PARTIAL_ONLY, 36: tl_panel.NEITHER}
     assert tl_panel.best_window(s) == 24 and tl_panel.glance_note(s) == "rank test only: 0; partial test only: 1"
+    assert tl_panel.best_window(_tl_summary(windows_robust=[], windows_suggestive_rank_only=[], windows_partial_only=[12],
+                                            windows_not_surviving=[24, 36])) == 12     # not the smallest p of all (24)
+    assert tl_panel.STATUS_COLORS[tl_panel.DISAGREE] != tl_panel.STATUS_COLORS[tl_panel.NEITHER]
+    only_disagree = _tl_summary(windows_robust=[], windows_suggestive_rank_only=[], windows_sign_disagreement=[24],
+                                windows_not_surviving=[12, 36])
+    assert tl_panel.sentence(only_disagree).endswith("One test alone is not a significant result: each test is corrected on its own.")
     mixed = _tl_summary(windows_opposite_direction=[36], windows_not_surviving=[], verdict="mixed_directions")
     assert tl_panel.sentence(mixed).endswith("Windows go in both directions: they are nested, so read them as a warning.")
     old = _tl_summary()                                                     # a run written before 31/12: no new lists
