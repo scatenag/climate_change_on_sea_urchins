@@ -452,13 +452,12 @@ def test_no_scrolling_table_of_the_panels_cuts_a_long_text(drawn_panels):
 
 # --- E6: the map ---------------------------------------------------------------------------------------------------------
 
-def test_the_map_opens_on_a_region_of_sea_and_on_the_pin_once_there_is_one():
+def test_the_map_opens_on_the_world_and_on_the_pin_once_there_is_one():
+    # ADR-0026 and ADR-0025, N5 of 31/12: the catalogue covers the world, so the map does not open on one sea (#112 did: Ionian, 4)
     location, zoom = step_site.map_view(None)
-    assert list(location) == list(step_site.DEFAULT_SEA) and zoom == step_site.REGION_ZOOM >= 4
-    d = catalog.get(step_site.CATALOG_ID).domain
-    assert d.lat_min < location[0] < d.lat_max and d.lon_min < location[1] < d.lon_max     # inside the Mediterranean products
+    assert list(location) == [20.0, 0.0] and zoom == 2
     location, zoom = step_site.map_view((-33.9, 18.4))
-    assert list(location) == [-33.9, 18.4] and zoom >= step_site.REGION_ZOOM
+    assert list(location) == [-33.9, 18.4] and zoom == step_site.MAP_ZOOM == 9
 
 
 def test_with_a_pin_the_map_says_to_check_it_is_on_the_sea(monkeypatch, tmp_path):
@@ -469,7 +468,7 @@ def test_with_a_pin_the_map_says_to_check_it_is_on_the_sea(monkeypatch, tmp_path
     at = _app().run()
     _button(at, landing.OWN_BUTTON).click().run()
     fig = fake.calls[-1]["fig"]
-    assert fig.location == list(step_site.DEFAULT_SEA) and fig.options["zoom"] == step_site.REGION_ZOOM
+    assert fig.location == [20.0, 0.0] and fig.options["zoom"] == 2
     assert step_site.PIN_NOTE not in [c.value for c in at.caption]
     at.session_state["s1_lat"], at.session_state["s1_lon"] = "42.5", "11.0"
     at.run()

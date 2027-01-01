@@ -207,12 +207,18 @@ def test_every_manifest_names_its_datasets_the_copy_and_its_known_issues_and_no_
     assert demo.run_seed({"download_manifest": demo_real.environment()["sst_daily"].manifest}) is None
 
 
-def test_the_credit_is_the_cmems_one_with_the_page_of_each_product():
+def test_the_credit_is_the_cmems_one_with_the_doi_of_each_product():
+    # ADR-0025, N6 of 31/12: the wording the licence asks for derived products, then the DOI of every product the copy may come
+    # from, the analysis-forecast continuation included (the provenance says its months may be in the copy)
     credit = demo_real.credit()
-    assert credit.startswith("Generated using E.U. Copernicus Marine Service Information") and "Contains modified" not in credit
-    for catalog_id in ("sst_daily", *MONTHLY):
-        product = catalog.get(catalog_id).product
-        assert demo_real.PRODUCT_PAGE.format(product=product) in credit
+    assert credit.startswith("Generated using E.U. Copernicus Marine Service Information; ") and "Contains modified" not in credit
+    products = {catalog.get(i).product for i in ("sst_daily", *MONTHLY)}
+    assert products == {"MEDSEA_MULTIYEAR_PHY_006_004", "MEDSEA_MULTIYEAR_BGC_006_008"}
+    for product in products | {demo_real.ANALYSIS_FORECAST_OF[p] for p in products}:
+        assert f"{product} (https://doi.org/{demo_real.DOIS[product]})" in credit, product
+    assert demo_real.DOIS["MEDSEA_MULTIYEAR_PHY_006_004"] == "10.48670/mds-00375"      # read from the public catalogue, 31/12
+    assert demo_real.DOIS["MEDSEA_ANALYSISFORECAST_BGC_006_014"] == "10.48670/mds-00358"
+    assert "data.marine.copernicus.eu/product" not in credit
 
 
 # --- the way in ------------------------------------------------------------------------------------------------------

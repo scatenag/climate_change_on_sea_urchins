@@ -734,3 +734,20 @@ def test_no_word_of_the_case_in_the_panels():
         text = (root / f"{a}.py").read_text()
         for word in ("EC50", "Livorno", "urchin", "µg/L", "2016", "copper"):
             assert word not in text, (a, word)
+
+
+def test_the_convention_of_the_pettitt_means_is_declared_in_the_summary(long_run):
+    # ADR-0025, N3 of 31/12: the break is x_t, the last value before the change (Pettitt 1979 splits x_1..x_t from x_t+1..x_T);
+    # the mean before includes it. Said in the output, not only in the code.
+    from climate_change_on_sea_urchins import regime_shift
+    out, _, _ = long_run
+    s = _json(out, "regime_shift_summary.json")
+    assert s["pettitt_means"] == regime_shift.PETTITT_MEANS
+    assert "up to and including the break" in s["pettitt_means"] and "after it" in s["pettitt_means"]
+
+
+def test_a_constant_series_has_no_pettitt_split():
+    # every |U_t| is 0 on a constant series: argmax would put a "break" at the first value with p = 1
+    from climate_change_on_sea_urchins import regime_shift
+    assert regime_shift._pettitt_row("environment", "pH", list(range(12)), [8.1] * 12) is None
+    assert regime_shift._pettitt_row("environment", "pH", list(range(12)), [8.1] * 11 + [8.0]) is not None

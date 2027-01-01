@@ -262,8 +262,11 @@ HEAT_SERIES = (("total_mhw_days", "heatwave days per year"), ("cum_intensity_sum
 
 def _pettitt_row(kind, name, labels, values):
     """One Pettitt test, with the convention of `pettitt`: the break is the last value before the change. The means are of
-    the values up to and including it, and of those after it."""
+    the values up to and including it, and of those after it (PETTITT_MEANS). None for a constant series, which has no split
+    (every |U_t| is 0)."""
     values = np.asarray(values, float)
+    if np.unique(values).size < 2:
+        return None
     k, p = pettitt(values)
     return {"kind": kind, "series": name, "n": int(len(values)), "break": str(labels[k]),
             "first_after": str(labels[k + 1]) if k + 1 < len(values) else None, "p_value": p,
@@ -322,6 +325,9 @@ def early_warning(values, seed, n_surrogates=EWS_SURROGATES):
 
 
 DESCRIPTIVE = "descriptive: the Pettitt test treats neighbouring values as independent, so its p is too small"
+# How the means around a Pettitt break are taken (ADR-0025, N3 of 31/12): written in the summary.
+PETTITT_MEANS = ("the break is the last value before the change (Pettitt 1979 splits x_1..x_t from x_t+1..x_T at the t of the "
+                 "largest |U_t|): mean_before is over the values up to and including the break, mean_after over the values after it")
 
 
 def _verdict(label, response, heat, index, ews, alpha):
@@ -372,7 +378,10 @@ def run_in_study(run):
     response = heat = None
     if len(real) >= MIN_RESPONSE_MONTHS:
         response = _pettitt_row("response", label, [d.date().isoformat() for d in real["Datetime"]], real[RESPONSE_COL])
-        rows.append(response)
+        if response is None:
+            not_performed.append("break of the response: the same value in every measured month")
+        else:
+            rows.append(response)
     else:
         not_performed.append(f"break of the response: {len(real)} months with a measurement, fewer than {MIN_RESPONSE_MONTHS}")
 
@@ -401,7 +410,11 @@ def run_in_study(run):
         if len(means) < MIN_YEARS:
             not_performed.append(f"break of {c}: {len(means)} years with all 12 months, fewer than {MIN_YEARS}")
             continue
-        rows.append(_pettitt_row("environment", c, names(means.index), means.values))
+        row = _pettitt_row("environment", c, names(means.index), means.values)
+        if row is None:
+            not_performed.append(f"break of {c}: the same value in every year")
+            continue
+        rows.append(row)
         annual_env[c] = {"years": [int(y) for y in means.index], "values": [float(v) for v in means.values]}
 
     index = None
@@ -440,7 +453,7 @@ def run_in_study(run):
     stress.to_csv(run.out / "regime_shift_stress_index.csv", index=False)
 
     summary = {
-        "response_label": label, "alpha": alpha, "pettitt": DESCRIPTIVE,
+        "response_label": label, "alpha": alpha, "pettitt": DESCRIPTIVE, "pettitt_means": PETTITT_MEANS,
         "response_regime_shift": response, "mhw_exposure_break": heat,
         "multifactorial_stress_index": index, "early_warning_signals": ews,
         "critical_slowing_down_detected": None if ews is None else ews["critical_slowing_down_detected"],

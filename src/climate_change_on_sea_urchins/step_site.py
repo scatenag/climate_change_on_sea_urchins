@@ -56,8 +56,11 @@ USER_KEY, PW_KEY = "s1_user", "s1_pw"
 VARIABLES_KEY = "s1_variables"
 MAP_KEY = "s1_map"
 MAP_ZOOM = 9                        # with a point: close enough to see the box of BBOX_DELTA degrees, and the coast
-REGION_ZOOM = 4                     # with no point: a sea at a time, not the world (a click at world zoom lands anywhere, on land too)
-DEFAULT_SEA = (36.5, 18.0)          # where the map opens with no point: the Ionian Sea, the middle of the finer Mediterranean products
+# With no point the map opens on the whole world, which the catalogue covers (ADR-0026; ADR-0025, N5 of 31/12): opening on a
+# Mediterranean sea (as from #112) said the tool was the Mediterranean's. A click at this zoom is coarse: the map then centres on
+# the point at MAP_ZOOM, the fields stay editable, PIN_NOTE says to check the sea, and a point on land is refused at the download.
+WORLD_VIEW = (20.0, 0.0)
+WORLD_ZOOM = 2
 PIN_NOTE = "Check that the pin is on the sea: a point on land with no sea cell in its box is refused at the download"
 PROPOSED_KEY = "s1_bl_proposed"     # the baseline last proposed: the fields follow the point while they still hold it
 NRT_NOTE = ("Each series is the product's reprocessed (multiyear) series, up to its last month; the near-real-time continuation "
@@ -207,8 +210,8 @@ def _point(lat, lon) -> tuple[float, float] | None:
 
 
 def map_view(point) -> tuple[tuple[float, float], int]:
-    """Where the map opens: on the chosen point, close enough to see the coast and the box; with no point, on a region of sea."""
-    return (DEFAULT_SEA, REGION_ZOOM) if point is None else (tuple(point), MAP_ZOOM)
+    """Where the map opens: on the chosen point, close enough to see the coast and the box; with no point, on the world."""
+    return (WORLD_VIEW, WORLD_ZOOM) if point is None else (tuple(point), MAP_ZOOM)
 
 
 def _site_map(variable) -> None:

@@ -37,8 +37,15 @@ SOURCE_COLUMNS = {"temperature_monthly": "Temperature", "ph_monthly": "pH", "sal
                   "co2_monthly": "CO2"}
 
 BUTTON = "🌊 Try it with real environmental data (Livorno, Copernicus Marine, no account)"
-CMEMS_CREDIT = "Generated using E.U. Copernicus Marine Service Information"     # the wording the CMEMS licence asks for
-PRODUCT_PAGE = "https://data.marine.copernicus.eu/product/{product}/description"
+# The wording the Copernicus Marine licence asks for a product or service made with its data (paragraph 2.4, as its help centre
+# gives it), followed by the DOI of each product used (ADR-0025, N6 of 31/12).
+CMEMS_CREDIT = "Generated using E.U. Copernicus Marine Service Information"
+# DOIs read from the public Copernicus Marine catalogue on 2026-12-31 (the toolbox's describe, with no credentials).
+DOIS = {"MEDSEA_MULTIYEAR_PHY_006_004": "10.48670/mds-00375", "MEDSEA_MULTIYEAR_BGC_006_008": "10.48670/mds-00374",
+        "MEDSEA_ANALYSISFORECAST_PHY_006_013": "10.48670/mds-00359", "MEDSEA_ANALYSISFORECAST_BGC_006_014": "10.48670/mds-00358"}
+# The analysis-forecast product of each multiyear one: the scripts that made the copy fall back on it (provenance, `datasets`).
+ANALYSIS_FORECAST_OF = {"MEDSEA_MULTIYEAR_PHY_006_004": "MEDSEA_ANALYSISFORECAST_PHY_006_013",
+                        "MEDSEA_MULTIYEAR_BGC_006_008": "MEDSEA_ANALYSISFORECAST_BGC_006_014"}
 BOX_REASON = "the box the repository's scripts request around the site (bbox_delta of the case's study file)"
 NOT_SHIPPED = ("The response measured at this site (the sea-urchin case) is not shipped with this demo: the response is yours in "
                "step 2, your own file or a test series.")
@@ -104,9 +111,18 @@ def dataset_words(d: dict) -> str:
 
 
 def credit() -> str:
-    """The credit the CMEMS licence asks for, with the page of each product the copy comes from (built from the catalogue)."""
-    products = list(dict.fromkeys(catalog.get(i).product for i in ["sst_daily", *catalog.monthly_ids()]))
-    return f"{CMEMS_CREDIT}: " + ", ".join(f"{p} ({PRODUCT_PAGE.format(product=p)})" for p in products) + "."
+    """The credit the CMEMS licence asks for, with the DOI of each product the copy comes from (the products from the catalogue),
+    and of the analysis-forecast product of each, whose months the copy may hold (its provenance names a fallback dataset)."""
+    prov = provenance()
+    ids = ["sst_daily", *catalog.monthly_ids()]
+    products = list(dict.fromkeys(catalog.get(i).product for i in ids))
+    fallback = list(dict.fromkeys(ANALYSIS_FORECAST_OF[catalog.get(i).product] for i in ids
+                                  if datasets(i, prov).get("analysis_forecast")))
+    doi = lambda p: f"{p} (https://doi.org/{DOIS[p]})"
+    text = f"{CMEMS_CREDIT}; " + ", ".join(doi(p) for p in products)
+    if fallback:
+        text += "; for the months the copy may take from the analysis-forecast continuation, " + ", ".join(doi(p) for p in fallback)
+    return text + "."
 
 
 def label() -> str:
