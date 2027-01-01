@@ -44,9 +44,9 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   mediterraneo). Un punto lì prende il prodotto globale. I riquadri sono larghi dalla parte del globale
   (il fondo del Golfo di Saros, a est di 26.7° E, cade nel primo e prende il globale: si perde la risoluzione, non il dato). Non si
   legge una maschera terra/mare: per leggerla servono le credenziali. Fuori da questi due, dentro il riquadro, resta la regola di prima
-  (un lago o un punto interno: il download lo rifiuta con il messaggio che non sceglie fra «interno» e «mare non coperto»).
+  (un lago o un punto interno: il download lo rifiuta con il messaggio che non sceglie fra «interno» e «mare non coperto»). *(31/12: **confermata per delega del proprietario**, ADR-0025, voce 8.)*
 - **PROVVISORIA: un punto su terra non si sposta.** Il download, come prima, lo rifiuta e nomina la cella di mare più vicina e la sua
-  distanza (anche con il prodotto globale); il passo 1 lo dice sotto la mappa. Spostarlo da sé cambierebbe il sito senza dirlo.
+  distanza (anche con il prodotto globale); il passo 1 lo dice sotto la mappa. Spostarlo da sé cambierebbe il sito senza dirlo. *(31/12: **confermata per delega del proprietario**, ADR-0025, voce 9.)*
 - **PROVVISORIA (metodologo, 26/12): la scatola si allarga sulle griglie grossolane.** Semi-ampiezza effettiva
   h = max(semi-ampiezza dichiarata, metà del passo di griglia della fonte + 1e-6); ogni fonte del catalogo ha il passo in gradi
   (`grid_step_deg`: 1/24 per il Mediterraneo, 0.05 per OSTIA, 1/12 per la fisica globale, 0.25 per la biogeochimica globale). Il
@@ -58,7 +58,7 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   verifica per ogni voce). Il manifest registra anche in `cells` quante celle il prodotto ha restituito (`returned`, che
   sostituisce `in_box`), quante sono mare con dati, latitudine, longitudine e distanza dal sito di ognuna (`used`, `km`) e quante
   stanno fuori dalla scatola (`outside_box`); i testi dei risultati (limiti del passo 3, provenienza) prendono il passo della griglia
-  e la scatola dai manifest, non da una misura scritta a mano.
+  e la scatola dai manifest, non da una misura scritta a mano. *(31/12: **confermata per delega del proprietario**, ADR-0025, voce 10.)*
 - **Download e provenienza.** `download._open_product` usa il prodotto di `source_for`; il manifest della serie dice in `dataset` il
   dataset usato e in `product` identificativo, passo della griglia, unità nativa, primo giorno del prodotto, **che cosa è**
   (`kind`: `model` o `satellite`) e che cosa è il suo valore (`description`: per OSTIA un'analisi satellitare della temperatura di
@@ -70,7 +70,8 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   caricamento rifiuta un dataset diverso da quello che il catalogo prende per il sito (schema rigenerato).
 - **Come prima, solo il prodotto multiyear** (scelta provvisoria di ADR-0021, ora anche per i globali): l'analysis-forecast è nel
   catalogo ma non si scarica. Per un sito globale la SST finisce quindi oggi al 2026-06-30, cinque mesi prima di quella mediterranea.
-- **Passo 1.** La mappa mostra il mondo (zoom 2; dal 29/12, #112, si apre invece sul Mar Ionio a scala regionale, zoom 4) e, quando c'è un punto, si centra su di esso (zoom 9, per vedere la scatola): il
+- **Passo 1.** La mappa mostra il mondo (zoom 2; dal 29/12, #112, si apre invece sul Mar Ionio a scala regionale, zoom 4; *31/12, per
+  delega del proprietario, ADR-0025 N5: di nuovo sul mondo, zoom 2, come diceva questo ADR*) e, quando c'è un punto, si centra su di esso (zoom 9, per vedere la scatola): il
   riquadro mediterraneo evidenziato, i due mari esclusi tratteggiati, il limite di 80° S dei modelli. Per il punto scelto, una tabella
   con una riga per variabile: la fonte in parole (per esempio «Mediterranean model 1/24°», «global satellite 0.05°»), il periodo dal
   primo all'ultimo giorno e la nota del primo anno; sotto, che si usa solo la serie rielaborata (multiyear) e non la continuazione in
@@ -112,7 +113,7 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
     | Sud, senza trend | 1.4% | 1.1% |
     | Nord (controllo) | 1.2–1.7% | 1.2–1.7% |
 
-    In nessuna replica un ritardo supera BH (misura del metodologo, 26/12).
+    In nessuna replica un ritardo supera BH (misura del metodologo, 26/12). *(31/12: **confermata per delega del proprietario**, ADR-0025, voce 11.)*
   - **Dose termica** (`thermal_legacy`, solo `run_in_study`): gli anni sopra la soglia (`MIN_YEARS_ABOVE` = 2) sono anni delle ondate
     distinti, quindi un'estate sopra soglia a cavallo del capodanno conta una volta; `years_above_threshold` ne porta le etichette.
   - Restano come sono: la media annuale dell'indice PC1 nel pannello di `regime_shift` (per anno solare, solo un'immagine), il
@@ -129,13 +130,13 @@ prodotti globali, con la stessa licenza del servizio e lo stesso toolbox; servon
   di meno di 0.2 punti per −0.05 di pH a pH 8.1, 20 °C e salinità 38, e di meno di 0.5 punti in tutto l'intervallo delle costanti:
   misura dell'assistente, il metodologo aveva scritto 0.2 per tutto l'intervallo, ma il caso peggiore è circa 0.34); il rame legato
   alla materia organica, maggiore vicino alle coste e agli estuari, non è modellato. Un test lo misura, e fallirebbe se l'alcalinità
-  entrasse come valore assoluto e non nel rapporto.
+  entrasse come valore assoluto e non nel rapporto. *(31/12: **confermata per delega del proprietario**, ADR-0025, voce 12.)*
 - **Verifica sul servizio vero** (`scripts/verify_download.py`, lanciata dal proprietario): il caso del Mar Nero diventa un caso del
   prodotto globale; al suo posto, per il messaggio che non sceglie, un punto interno dentro il riquadro (Anatolia, 39.0° N 33.0° E);
   in più l'Atlantico al largo di Lisbona (38.5, −9.6) e il Pacifico al largo di Monterey (36.6, −122.2), SST dal 2020, e con il terzo
   argomento le cinque variabili mensili nel punto atlantico. Ognuno deve venire dal dataset globale che `source_for` indica e avere
   valori in un intervallo plausibile nell'unità delle analisi (**PROVVISORIO**: largo, ferma solo un errore grossolano come un'unità
-  rimasta in kelvin o in pascal).
+  rimasta in kelvin o in pascal). *(31/12: **confermata per delega del proprietario**, ADR-0025, voce 13.)*
 
 ## Alternative
 
