@@ -431,7 +431,7 @@ nominale è piccolo. Dashboard: «only ~0.01 units… genuinely biological» fis
 | Acqua delle prove | (a) **campo nuovo** `responses[].assay_water` | valori `site_natural_seawater`, `other_natural_seawater`, `artificial_seawater`; assente = non dichiarato → (c). Si esegue solo con `site_natural_seawater` | non dichiarato (in attesa) → (c) |
 | Riferimento | (b) | media prima di `split_date` (serve la cesura) | idem |
 | Alcalinità | (b) | regola di oggi (TA ∝ S, 2600 µmol/kg a S=38), dichiarata nell'uscita; la quota è insensibile a ±100 µmol/kg (verifica del modulo, `:50-52`); alternativa citabile: relazione TA–S del Mediterraneo di Schneider et al. 2007 (*GRL* 34:L15608) | idem |
-| Quota del pH | (b) | riportata solo se il calo nominale è > 0 **e** il Mann-Whitney unilaterale pre>post ha p < α; altrimenti «quota non riportata: la risposta non cala» (decisione del 29/11 resa operativa: la soglia sul p è la mia proposta) | sempre |
+| Quota del pH | (b) | riportata solo se il calo nominale è > 0 **e** il Mann-Whitney unilaterale pre>post ha p < α; altrimenti «quota non riportata: la risposta non cala» (decisione del 29/11 resa operativa: la soglia sul p è la mia proposta) *(31/12, per delega del proprietario: la soglia sul p non è stata adottata; vale il codice, solo calo > 0; ADR-0025)* | sempre |
 | Scala del pH | (b) | il prodotto MEDSEA dà il pH in scala totale, coerente con le costanti (Lueker 2000, Dickson 1990): dichiararlo | idem |
 
 **Elenco delle unità di concentrazione** (riconoscimento, nessuna conversione: la correzione è un rapporto, indipendente dalla
@@ -482,7 +482,7 @@ value_degC: float, source: str}` (la fonte è testo mostrato, mai interpretato).
 | Copertura della finestra | (a) `min_window_coverage` | 1.0 (finestra coperta per intero, altrimenti dose mancante: R2) | normalizzazione sulla finestra nominale |
 | Sensibilità | (a) `sensitivity_offsets_degC` | [−2,−1,0,+1,+2] attorno alla soglia, **a ogni finestra** (non alla finestra «robusta») | 22–26 alla 24 mesi |
 | Segno atteso | (b) R1 | `adverse_sign·coef > 0` (più dose → peggio) | negativo |
-| Errori dell'OLS | (a) `ols_covariance` | `HAC` (Newey & West 1987, ritardi ⌊4(n/100)^{2/9}⌋) sulle prove ordinate, dichiarato approssimato con i buchi | `nonrobust` |
+| Errori dell'OLS | (a) `ols_covariance` | `HAC` (Newey & West 1987, ritardi ⌊4(n/100)^{2/9}⌋) sulle prove ordinate, dichiarato approssimato con i buchi *(proposta non adottata: F5 usa GLSAR, senza campo; ADR-0025)* | `nonrobust` |
 
 **3. Minimi.** SST giornaliera; ≥ 30 prove reali con la finestra coperta (OLS a 3 parametri e Spearman detrendizzato); la soglia
 superata in almeno 2 anni distinti nel periodo (altrimenti la dose è quasi ovunque 0).
@@ -712,9 +712,11 @@ Livorno a ogni PR (le funzioni cambiano firma, i valori di Livorno no).
 1. **Soglia della dose termica:** default MMM della baseline (C, raccomandata) o solo soglia dichiarata (A, analisi spenta senza).
 2. **Forecast spento di default** e metodo generico diverso da quello di Livorno (eccezione alla regola «stesse funzioni con i
    parametri di Livorno»).
-3. **Quota del pH nella speciazione:** riportata solo con calo > 0 **e** Mann-Whitney p < α (la soglia sul p è mia).
+3. **Quota del pH nella speciazione:** riportata solo con calo > 0 **e** Mann-Whitney p < α (la soglia sul p è mia). *(31/12: adottata senza la soglia sul p; ADR-0025.)*
 4. **Prewhitening** non eseguito nel motore generico fino a V3.1 (rispetta ADR-0000 voce 10).
 5. **Griglia annuale con gli anni tranquilli ai bordi a 0** solo nel percorso generico (Livorno invariato fino a M1.9).
 6. **DLNM nel motore:** rivede ADR-0023 (29/11) e D6 di MILESTONE §5; df 3×3 nel generico.
 7. Nuove scelte di metodo da confermare una per una: nullo stagionale della SEA, abbinamento per mese di calendario, EWS con
    surrogati, HAC nell'OLS della dose, Sen + Mann-Kendall modificato in `timeseries`, gradi di libertà efficaci in `correlations`.
+   *(31/12: al posto di HAC, che rifiutava nel 14% dei casi sotto il nullo, la PR di F5 ha adottato una regressione con errori AR(1),
+   GLSAR; confermate per delega del proprietario, ADR-0025.)*

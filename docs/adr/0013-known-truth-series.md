@@ -67,6 +67,7 @@ Decisioni del metodologo (B5a, B5b), **PROVVISORIE** in attesa della conferma de
   identico byte per byte con e senza la dichiarazione di prima (verificato da un test). Con i buchi la risposta non è più
   decomposta e non ha il test del trend (la sua corsa più lunga di mesi misurati è di 13 mesi, sotto 24) ed è esclusa dalle
   correlazioni (sotto 36); le due parti spente lo dicono con il motivo che il motore già scrive. Con ogni mese misurato tornano.
+- *31/12: B5a e B5b **confermate per delega del proprietario** (ADR-0025, voce 18).*
 
 ## Conseguenze
 
