@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Decided
 
+- 31/12, by delegation of the project owner (method decisions of the generic engine to subagents): the methodologist, challenged by
+  an independent one, confirmed or changed each PROVISIONAL choice listed in the owner's summary of pending decisions of 31/12 (the seven of ADR-0025, those of 26–29/12 in ADR-0013, ADR-0025, ADR-0026, the minor ones of F2–F6); the
+  record is the section «Decisioni per delega del proprietario (31/12/2026)» of ADR-0025, and the provisional texts stay as history.
+  Confirmed: the MMM threshold of the dose, the forecast off unless declared, no ARIMA pre-whitening until V3.1, quiet years at 0,
+  the DLNM of the engine, the seasonal SEA null and the other new tests, the two seas out of the Mediterranean box, land points
+  refused, the wider box on coarse grids, the heatwave year from July, speciation anywhere, the wide ranges of the world checks, the
+  echo mark, the study's alpha in step 3, Bonferroni on the annual break, the two demos, the test series with gaps, the minor choices
+  of F2–F6. Corrected wordings: the pH share needs a decline only (no Mann-Whitney gate, as the code does), and the dose's partial test
+  is a regression with AR(1) errors (GLSAR), not HAC; the null of that test measured again with 45% of months missing (7.8–8.3%, and
+  11–12% for very persistent series: within the error of 400 studies of the levels measured with 20%). New: the dose verdict names the windows where only the partial test holds, those
+  where the two tests disagree in sign, and windows in both directions (`mixed_directions`); the Pettitt means are declared in the
+  output; the null-rate line of step 3 says the rate is not known far from both measurements; the map opens on the world; the
+  Copernicus Marine credit keeps its wording and gives each product's DOI. Decided but held for the owner: the declared imputation
+  never fills before the first or after the last measurement, because Livorno's pipeline fills 2003-01 before its first measurement
+  and the engine's equivalence with it (L1) would change. Left to the owner: the ADR-0017 amendment and the control columns in step 2.
+  Documents only in this entry: no code and no number changes.
 - 26–29/12, by delegation of the project owner ("decide through subagents"): the method choices of PRs #103–#113 for the generic
   engine are the methodologist's and PROVISIONAL (ADR-0013, ADR-0017 amendment, ADR-0025, ADR-0026); the ADR-0017 amendment needs the
   owner's confirmation, since the owner had confirmed ADR-0017. No Livorno number changed.

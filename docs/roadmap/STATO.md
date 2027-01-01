@@ -7,6 +7,16 @@
 
 **Ultimo aggiornamento:** 31 dicembre 2026
 
+**31/12, decisioni di metodo del motore generico per delega del proprietario** (ADR-0025, sezione «Decisioni per delega del
+proprietario»). Il metodologo, contestato da un secondo metodologo indipendente, ha confermato le sette scelte del 24/12 e quelle del
+26–29/12, tranne due lasciate al proprietario (emendamento di ADR-0017; colonne dei controlli nel passo 2, che riaprono la decisione
+del 29/11). Corretti due testi che non dicevano ciò che fa il codice (quota del pH: basta il calo; dose: errori AR(1), non HAC); nullo
+del test parziale della dose rimisurato con il 45% di mesi mancanti (7.8–8.3%; 11–12% con serie molto persistenti, entro l'errore della misura con il 20%). Nuove, da
+applicare in una PR del solo motore e dell'app: verdetto della dose con i casi «solo il test parziale», «segni discordi» e «direzioni
+miste»; medie del Pettitt dichiarate nell'uscita; riga del tasso nullo del passo 3 che dice quando il tasso non è misurato; mappa che
+si apre sul mondo; attribuzione Copernicus Marine con il DOI di ogni prodotto. Decisa ma sospesa: l'imputazione non riempie oltre la
+prima e l'ultima misura (la pipeline di Livorno riempie 2003-01, prima della prima misura, e cambierebbe ciò che L1 afferma).
+
 **30–31/12, Livorno nel motore: i primi due passi, senza decisioni e senza numeri cambiati.** Fuse dopo una rilettura indipendente, sabotaggi visti fallire e CI verde; golden master invariato. Difetti minori dell'app di sviluppo (#115: etichetta «Test response (synthetic)» nella demo reale, CO₂ «surface (no depth axis)», «—» nelle celle vuote, data prima/dopo per regola in entrambe le demo, colonna «passes» al passo 3, numeri non finiti rifiutati nello studio, `ccsu-dashboard` corretto, chiude #61; minimo di Streamlit 1.52), verificata sull'app pubblicata dopo il riavvio del proprietario. L0 (#116): `examples/livorno_paracentrotus/study_engine.yaml`, lo studio di Livorno nel formato del motore accanto a quello della pipeline, che resta; `scripts/prepare_livorno_engine_inputs.py` prepara gli ingressi da `data/`; sulla fixture girano 14 analisi, spente speciazione (acqua delle prove non dichiarata), forecast (non chiesto) e DLNM (senza R), e le parti che chiedono una risposta continua (la serie misurata più lunga è di 10 mesi). L1 (#117): test di equivalenza fra pipeline e motore, marcato `golden`, solo dove il confronto del 30/12 (fuori da git) li ha trovati uguali (punto di svolta, controllo negativo, Pettitt, prima/dopo e scomposizione della risposta e delle variabili, stazionarietà di O₂, pH e salinità), contro la pipeline della stessa sessione e contro i file congelati del golden master; le altre differenze sono elencate con la causa, senza fissarne i numeri. Il resto del percorso (aggiornamento unico del golden master, M1.9) aspetta le decisioni del proprietario elencate sotto.
 
 **26–29/12, copertura mondiale, due demo senza credenziali, revisione dell'esperienza d'uso.** Fuse, ognuna dopo una rilettura
@@ -135,16 +145,22 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 
 ## Da fare
 
+- La PR che applica N2–N6 di ADR-0025 (verdetto della dose, medie del Pettitt, riga del tasso nullo, mappa sul mondo, DOI
+  nell'attribuzione).
+- Confrontare la formula dell'attribuzione Copernicus Marine con il testo della licenza, quando lo si può aprire (ADR-0025, N6).
+- Misurare il nullo di una regressione con errori CAR(1) per la dose con serie molto persistenti (φ 0.8), candidata a sostituire il
+  GLSAR (ADR-0025, voce 7).
 - Dopo la prossima rielaborazione dei dati, riverificare che l'app del lavoro coincida con i file del
   job con lo stesso controllo (CSV di correlazioni, CCF e forecast calcolati dal vivo).
 
 ## In attesa del proprietario
 
-- Le scelte di metodo **PROVVISORIE** delle sedici analisi (ADR-0025): si presentano insieme, con l'elenco, a motore finito.
-  Vi si aggiungono quelle del 26–29/12 (ADR-0013, ADR-0025, ADR-0026), prese dal metodologo su delega.
-- Emendamento **provvisorio** di ADR-0017 (formati del CSV proposti quando non ambigui, #113): ADR-0017 era confermata dal
-  proprietario il 21/10, quindi serve la sua conferma.
-- La riga di attribuzione dei dati Copernicus nella demo con l'ambiente reale (#108): formula e link ai prodotti da confermare.
+- Scelte di metodo del motore decise il 31/12 per delega (ADR-0025). Restano al proprietario: l'emendamento di ADR-0017 (formati del CSV proposti quando non
+  ambigui, #113; ADR-0017 era confermata dal proprietario il 21/10) e le colonne dei controlli negativi nelle opzioni avanzate del
+  passo 2 (#105; riapre la decisione del 29/11; raccomandazione: confermarle). Sospesa per il proprietario l'applicazione di N1
+  (l'imputazione non riempie oltre la prima e l'ultima misura), perché cambia l'equivalenza di Livorno nel motore (L1). Domande aperte
+  dalla rilettura: riempimento con i valori di un solo lato dentro un buco lungo; periodo d'analisi quando la baseline precede la
+  risposta.
 - `verify_download.yml` con i casi fuori dal Mediterraneo (#103): lo lancia il proprietario, come gli altri.
 - Il DLNM richiede R con `dlnm` (R ≥ 4.4): sull'app pubblicata, se R manca, l'analisi risulta spenta con il motivo (`analyses.py`); se
   installarlo su Streamlit Cloud è una scelta del proprietario.
@@ -154,7 +170,7 @@ fetta verticale (riga di comando prima, interfaccia dopo), approvato con la fusi
 - #88, prima del 12/1/2027: la correzione dell'identificativo della temperatura, che cosa portare sul branch del lavoro, e se lo
   script debba fallire invece di scrivere una cella vuota.
 - M1.15: se «Livorno ricostruito» valga per le sole analisi generiche.
-- Livorno nel motore, dopo L0 e L1: l'ambito dell'unico aggiornamento del golden master (solo Hobday, coppie reali e #84/#85, oppure anche i metodi provvisori del motore, e che cosa resta nella pipeline). Difetti trovati dal confronto del 30/12, da aprire come issue se il proprietario lo chiede: con la baseline 1991–2020 il riempimento della risposta tocca mesi prima della prima misura; il verdetto della dose termica non prevede il caso «regge solo il test parziale»; le medie del test di Pettitt usano convenzioni diverse fra pipeline e motore (`[:k]` contro `[:k+1]`), nessuna dichiarata.
+- Livorno nel motore, dopo L0 e L1: l'ambito dell'unico aggiornamento del golden master (solo Hobday, coppie reali e #84/#85, oppure anche i metodi provvisori del motore, e che cosa resta nella pipeline). Difetti trovati dal confronto del 30/12: decisi il 31/12 per delega (ADR-0025, N1–N3); il verdetto della dose e le medie del Pettitt si correggono nel motore; il riempimento oltre la prima misura aspetta il proprietario (sopra). La pipeline di Livorno tiene la sua convenzione del Pettitt (`[:k]`, esclude il valore della rottura dalla media «prima»), che può cambiare solo con l'aggiornamento del golden master, se il proprietario lo vuole.
 - I sei artefatti delle verifiche passate: li controlla lui; si cancellano dopo il suo esito.
 - MA.5, prova a mano sull'app di sviluppo.
 - Parte sulla seconda scheda del foglio in `note-dati-sorgente.md`: fuori finché non è chiarito
@@ -167,7 +183,7 @@ unità del CO₂ in `fetch_copernicus.py` · #84 media dello script di aggiornam
 prodotto di oggi (entrambe da correggere in M1.9) · #88 ritiro dell'analysis-forecast il 12/1/2027 · #41 interpolazione dei buchi della SST · #42 rimandi a
 documenti non versionati · #43 percorsi risolti all'import negli script · #74 `update_ec50.yml` su `ubuntu-latest` (tutte, tranne la #9, difetti
 noti che non bloccano M1). Chiuse l'8/10: #23 (esercitazione) e #45 (data di fine della SST, corretta
-su `main` con la #44 e sul branch del lavoro). Difetti noti non ancora in una issue (28/11): i riquadri «Environment shifts» e «Years between breaks» della dashboard mostrano anno e distanza anche quando il verdetto li dice non significativi. L'identificativo di ripiego di `fetch_copernicus_daily.py` (`…phy-temp_anfc…`), segnalato in passato come inesistente, è quello
+su `main` con la #44 e sul branch del lavoro). Difetti noti non ancora in una issue (31/12, dalla rilettura delle decisioni): nessun controllo lega il numero di estrazioni di bootstrap e surrogati ad α (con 199 spostamenti del DLNM nessun p scende sotto 0.005); la quota del pH esplode quando il calo è vicino a 0. Difetti noti non ancora in una issue (28/11): i riquadri «Environment shifts» e «Years between breaks» della dashboard mostrano anno e distanza anche quando il verdetto li dice non significativi. L'identificativo di ripiego di `fetch_copernicus_daily.py` (`…phy-temp_anfc…`), segnalato in passato come inesistente, è quello
 del prodotto `202611` pubblicato il 24/11 (#88).
 
 ## Prossimo passo

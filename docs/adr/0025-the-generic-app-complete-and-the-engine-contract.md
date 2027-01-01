@@ -78,6 +78,9 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
    del trend, con una verifica di abilità. Non riproduce il metodo di Livorno: è un'eccezione dichiarata alla regola «stesse funzioni
    con i parametri di Livorno».
 3. **Quota del pH nella speciazione** riportata solo con un calo della risposta (nel verso avverso) e Mann-Whitney p < 0.05.
+   *(31/12, per delega del proprietario: il testo qui sopra è quello del 24/12 e resta come storia; non è ciò che fa il codice né ciò
+   che dice F5 sotto. Confermata la versione del codice, `cu_speciation.py`: la quota si riporta con un calo nominale > 0, senza
+   soglia sul p del Mann-Whitney, che è descrittivo. Vedi «Decisioni per delega del proprietario del 31/12».)*
 4. **Prewhitening ARIMA non eseguito** nel motore generico fino a V3.1 (ADR-0000 voce 10, issue #9).
 5. **Anni tranquilli a 0** nella tabella annuale, solo nel motore generico (Livorno invariato fino al suo passaggio).
 6. **DLNM nel motore** (già deciso il 24/12): gradi di libertà 3×3, ritardo massimo dello studio, spento senza R o senza i
@@ -86,6 +89,9 @@ domande al proprietario, sono adottate come proposte e **da confermare**:
    spostamento per anno di picco, entro ±5 anni, bilanciato; misura della dimensione nella sezione F4), abbinamento per mese di calendario, segnali
    precoci con surrogati, errori HAC nella regressione della dose, Sen e Mann-Kendall modificato in `timeseries`, gradi di libertà
    efficaci in `correlations`.
+   *(31/12, per delega del proprietario: «errori HAC» è il testo del 24/12, superato dalla PR di F5; il codice usa una regressione
+   con errori AR(1), come dice F5 sotto: HAC rifiutava nel 14% dei casi sotto il nullo. Vedi «Decisioni per delega del
+   proprietario del 31/12».)*
 
 ### Famiglia F3 (changepoint, regime_shift, mhw_annual_changepoint, negative_control)
 
@@ -496,3 +502,118 @@ Scelte della PR dell'esperienza d'uso (M1.9), da confermare:
   (3) *DLNM senza R:* se `shutil.which("Rscript")` non trova nulla, le opzioni del DLNM sono disabilitate con il motivo «it needs R
   (≥ 4.4) with the packages dlnm and mgcv, which this server does not have; it runs when the app is installed on a computer that has
   them»; con `Rscript` presente il comportamento è quello di prima.
+
+## Decisioni per delega del proprietario (31/12/2026)
+
+Il 31/12 il proprietario ha delegato a sottoagenti le decisioni di metodo del **motore generico**. Le ha prese il metodologo del
+progetto; un secondo metodologo indipendente le ha contestate una per una sul codice, e ogni sua obiezione è accolta o spiegata qui
+sotto. Le scelte segnate sopra come PROVVISORIE restano scritte come erano: questa sezione dice, per ciascuna delle scelte elencate sotto (le 21 voci
+del riepilogo delle decisioni in attesa del 31/12 e le minori di F2–F6), se è **confermata** o **cambiata per delega del proprietario,
+31/12**, e come. Restano PROVVISORIE, non riesaminate qui: il contratto del motore («Come»), la stazionarietà nel motore, le opzioni
+avanzate del passo 2 diverse dalla voce 20, le scelte della PR dell'esperienza d'uso, le parti (1) e (4) di B5c della demo, e in
+ADR-0026 ciò che il passo 1 dice delle assunzioni delle analisi. Nessun numero di Livorno cambia per queste decisioni (golden master
+invariato); i numeri di Livorno diventano quelli del motore solo con l'aggiornamento unico del golden master, il cui ambito resta del
+proprietario.
+
+**Restano del proprietario, non decise qui:** l'emendamento di ADR-0017 (formati del CSV preselezionati, voce 19: il proprietario
+aveva confermato ADR-0017 il 21/10); le colonne dei controlli negativi nelle opzioni avanzate del passo 2 (voce 20: riapre una
+decisione del proprietario del 29/11 e una parte di ADR-0017 che il proprietario aveva confermato; raccomandazione del metodologo:
+confermarle, perché dal 24/12 `negative_control` è nel motore per decisione del proprietario e senza la domanda non girerebbe mai su
+un file caricato); gli anni di riferimento delle ondate di Livorno (ADR-0024); l'ambito dell'aggiornamento unico del golden master;
+il lavoro pubblicato e il suo branch; il lancio di `verify_download.yml`; R su Streamlit Cloud.
+
+### Le sette scelte del 24/12
+
+| # | Scelta | Esito (31/12) | Motivo |
+|---|---|---|---|
+| 1 | Soglia della dose: MMM della baseline se lo studio non ne dichiara una | **confermata** | Non usa la risposta (nessuna circolarità) e una soglia di specie per un sito qualunque di solito non esiste. A scarto 0 la SST supera l'MMM quasi ogni estate per costruzione: la dose misura il caldo estivo sopra il mese più caldo medio, non un'anomalia rara; gli scarti di sensibilità +1 e +2 °C coprono il «MMM + 1» di Coral Reef Watch. Il pannello lo dice già «soglia del sito, non della specie» |
+| 2 | Forecast spento se non chiesto; AR(1) con due armoniche, scenari dichiarati, persistenza, trend, abilità | **confermata** | Il SARIMA era instabile al rumore di 1e-12; una proiezione è la parte più facile da fraintendere |
+| 3 | Quota del pH solo con un calo | **confermata nella versione del codice** (calo nominale > 0, nessuna soglia sul p del Mann-Whitney); **corretto il testo** della decisione 3 sopra (nota del 31/12) e di M1-9-METODO | Senza calo non c'è niente da ripartire (decisione del proprietario del 29/11); un cancello sul p di un test descrittivo su mesi autocorrelati non aggiungerebbe niente di inferenziale. Obiezione del revisore, accolta come limite noto e non cambiata qui: con un calo vicino a 0 la quota (un rapporto) esplode; proposta per una PR futura: riportare accanto il contributo della chimica in punti percentuali, che non divide per il calo |
+| 4 | Prewhitening ARIMA non eseguito fino a V3.1 | **confermata** | Dipende dagli ordini ARIMA e quindi dalla macchina (ADR-0000 voce 10, #9) |
+| 5 | Anni tranquilli a 0 negli anni completi | **confermata** | Un anno completo senza ondate è un'osservazione, non un dato mancante |
+| 6 | DLNM 3×3, ritardo dello studio, niente riempimento a 0, p dagli spostamenti circolari, spento senza R | **confermata** | Nullo misurato 6.7–8.3% contro 52–70% del chi quadro. Con 3 gradi di libertà sui ritardi la curva è una parabola (B-spline di grado 2 senza nodi interni): chi vuole la cubica dichiara `lag_df: 4`, come dice F6 |
+| 7 | Nullo stagionale della SEA, abbinamento per mese di calendario, segnali precoci con surrogati AR(1), test della dose, Sen e Mann-Kendall modificato, gradi di libertà efficaci nelle correlazioni | **confermate**; **corretto il testo** della decisione 7 sopra («errori HAC» → regressione con errori AR(1), GLSAR, come dicono F5 e il codice) | Ciascuna ha un nullo misurato vicino al nominale con autocorrelazione moderata (SEA 0% di ripetizioni dopo BH; dose 5.8% e 7.3% con φ 0.6; Pettitt lasciato descrittivo); con serie molto persistenti (φ 0.8) il test parziale della dose rifiuta nell'11–12%. Obiezione del revisore, accolta come misura: con N2 un verdetto può poggiare sul solo test parziale, e il suo nullo era misurato con il 20% di mesi mancanti, mentre Livorno ne ha circa il 43%. **Misura del 31/12** (`drafts/decisioni-proprietario-2026-12-31/misure-31-12/`, fuori da git, seme 11; stesso disegno del test della suite: risposta con trend e rumore AR(1) indipendente dalla SST, dose sopra l'MMM, 400 studi per caso, soglia 0.05): con il 45% di mesi mancanti, a caso o a tratti come in un monitoraggio, φ 0.6 e finestra 24 mesi il parziale rifiuta nel 7.8% e nell'8.3% dei casi (ranghi 5.3% e 5.0%); con φ 0.8 e finestra 36 mesi nell'11.0% e nel 12.3% (ranghi 6.8% e 7.3%): livelli entro l'errore di 400 studi (circa 1.5 punti) da quelli misurati con il 20% (7.3%, 11.4%): i buchi non lo peggiorano in modo misurabile. Il GLSAR resta: una regressione con errori CAR(1) sulle date vere (ρ^|Δt|) è la candidata per ridurre l'11–12% delle serie molto persistenti, ma misurata solo in parte: con φ 0.6, finestra 24 mesi e mesi mancanti a caso rifiuta nel 6.8% di 400 studi (GLSAR 7.8% sugli stessi dati); il caso φ 0.8 non è finito nel tempo della sessione, e su questa macchina costa circa dieci volte il GLSAR. Da riprendere con quella misura |
+
+### Le scelte del 26–29/12
+
+| # | Scelta (dove) | Esito (31/12) | Motivo |
+|---|---|---|---|
+| 8 | Mar Nero con Marmara e Golfo di Biscaglia fuori dal riquadro mediterraneo (ADR-0026) | **confermata** | Il prodotto mediterraneo non li modella; nessun tratto di costa mediterranea cade nei due riquadri, salvo il fondo del Golfo di Saros (a est di 26.7° E), che prende il prodotto globale come dice ADR-0026 (si perde la risoluzione, non il dato). La verifica sul servizio vero resta da lanciare (proprietario): se la smentisce, la scelta si riapre |
+| 9 | Un punto su terra si rifiuta, non si sposta (ADR-0026) | **confermata** | Spostarlo cambierebbe il sito senza dirlo |
+| 10 | Semi-ampiezza della scatola max(0.1°, metà passo + 1e-6) (ADR-0026) | **confermata** | Con h ≥ metà passo la scatola contiene sempre il centro di cella più vicino; il Mediterraneo resta identico byte per byte |
+| 11 | Anno delle ondate da luglio se il mese più caldo cade fra novembre e aprile (ADR-0026) | **confermata** | Tiene l'estate del sito dentro un solo anno: con il mese più caldo fra novembre e aprile l'anno da luglio a giugno non la taglia; con due soli inizi il mese più caldo resta ad almeno due mesi interi dal confine (ottobre, aprile); nullo della SEA ricontrollato |
+| 12 | Speciazione ovunque con il rapporto mediterraneo dell'alcalinità (ADR-0026) | **confermata** | Un errore costante sull'alcalinità quasi si annulla nel rapporto del rame libero (meno di 0.5 punti per ±30%); le altre condizioni di MILESTONE-M1 §6 restano |
+| 13 | Intervalli plausibili larghi nei casi del mondo di `verify_download.py` (ADR-0026) | **confermata** | Devono fermare solo un errore grossolano (kelvin, pascal), senza tarare il controllo sui valori attesi |
+| 14 | Segno «probabile eco» con la parziale di Spearman; «non verificato» se non si calcola (F1) | **confermata** | La differenza prima di un segnale con un ritardo sparge sui vicini un'eco di segno opposto; il segno non tocca p né conteggi, e la regola sull'autocorrelazione segnava per errore come eco un secondo ritardo vero fino nell'8% delle analisi (0–1% con la parziale) |
+| 15 | α dello studio per il primo riquadro del passo 3 e il verdetto della serie di prova; stazionarietà a 0.05 (F1) | **confermata** | Il p del KPSS è tabulato solo fra 0.01 e 0.10: un α diverso lì leggerebbe i bordi della tabella |
+| 16 | Rottura annuale delle ondate significativa solo dopo Bonferroni sulle due metriche (F3) | **confermata** | Due metriche provate sono due test |
+| 17 | Le due demo: seme 7, sito segnaposto 40 N 5 E, data prima/dopo dalla regola del centro, «for illustration» | **confermata** | La demo non deve suggerire dati veri né un evento; la data non è stimata da nessuna risposta |
+| 18 | Serie di prova con i buchi di un monitoraggio di norma, nessuna imputazione (ADR-0013) | **confermata** | Con i buchi il tasso nullo è il più basso dei due (12.0% contro 14.0%) e la serie somiglia a un file caricato |
+| 19 | Emendamento di ADR-0017 | **non decisa: resta del proprietario** | Sopra |
+| 20 | Colonne dei controlli nelle opzioni avanzate del passo 2 | **non decisa: resta del proprietario** | Sopra |
+| 21 | Riga dei limiti del passo 3 con il tasso nullo misurato più vicino (6–8% o 12–14%) | **confermata, con un cambiamento delle parole** | La riga dice il vero con la misura; non si adotta ora una calibrazione dei p con surrogati (costo non misurato). Obiezione del revisore, accolta: oggi la riga dà la banda più vicina anche per un'autocorrelazione lontana da entrambe le misure (per esempio −0.6 o +0.1) e la dice «più vicina». **Cambiata:** fuori da [−0.42, −0.12] (le due misure, −0.37 e −0.17, allargate di 0.05) la riga dice che per quell'autocorrelazione il tasso non è misurato e dà entrambe le misure con le loro condizioni |
+| — | Scelte minori di F2–F6 (bootstrap del QLR 999, Pettitt descrittivo, `tie_order`, decomposizione additiva di norma, minimi delle analisi, intervalli del forecast, minimi del DLNM) | **confermate in blocco** | Nessun problema trovato; il Pettitt resta descrittivo e le sue medie sono ora dichiarate (sotto, N3) |
+
+### Decisioni nuove (31/12), dai difetti del confronto del 30/12 e dalla rilettura
+
+N2–N6 sono applicate nel solo motore generico e nell'app, in una PR successiva a questa, con test visti fallire su un sabotaggio e
+golden master invariato; N1 è decisa ma la sua applicazione aspetta il proprietario (sotto).
+
+- **N1. L'imputazione dichiarata riempie solo dentro il tratto misurato: decisa, applicazione sospesa per il proprietario.** La
+  regola: un mese prima della prima misura o dopo l'ultima resta mancante, anche quando la media mobile centrata lo raggiungerebbe
+  (COME_SI_LAVORA §2: nessun riempimento oltre il primo o l'ultimo valore osservato); con una baseline che comincia prima della
+  risposta (1991–2020 per Livorno) la griglia mensile parte dal 1987 e la media mobile riempie 5 mesi prima della prima misura.
+  Obiezione del revisore (tagliare dopo ogni passaggio, non solo alla fine): verificata, con la media mobile centrata i due tagli
+  danno lo stesso risultato (un mese esterno riempito al primo passaggio ha almeno `min_periods` misure nella sua finestra, che stanno
+  tutte nella finestra di ogni mese interno che lo raggiunge, e quel mese sarebbe stato riempito già al primo passaggio; 2000 serie a
+  caso, nessuna differenza, `drafts/decisioni-proprietario-2026-12-31/misure-31-12/`, fuori da git); il taglio dopo ogni passaggio resta comunque la forma scritta. **Perché l'applicazione è sospesa:** la
+  pipeline di Livorno stessa riempie un mese prima della prima misura, 2003-01 (prima misura 2003-02), e il motore oggi lo riproduce:
+  con la regola il primo mese del dataset di Livorno nel motore diventa mancante: i due test che legano l'imputazione del motore a
+  `data_ec50_ci.csv` e a `common.load_data` (`tests/test_dataset_builder.py`) falliscono, e con essi i quattro confronti della
+  scomposizione della risposta del test di equivalenza L1 (`tests/test_livorno_engine_equivalence.py`). Cambiare che cosa L1 afferma di Livorno è
+  del proprietario: la modifica (poche righe in `dataset_builder.build_dataset`, con il suo test) è pronta e non è fusa (`drafts/decisioni-proprietario-2026-12-31/misure-31-12/`, fuori da git). Il golden
+  master non cambierebbe (la pipeline non cambia). **Non deciso qui** (obiezione del revisore): dentro un buco lungo la media mobile con
+  `min_periods` 3 riempie anche con i valori di un solo lato; cambiarlo cambierebbe il metodo di riempimento che lo studio di Livorno
+  dichiara per riprodurre la pipeline (`common.impute_series`, condivisa): resta una domanda per il proprietario, insieme al periodo
+  d'analisi quando la baseline precede la risposta (ambiente e ondate dal 1987: confronto del 30/12, §6.2).
+- **N2. Il verdetto della dose termica dice ogni caso.** Accanto a «entrambi i test» e «solo il test sui ranghi», le finestre in cui
+  supera Bonferroni nel verso avverso **solo il test parziale** (`windows_partial_only`; stessa simmetria: i due segni nel verso
+  avverso) e quelle in cui un test supera Bonferroni nel verso avverso mentre la stima dell'altro ha il segno opposto
+  (`windows_sign_disagreement`, prima contate in silenzio fra «nessuna»). Verdetti, in quest'ordine: `mixed_directions` se una finestra
+  regge nel verso avverso (con entrambi i test o con uno solo) e un'altra è significativa nel verso opposto (le finestre sono annidate:
+  è un segnale d'allarme, non un dettaglio della nota; obiezione del revisore, accolta); `robust_in_every_window`,
+  `robust_in_some_windows`; `rank_test_only`, `partial_test_only`, `one_test_only` (finestre «solo ranghi» e finestre «solo parziale»);
+  `significant_in_the_opposite_direction`; `tests_disagree_in_sign`; `no_window_significant`. Con due famiglie corrette a parte,
+  «regge un solo test» ha un errore complessivo vicino alla somma dei due: il testo non lo chiama «significativo». La funzione di
+  Livorno (`classify`) non cambia.
+- **N3. Le medie del Pettitt sono dichiarate.** Pettitt (1979) divide la serie in x₁…x_t e x_{t+1}…x_T al t del massimo di |U_t|;
+  `pettitt` restituisce l'indice di x_t, l'ultimo valore prima del cambiamento. La media «prima» è quindi su x₁…x_t, compreso il
+  valore della rottura, e la media «dopo» su x_{t+1}…x_T: è ciò che il motore già fa (`regime_shift._pettitt_row`), e sarà scritto
+  nel riepilogo (`pettitt_means`) con la PR di N2–N6. La pipeline di Livorno esclude x_t dalla media «prima» (difetto della pipeline, non toccato: cambia
+  con l'aggiornamento del golden master, se il proprietario lo vuole). Una serie costante non ha una divisione: come già per le serie delle ondate, anche la risposta e le medie annuali delle variabili
+  costanti non si provano (controllo nuovo).
+- **N4. La riga del tasso nullo** fuori dall'intervallo misurato: voce 21.
+- **N5. La mappa del passo 1 si apre sul mondo** (zoom 2), come dice ADR-0026, e non più sul Mar Ionio a zoom 4 (#112, revisione
+  dell'esperienza d'uso del 27/12): aprirla su un mare del Mediterraneo dice che lo strumento è del Mediterraneo, contro la decisione
+  del proprietario del 25/12. Il problema che #112 voleva evitare (un clic a scala mondiale cade lontano, anche su terra) resta
+  coperto: con un punto la mappa si centra a zoom 9 sul punto, le coordinate restano correggibili, l'avviso di controllare che il
+  punto sia in mare resta visibile e un punto su terra è rifiutato, quando la sua scatola non ha celle di mare, con la cella di mare più vicina.
+- **N6. Attribuzione dei dati Copernicus Marine nella demo reale** (#108). La formula «Generated using E.U. Copernicus Marine Service
+  Information» è quella che la licenza (paragrafo 2.4, per i prodotti derivati, secondo le citazioni del centro di assistenza di Copernicus
+  Marine; da controllare sul testo) chiede per un prodotto o servizio fatto con i suoi dati: **confermata**. **Cambiato** ciò che la segue: il centro di assistenza chiede
+  di aggiungere il DOI di ogni prodotto usato. La riga dà ora, per ogni prodotto, il suo identificativo e il link del suo DOI, al posto
+  della pagina del prodotto; e, poiché la copia può contenere mesi presi dalla continuazione analysis-forecast (dichiarati dalla
+  provenienza), anche i due prodotti analysis-forecast mediterranei. DOI letti dal catalogo pubblico di Copernicus Marine il 31/12
+  (`copernicusmarine.describe`, senza credenziali): MEDSEA_MULTIYEAR_PHY_006_004 10.48670/mds-00375, MEDSEA_MULTIYEAR_BGC_006_008
+  10.48670/mds-00374, MEDSEA_ANALYSISFORECAST_PHY_006_013 10.48670/mds-00359, MEDSEA_ANALYSISFORECAST_BGC_006_014
+  10.48670/mds-00358. Il testo della licenza non si è potuto leggere direttamente (le pagine di Copernicus Marine e del centro di
+  assistenza richiedono JavaScript): la formula viene dalle loro citazioni riportate dai risultati di ricerca e dalle guide d'uso;
+  resta da controllare sul testo della licenza quando lo si può aprire.
+
+### Rilievi del revisore che non diventano decisioni qui
+
+- **Risoluzione dei p di bootstrap e surrogati rispetto ad α.** Il p più piccolo è 1/(B+1): con 199 spostamenti del DLNM nessun p
+  scende sotto 0.005, con 19 mai sotto 0.05; con α basso un «non significativo» può nascere dalla risoluzione. Nessun controllo lega
+  oggi il numero di estrazioni ad α (e al fattore di Bonferroni). Difetto da mettere in una issue (la apre l'assistente su richiesta).
+- **Quota del pH con un calo vicino a 0** (voce 3).
+- **Imputazione con un solo lato dentro un buco lungo** e **periodo d'analisi con una baseline che precede la risposta** (N1).
